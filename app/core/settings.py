@@ -1,0 +1,336 @@
+"""应用级设置（与项目无关的全局配置）。
+
+性能约束：``set()`` 不再同步写盘。每次按钮点击/状态更新都会调用 set，
+同步写 JSON 会让 UI 线程等待磁盘 IO（按钮响应慢的主因之一）。
+现在改为：内存立即更新 + 后台防抖批量落盘（500ms），退出时强制冲刷。
+"""
+from __future__ import annotations
+
+import atexit
+import json
+import os
+import shutil
+import threading
+from pathlib import Path
+from typing import Any
+
+from .paths import SETTINGS_FILE, SETTINGS_DIR, ensure_dirs
+
+DEFAULTS: dict[str, Any] = {
+    "engine": "auto",                       # auto | inswapper | passthrough
+    "swap_model": "Models/inswapper_128.onnx",
+    "insightface_dir": "Models/insightface",
+    "device": "auto",                       # auto | cuda | cpu
+    "low_vram": True,
+    "preview_audio": True,
+    "last_project": "",
+    "recent_projects": [],
+    "output_dir": "Outputs",
+    "ui_density": "comfortable",
+    "language": "zh",
+    # 画面窗口统一规格：所有上传素材、预览与输出都按该尺寸呈现
+    # 720x1080（竖屏 2:3，默认）| 1080x720（横屏 3:2）| 1080x1920（竖屏高清）
+    "frame_size": "720x1080",
+    # fill=填满窗口（超出部分居中裁切）| fit=完整显示（比例不变，补黑边）
+    "frame_fit": "fill",
+    "max_concurrent": 1,                    # 产品规则固定为单任务串行，保留键兼容旧配置
+    "vram_reserve_mb": 512,                 # 启动新任务前为驱动/桌面保留的显存
+    # AI 提供商：auto=按当前电脑硬件自动选择；local=本机 Ollama；cloud=OpenAI 兼容接口
+    "ai_provider": "auto",
+    "ai_provider_explicit": False,           # 用户是否在模型中心手动保存过选择
+    "ai_model": "qwen3.5:2b",
+    "ai_base_url": "http://127.0.0.1:11434",
+    "ai_cloud_base_url": "https://api.openai.com/v1",
+    "ai_cloud_model": "gpt-4o-mini",
+    # 用户首次确认过的自定义云端主机名（与预设服务商之外的主机才需要确认）
+    "ai_cloud_host_approved": "",
+    "ai_api_key": "",                       # 只存加密串；禁止明文
+    # Ollama 请求参数：keep_alive 控制模型保驻内存时间（减少重复加载开销）；
+    # num_predict 控制单次生成的最大 token 数（规划 JSON 通常很短，可设低值降低延迟）
+    "ai_keep_alive": "30m",
+    "ai_num_predict": 600,
+    # AI 规划超时（秒）：本机 CPU 推理过慢时立即回退规则计划，
+    # 避免“生成方案”按钮长时间无响应（实测旧链路可卡到约 160 秒）。
+    "ai_plan_timeout": 30.0,
+    "health_interval_s": 8,                 # 运行健康度巡检间隔
+    # AI 结果优化：图片任务导出前由本地规则再检一遍；可选用大模型调工具深度优化
+    "ai_auto_optimize": True,
+    "ai_optimize_use_model": False,         # True=图片任务里追加一轮大模型工具调用
+    "ai_optimize_rounds": 2,                # 本地规则优化最多重试几轮
+    "ai_live_optimize": True,               # 虚拟摄像头：自动按画面情况调参
+    "ai_live_analyze_s": 6.0,               # 实时画面 AI 分析间隔（秒）
+    # M1 性能优化开关：全部默认开启；关闭即回到旧实现，便于逐项回退
+    "perf_monitor": True,                   # 帧级耗时/资源监控（关闭后不采样、不写日志）
+    "perf_adaptive_tracking": True,         # 自适应关键帧；False=固定 tracking_key_every 全图
+    "perf_temporal_fusion": True,           # 实时时域融合；False=每帧独立换脸
+    "perf_fusion_quality_gate": True,      # 融合后质量门禁；不合格回退到未融合帧
+    "fusion_quality_max_delta": 40.0,       # 融合区域平均像素差上限（0–255）
+    "perf_gfpgan_gate": True,               # 遮挡门禁；False=有修复请求就全部修复（旧行为）
+    "occlusion_gate_enabled": True,         # 换脸前遮挡质量门禁；遮挡分>=阈值时跳过换脸
+    "occlusion_threshold": 0.45,            # 遮挡门禁阈值，0-1，越大越宽松
+    "swap_restore_strength": 0.0,           # GFPGAN 修复强度，0=不修复，1=全强度；实时模式默认 0
+    # 像素增强（pixel boost）：把脸裁到该边长后按模型原生尺寸分块推理，再拼回。
+    # 0 = 自动（inswapper 256 / 256 模型 512）；离线任务可用 512/768 换画质。
+    "swap_pixel_boost": 0,
+    "swap_pixel_boost_realtime": 0,         # 实时默认不增强（保帧率）
+    # 设备感知的自动增强：True=CPU 上限 256 / 独显 512；False=用模型默认档（旧行为）
+    "swap_boost_auto": True,
+    # 实时换脸最长边：0=自动（纯 CPU 480 / CUDA 720），也可固定 480/720/1080
+    "realtime_max_side": 0,
+    "restore_fidelity": 0.7,                # CodeFormer 保真度 weight：0=更激进修复，1=更贴近原脸
+    "identity_guard_enabled": True,         # 换脸后身份一致性校验；低于阈值标记疑似身份丢失
+    "identity_fallback_enabled": False,     # 身份丢失时是否回退到原帧（实时模式建议开启）
+    "identity_sim_threshold": 0.55,         # 身份相似度下限，多因子判定的参考值（非固定一票否决）
+    "scene_change_threshold": 28.0,         # 场景切换检测阈值（灰度图下采样帧差，0-255）
+    "smoother_alpha": 0.75,                 # 关键点/框 EMA 平滑强度；0=关闭
+    "smoother_low_conf_alpha": 0.90,        # 低置信度时的平滑强度（更依赖历史）
+    "smoother_max_lost_frames": 5,          # 跟踪丢失超过该帧数后移除平滑器
+    "tracking_key_every": 8,                # 关闭自适应跟踪后的固定全图间隔（帧）
+    # ORT 运行参数；默认顺序执行 + 自动线程，与历史基线一致
+    "ort_execution_mode": "sequential",     # sequential | parallel
+    "ort_intra_op_threads": 0,              # 0=自动（物理核数，最多 16）
+    "ort_inter_op_threads": 1,
+    "ort_enable_mem_pattern": False,
+    "ort_provider": "auto",                 # auto | cuda | tensorrt | dml | cpu
+    # 多 tile 换脸推理并行：按 CPU 核数开线程，只有切块数 > 1 时生效；
+    # 若实测无收益可在设置里关闭（回退串行，代码路径完全一致）。
+    "perf_parallel_tiles": True,
+    # 布局：用户是否手动调整过侧栏/底部面板（手动后不再自动跟随窗口尺寸）
+    "ui_nav_manual": False,
+    "ui_dock_manual": False,
+    # 中间产物清理：任务完成后 / 退出时清理 artifacts_* 与已完成的 resume_*.json，
+    # 保留 result_*.mp4 / report_*.* 等最终输出，保留仍可续跑的任务。
+    "artifacts_clean": True,
+    "artifacts_clean_days": 7,
+    "artifacts_clean_on_exit": True,
+    # 磁盘剩余空间低于该值（GB）时，忽略 days 阈值立即清理 artifacts_*，
+    # 避免长期运行把系统盘占满；0 表示只按天数清理。
+    "artifacts_min_free_gb": 2.0,
+}
+
+
+def _portable_value(value: Any, fallback: str, anchors: tuple[str, ...]) -> str:
+    """把设置里的绝对路径改成以项目根为基准的相对路径。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return fallback
+    p = Path(raw)
+    if not p.is_absolute():
+        return raw.replace("\\", "/").lstrip("./")
+    parts = list(p.parts)
+    for anchor in anchors:
+        if anchor in parts:
+            idx = len(parts) - 1 - parts[::-1].index(anchor)
+            tail = [x for x in parts[idx + 1:] if x not in ("", ".")]
+            if tail:
+                prefix = "Models/" if anchor.lower() == "models" else (anchor + "/")
+                return prefix + "/".join(tail)
+    return fallback
+
+
+_PATH_DEFAULTS = {
+    "swap_model": ("Models/inswapper_128.onnx", ("Models", "models")),
+    "insightface_dir": ("Models/insightface", ("Models", "models")),
+    "output_dir": ("Outputs", ("Outputs", "outputs")),
+}
+
+
+def migrate_portable_paths(data: dict[str, Any]) -> bool:
+    """旧配置里的盘符路径迁移成相对路径，换电脑后仍指向当前安装目录。"""
+    changed = False
+    for key, (fallback, anchors) in _PATH_DEFAULTS.items():
+        if key not in data:
+            continue
+        new = _portable_value(data.get(key), fallback, anchors)
+        if new != data.get(key):
+            data[key] = new
+            changed = True
+    return changed
+
+
+def migrate_legacy_provider(data: dict[str, Any]) -> bool:
+    """旧版把默认写死为 local；用户没手动选过且没配云端 Key 时，迁移为自动。
+
+    已经保存过选择的配置（ai_provider_explicit=True）不再改动；有云端 Key
+    的旧配置也不动，避免把用户主动保留的本机模式悄悄切走。
+    """
+    if data.get("ai_provider_explicit"):
+        return False
+    if str(data.get("ai_provider", "")).lower() != "local":
+        return False
+    if data.get("ai_api_key"):
+        return False
+    data["ai_provider"] = "auto"
+    return True
+
+
+class AppSettings:
+    """极简 JSON 配置，读写失败不影响主流程。
+
+    set() 内存立即生效，磁盘写入由后台防抖线程批量完成（500ms），
+    避免每次按钮点击都同步写盘造成 UI 卡顿。save() 仍为同步语义，
+    供退出/关键节点强制落盘。
+    """
+
+    def __init__(self) -> None:
+        ensure_dirs()
+        self._path = SETTINGS_FILE
+        self._data: dict[str, Any] = dict(DEFAULTS)
+        self._data_lock = threading.Lock()
+        self._write_lock = threading.Lock()
+        self._save_timer: threading.Timer | None = None
+        self._shutdown = False
+        self.load()
+        changed = migrate_portable_paths(self._data)
+        if migrate_legacy_provider(self._data):
+            changed = True
+        if changed:
+            self.save()
+        atexit.register(self._flush_on_exit)
+
+    def load(self) -> None:
+        """加载设置；主文件损坏时自动尝试从 ``app.json.bak`` 恢复。"""
+        data: dict[str, Any] | None = None
+        if self._path.exists():
+            try:
+                raw = json.loads(self._path.read_text("utf-8"))
+                if isinstance(raw, dict):
+                    data = raw
+            except Exception:
+                data = None
+        if data is None:
+            # 主文件缺失或损坏：尝试从写前备份恢复，避免用户设置丢失
+            bak = self._path.with_suffix(".json.bak")
+            if bak.exists():
+                try:
+                    raw = json.loads(bak.read_text("utf-8"))
+                    if isinstance(raw, dict):
+                        data = raw
+                        from .support import log
+
+                        log(f"[settings] 主配置损坏，已从 {bak.name} 恢复")
+                except Exception:
+                    data = None
+        if data is None:
+            data = {}
+        with self._data_lock:
+            self._data.update(data)
+
+    def save(self) -> bool:
+        """同步落盘（原子写 + 写前备份 + fsync）；线程安全。"""
+        with self._data_lock:
+            data = dict(self._data)
+        with self._write_lock:
+            try:
+                SETTINGS_DIR.mkdir(parents=True, exist_ok=True)
+                # 写前备份：保留一份 .bak 供主文件损坏时恢复
+                if self._path.exists():
+                    bak = self._path.with_suffix(".json.bak")
+                    try:
+                        shutil.copy2(self._path, bak)
+                    except Exception:
+                        pass
+                tmp = self._path.with_suffix(".json.tmp")
+                with tmp.open("w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
+                tmp.replace(self._path)
+                return True
+            except Exception:
+                return False
+
+    def _debounced_save(self) -> None:
+        """防抖线程回调：关闭流程已启动时不再写盘，避免覆盖最终状态。"""
+        if self._shutdown:
+            return
+        self.save()
+
+    def _schedule_save(self, delay: float = 0.5) -> None:
+        """防抖：连续 set 只在最后一次之后 delay 秒写一次盘。"""
+        with self._write_lock:
+            if self._shutdown:
+                return
+            if self._save_timer is not None:
+                self._save_timer.cancel()
+            self._save_timer = threading.Timer(delay, self._debounced_save)
+            self._save_timer.daemon = True
+            self._save_timer.start()
+
+    def _flush_on_exit(self) -> None:
+        with self._write_lock:
+            if self._save_timer is not None:
+                self._save_timer.cancel()
+                self._save_timer = None
+        self.save()
+
+    def shutdown(self) -> None:
+        """显式关闭：取消防抖定时器并强制最终落盘（程序退出前调用）。"""
+        self._shutdown = True
+        with self._write_lock:
+            if self._save_timer is not None:
+                self._save_timer.cancel()
+                self._save_timer = None
+        self.save()
+
+    def get(self, key: str, default: Any = None) -> Any:
+        with self._data_lock:
+            return self._data.get(key, DEFAULTS.get(key, default))
+
+    def get_effective_boost(self, mode: str = "offline") -> int:
+        """按运行模式返回像素增强边长，作为画质的单一事实来源。
+
+        实时模式读 ``swap_pixel_boost_realtime``（默认 0，保帧率）；
+        离线模式读 ``swap_pixel_boost``（用户可设 512/768 提画质）。
+        ``0`` 表示“未指定”，由调用方结合 ``get_recommended_boost()`` 决定。
+        """
+        if str(mode or "offline").lower() == "realtime":
+            return int(self.get("swap_pixel_boost_realtime", 0) or 0)
+        return int(self.get("swap_pixel_boost", 0) or 0)
+
+    def get_recommended_boost(self) -> int:
+        """按当前设备能力给出离线像素增强建议边长（非阻塞）。
+
+        纯 CPU 上限 256：这是画质基线里的性价比拐点，再往上只是线性拖慢；
+        4 GB 显存 384；独显 / 大显存 512。设备信息用 ``gpu.snapshot()``，
+        探测未完成时按 CPU 保守取值，避免启动期再跑一次子进程。
+        """
+        try:
+            from . import gpu
+
+            info = gpu.snapshot()
+        except Exception:
+            return 256
+        if info.get("ready") is False:
+            return 256
+        if not info.get("ort_ok"):
+            return 0
+        vram = float(info.get("vram_gb") or 0.0)
+        if info.get("device") == "CUDA" or vram >= 8.0:
+            return 512
+        if vram >= 4.0:
+            return 384
+        return 256
+
+    def set(self, key: str, value: Any) -> None:
+        with self._data_lock:
+            self._data[key] = value
+        self._schedule_save()
+
+    def push_recent(self, path: str) -> None:
+        with self._data_lock:
+            recent = list(self._data.get("recent_projects") or [])
+            if path in recent:
+                recent.remove(path)
+            recent.insert(0, path)
+            self._data["recent_projects"] = recent[:10]
+            self._data["last_project"] = path
+        self._schedule_save()
+
+    @property
+    def data(self) -> dict[str, Any]:
+        with self._data_lock:
+            return dict(self._data)
+
+
+settings = AppSettings()

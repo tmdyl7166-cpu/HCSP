@@ -1,0 +1,10 @@
+PySide6==6.12.1
+opencv-python==4.14.0.94
+numpy==2.5.5
+onnxruntime==1.32.0
+# 视频音轨合并：随包静态 ffmpeg，无需系统安装
+imageio-ffmpeg==0.8.2
+# DirectShow 摄像头设备枚举（实时摄像头兼容性检查）
+pygrabber==0.2
+# 仅安装阶段用于导出换脸模型内置的身份映射矩阵，运行时不依赖
+onnx==1.23.2

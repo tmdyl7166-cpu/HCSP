@@ -1,0 +1,2457 @@
+"""任务编排：素材分析 → AI 计划 → 插件执行 → 质量门禁 → 自动返工 → 报告。
+
+图片与视频共用同一套计划结构；视频额外的追踪发生在“素材分析”阶段，
+执行阶段只负责逐帧合成、修复与融合。
+"""
+from __future__ import annotations
+
+import json
+import os
+import ctypes
+import time
+from collections import Counter
+from dataclasses import asdict
+from datetime import datetime
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from ..core import audio, models, motion_blur, occlusion, resources, video_write
+from ..core.faces import TrackedDetector
+from ..core.settings import settings
+from ..core.swap import SwapEngine
+from ..pipeline import Ledger
+from ..engines import registry
+from . import diagnose, ollama_client, planner, policy, replanner
+from .planner import MaterialFacts, Plan, PlanStep
+
+Progress = Callable[[int, str], None]
+SEGMENT_FRAMES = 200   # 每 200 帧（25fps 约 8 秒）落一个分片，断点最坏丢一个分片
+MICRO_SEGMENT_FRAMES = 20  # 微片上限：只重跑问题帧附近 10–20 帧，不整片重跑
+
+
+class Cancelled(RuntimeError):
+    """用户请求安全取消；由进度回调抛出，外层不再重规划。"""
+
+
+
+def _segment_frames_for(meta: dict, want: int = SEGMENT_FRAMES) -> int:
+    """自适应分片：小片省内存/续跑粒度，大片少文件；显式传入的数值优先。"""
+    if int(want or 0) != SEGMENT_FRAMES:
+        return max(1, int(want))
+    h = int(meta.get("height") or 0)
+    if h >= 2160:      # 4K 单片体积大，缩短到约 100 帧
+        return 100
+    if h <= 720:       # 720p 及以下放宽到 300 帧，减少拼接文件
+        return 300
+    return SEGMENT_FRAMES
+
+
+def _noop(pct: int, msg: str) -> None:
+    pass
+
+
+# --------------------------------------------------------------------------
+# 素材分析
+# --------------------------------------------------------------------------
+def analyze_source(path: str) -> dict:
+    """来源照片是否适合当“来源脸”：返回特征、清晰度、可用性建议。"""
+    img = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise RuntimeError(f"来源照片读不出来：{path}")
+    res = registry.get("embed_identity").run(image=img)
+    res.pop("embedding", None)
+    return res
+
+
+def _video_meta(path: str) -> dict:
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        raise RuntimeError(f"视频打不开：{path}")
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+    cap.release()
+    return {"fps": fps, "frames": total, "width": w, "height": h,
+            "duration": total / fps if fps else 0.0}
+
+
+def analyze_video(path: str, samples: int = 6, progress: Progress = _noop) -> dict:
+    """抽样 + 事件帧：人脸统计、清晰度、遮挡、全局/主体运动模糊与人物轨迹。"""
+    meta = _video_meta(path)
+    total = max(1, meta["frames"])
+    samples = max(3, min(12, int(samples)))
+    base_idxs = sorted({min(total - 1, int(total * (i + 0.5) / samples))
+                        for i in range(samples)})
+    cap = cv2.VideoCapture(path)
+    records: list[dict] = []
+
+    def probe(idx: int, label: str) -> None:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+        ok, frame = cap.read()
+        if not ok:
+            return
+        cap.set(cv2.CAP_PROP_POS_FRAMES, min(total - 1, idx + 1))
+        ok2, frame2 = cap.read()
+        nxt = frame2 if ok2 and frame2 is not None and frame2.shape == frame.shape else None
+        try:
+            # 1080p 素材分析不需要原分辨率检测：960px 短边足够锁 5 张脸，
+            # 检测坐标会按比例映射回原图，避免 6 帧分析卡在 5 秒外。
+            det = registry.get("detect_faces").run(image=frame, max_side=960)
+        except Exception:
+            det = {"faces": [], "count": 0}
+        faces = det.get("faces") or []
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        flow = motion_blur.flow_consistency(frame, nxt) if nxt is not None else 0.0
+        occ = occlusion.analyze_frame(frame, faces)
+        min_face, blur_faces, side, roll = 1e9, 0, 0, 0
+        for f in faces:
+            lm = np.array(f.get("landmark") or [], dtype=np.float32)
+            box = f["box"]
+            min_face = min(min_face, min(box[2], box[3]))
+            if lm.shape != (5, 2) or min(box[2], box[3]) < 24:
+                continue
+            if abs(float(lm[0][0] - lm[1][0])) / max(1.0, box[2]) < 0.30:
+                side += 1
+            if abs(float(lm[0][1] - lm[1][1])) / max(1.0, box[2]) > 0.10:
+                roll += 1
+            x, y, w, h = [int(round(v)) for v in box]
+            crop = frame[max(0, y):y + h, max(0, x):x + w]
+            if crop.size and float(cv2.Laplacian(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY),
+                                                 cv2.CV_64F).var()) < 20:
+                blur_faces += 1
+        mb = {"type": "none", "reason": "无脸", "score": 0.0, "flow": round(flow, 3)}
+        if faces:
+            big = max(faces, key=lambda f: float(f["box"][2]) * float(f["box"][3]))
+            mb = motion_blur.classify(frame, nxt, big["box"], flow=flow)
+        motion = 0.0
+        if nxt is not None:
+            small = cv2.resize(gray, (160, 90))
+            small2 = cv2.resize(cv2.cvtColor(nxt, cv2.COLOR_BGR2GRAY), (160, 90))
+            motion = float(np.mean(np.abs(small.astype(np.float32)
+                                          - small2.astype(np.float32))))
+        records.append({
+            "idx": idx, "faces": faces, "count": len(faces),
+            "min_face": 0.0 if min_face > 1e8 else float(min_face),
+            "sharpness": float(cv2.Laplacian(gray, cv2.CV_64F).var()),
+            "motion": motion, "side": side, "roll": roll, "blur_faces": blur_faces,
+            "occ": float(occ["score"]), "occ_types": list(occ["types"]),
+            "mb": mb["type"], "mb_reason": mb.get("reason", ""),
+            "mb_score": float(mb.get("score") or 0.0),
+            "flow": float(mb.get("flow") or 0.0), "label": label,
+        })
+        progress(min(20, 5 + 15 * (len(records) / max(1, samples))),
+                 f"分析视频画面 {label}")
+
+    for i, idx in enumerate(base_idxs):
+        probe(idx, f"{i + 1}/{len(base_idxs)}")
+
+    # 事件触发：遮挡骤增或模糊类型变化时，在样帧前后补 1 帧细看，最多 12 帧
+    max_frames = max(12, samples)
+    extra: list[int] = []
+    gap = max(1, total // max(1, samples * 4))
+    prev = None
+    for r in records:
+        add = r["occ"] >= 0.5 or r["mb"] != "none"
+        if prev is not None:
+            add = add or (r["occ"] >= 0.40 and r["occ"] - prev["occ"] >= 0.20)
+            add = add or (r["mb"] != "none" and r["mb"] != prev["mb"])
+        if add:
+            extra += [r["idx"] - gap, r["idx"] + gap]
+        prev = r
+    seen = {r["idx"] for r in records}
+    for i, idx in enumerate(sorted(set(extra))):
+        if len(records) >= max_frames:
+            break
+        if 0 <= idx < total and idx not in seen:
+            probe(idx, f"事件帧 {i + 1}")
+            seen.add(idx)
+    cap.release()
+    records.sort(key=lambda r: r["idx"])
+
+    faces_per_frame = [r["faces"] for r in records]
+    track = (registry.get("track_faces").run(faces_per_frame=faces_per_frame)
+             if faces_per_frame else {"count": 0})
+    tracks = [{"id": p.get("id"),
+               "from_frame": records[int(p.get("from", 0))]["idx"] if records else 0,
+               "to_frame": records[min(len(records) - 1, int(p.get("to", 0)))]["idx"]
+               if records else 0,
+               "samples": int(p.get("frames", 0))}
+              for p in (track.get("people") or [])][:10]
+    analyzed = max(1, len(records))
+    total_faces = sum(r["count"] for r in records) or 1
+    min_face = min((r["min_face"] for r in records if r["min_face"]), default=0.0)
+    ratio = (float(min_face) / max(1, min(meta["width"], meta["height"]))
+             if min_face else 0.0)
+    side_ratio = sum(r["side"] for r in records) / total_faces
+    blur_ratio = sum(r["blur_faces"] for r in records) / total_faces
+    face_cover = sum(1 for r in records if r["count"] > 0) / analyzed
+    occ_frames = [r["idx"] for r in records if r["occ"] >= 0.45]
+    occ_types = sorted({t for r in records for t in r["occ_types"]})
+    mb_kinds = {r["mb"] for r in records if r["mb"] != "none"}
+    if "mixed" in mb_kinds or ("global" in mb_kinds and "subject" in mb_kinds):
+        mb_type = "mixed"
+    elif "global" in mb_kinds:
+        mb_type = "global"
+    elif "subject" in mb_kinds:
+        mb_type = "subject"
+    else:
+        mb_type = "none"
+    blur_frames = [r["idx"] for r in records if r["mb"] != "none"]
+    notes = []
+    motion_mean = float(np.mean([r["motion"] for r in records])) if records else 0.0
+    if motion_mean > 20:
+        notes.append("画面运动较大，换脸边缘可能抖动")
+    if side_ratio > 0.35:
+        notes.append(f"侧脸样帧较多（{side_ratio:.0%}），换脸效果可能打折")
+    if blur_ratio > 0.3:
+        notes.append(f"人脸偏糊的样帧较多（{blur_ratio:.0%}），建议开修复或换更清晰素材")
+    if sum(r["roll"] for r in records) / total_faces > 0.3:
+        notes.append("人脸倾斜样帧较多，融合边缘需重点检查")
+    if face_cover < 0.5:
+        notes.append(f"仅 {face_cover:.0%} 的样帧检到人脸，可能有遮挡或转身")
+    if len(occ_frames) / analyzed >= 0.2:
+        notes.append(f"约 {len(occ_frames) / analyzed:.0%} 样帧疑似遮挡"
+                     + (f"（{'、'.join(occ_types)}）" if occ_types else ""))
+    if mb_type != "none":
+        cn = {"global": "相机抖动/整体失焦", "subject": "主体运动模糊",
+              "mixed": "全局与主体运动模糊叠加"}.get(mb_type, mb_type)
+        notes.append(f"检测到{cn}（{len(blur_frames)} 个样帧）")
+    return {"faces": int(round(sum(r["count"] for r in records) / analyzed)),
+            "people": track.get("count", 0),
+            "min_face": float(min_face),
+            "sharpness": float(np.mean([r["sharpness"] for r in records])) if records else 0.0,
+            "motion": motion_mean,
+            "face_ratio": round(ratio, 4),
+            "face_frames": sum(1 for r in records if r["count"] > 0),
+            "side_ratio": round(side_ratio, 3),
+            "blur_ratio": round(blur_ratio, 3),
+            "occlusion_ratio": round(len(occ_frames) / analyzed, 3),
+            "occlusion_types": occ_types,
+            "occluded_frames": occ_frames,
+            "motion_blur_type": mb_type,
+            "blur_frames": blur_frames,
+            "analyzed_frames": analyzed,
+            "notes": notes,
+            "tracks": tracks,
+            "samples": len(records)}
+
+
+def analyze_target(path: str, source_path: str, progress: Progress = _noop) -> MaterialFacts:
+    """目标素材分析：视频走抽样，图片直接检测。"""
+    size_mb = round(os.path.getsize(path) / 1048576, 2)
+    src = analyze_source(source_path)
+    if path.lower().endswith((".mp4", ".mov", ".mkv", ".avi", ".webm")):
+        meta = _video_meta(path)
+        stats = analyze_video(path, progress=progress)
+        return MaterialFacts(kind="video", width=meta["width"], height=meta["height"],
+                             duration=meta["duration"], fps=meta["fps"],
+                             faces=stats["faces"], people=stats["people"],
+                             source_suitable=src["suitable"], source_tips=src["tips"],
+                             sharpness=stats["sharpness"], min_face=stats["min_face"],
+                             motion=stats["motion"], face_ratio=stats["face_ratio"],
+                             face_frames=stats["face_frames"],
+                             side_ratio=stats["side_ratio"], blur_ratio=stats["blur_ratio"],
+                             occlusion_ratio=stats["occlusion_ratio"],
+                             occlusion_types=stats["occlusion_types"],
+                             occluded_frames=stats.get("occluded_frames") or [],
+                             motion_blur_type=stats["motion_blur_type"],
+                             blur_frames=stats["blur_frames"],
+                             target_notes=stats["notes"], tracks=stats["tracks"],
+                             size_mb=size_mb)
+    img = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise RuntimeError(f"目标图片读不出来：{path}")
+    det = registry.get("detect_faces").run(image=img)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    min_face = min((min(f["box"][2], f["box"][3]) for f in det["faces"]), default=0.0)
+    return MaterialFacts(kind="image", width=img.shape[1], height=img.shape[0],
+                         faces=det["count"], people=det["count"],
+                         source_suitable=src["suitable"], source_tips=src["tips"],
+                         sharpness=sharp, min_face=float(min_face),
+                         face_ratio=round(float(min_face) / max(1, min(img.shape[:2]), 0)
+                         if min_face else 0.0, 4),
+                         size_mb=size_mb)
+
+
+# --------------------------------------------------------------------------
+# 执行：控制层固定的流水线骨架（AI 只决定“用不用修复、融合参数、阈值”）
+# --------------------------------------------------------------------------
+def _prepare_face(engine: SwapEngine, source_path: str):
+    face = engine.prepare_source(source_path)
+    if face is None:
+        raise RuntimeError("来源照片里没有可用的人脸")
+    return face
+
+
+def _step_params(plan: Plan, engine_id: str) -> dict:
+    for st in plan.steps:
+        if st.engine == engine_id:
+            return dict(st.params)
+    return {}
+
+
+def _only_largest(swap_p: dict, plan: Plan, embs: dict | None = None) -> bool:
+    """统一“只换最大脸”的判定，避免计划参数与执行层各说各话。
+
+    - 指定了人物（embs 非空）时只能换匹配到的人脸，不能再被
+      ``only_largest`` 收窄成画面最大的一张；
+    - ``plan.swap_all=True``（界面“不勾选人物”的默认语义）必须换全部脸；
+    - 只有计划明确收窄范围（``swap_all=False``）才允许只换最大脸。
+    """
+    if embs:
+        return False
+    if bool(plan.swap_all):
+        return False
+    return bool(swap_p.get("only_largest", True))
+
+
+def _person_embeddings(eng: SwapEngine, thumbs: dict[int, str] | None) -> dict[int, np.ndarray]:
+    """把人物缩略图变成身份向量；匹配失败的人物直接跳过，不阻塞整条任务。"""
+    out: dict[int, np.ndarray] = {}
+    for pid, path in (thumbs or {}).items():
+        try:
+            img = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if img is None:
+                continue
+            faces = eng.detect(img)
+            if not faces:
+                continue
+            f = max(faces, key=lambda x: x.area)
+            crop, _ = eng._align(img, f.landmark, 112)
+            if crop is None:
+                continue
+            out[int(pid)] = eng._embedding(crop)
+        except Exception:
+            continue
+    return out
+
+
+def _cosine(a: np.ndarray, b: np.ndarray) -> float:
+    na, nb = float(np.linalg.norm(a)), float(np.linalg.norm(b))
+    if na <= 0 or nb <= 0:
+        return -1.0
+    return float(np.dot(a, b) / (na * nb))
+
+
+def _iou(a, b) -> float:
+    ax, ay, aw, ah = [float(v) for v in a]
+    bx, by, bw, bh = [float(v) for v in b]
+    x1, y1 = max(ax, bx), max(ay, by)
+    x2, y2 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
+    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    union = aw * ah + bw * bh - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _person_targets(eng: SwapEngine, frame: np.ndarray, embs: dict[int, np.ndarray],
+                    threshold: float = 0.42, cache: dict | None = None,
+                    faces: list | None = None) -> tuple[list[tuple], list]:
+    """返回（属于选中人物的脸框, 本帧检测到的全部人脸）。
+
+    人脸框和上一帧几乎没动（IoU≥0.82）时复用身份向量，避免每帧重复 ArcFace；
+    调用方再把 faces 传给 swap，避免第二次 YuNet 全图检测。
+    """
+    faces = eng.detect(frame) if faces is None else faces
+    boxes: list[tuple] = []
+    fresh: list[tuple] = []
+    prev_boxes = (cache or {}).get("boxes") or []
+    prev_embs = (cache or {}).get("embs") or []
+    for f in faces:
+        emb = None
+        for pb, pe in zip(prev_boxes, prev_embs):
+            if _iou(f.box, pb) >= 0.82:
+                emb = pe
+                break
+        if emb is None:
+            crop, _ = eng._align(frame, f.landmark, 112)
+            if crop is None:
+                continue
+            emb = eng._embedding(crop)
+        fresh.append((tuple(float(v) for v in f.box), emb))
+        if any(_cosine(emb, pe) >= threshold for pe in embs.values()):
+            boxes.append(tuple(float(v) for v in f.box))
+    if cache is not None:
+        cache["boxes"] = [b for b, _ in fresh]
+        cache["embs"] = [e for _, e in fresh]
+    return boxes, faces
+
+
+def _adapt_threshold(base: float, facts: MaterialFacts) -> tuple[float, str]:
+    """素材本身模糊/人脸很小时，适度放宽身份阈值，避免“换得没错却被判返工”。"""
+    ratio = facts.min_face / max(1, min(facts.width or 1, facts.height or 1))
+    weak = []
+    if facts.sharpness and facts.sharpness < 40:
+        weak.append(f"清晰度 {facts.sharpness:.0f}<40")
+    if facts.min_face and ratio < 0.045:
+        weak.append(f"最小脸占比 {ratio:.1%}<4.5%")
+    if not weak or base <= 0.38:
+        return base, ""
+    new = max(0.30, round(base - 0.07, 2))
+    return new, ("素材" + "、".join(weak) + f"，阈值 {base:.2f}→{new:.2f}（报告按放宽后的阈值判定）")
+
+
+def _peak_mb() -> float:
+    """当前进程峰值工作集（MB）；拿不到时返回 0，不影响报告生成。"""
+    if os.name != "nt":
+        return 0.0
+    try:
+        from ctypes import wintypes
+
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                        ("PeakWorkingSetSize", ctypes.c_size_t),
+                        ("WorkingSetSize", ctypes.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                        ("PagefileUsage", ctypes.c_size_t),
+                        ("PeakPagefileUsage", ctypes.c_size_t)]
+        pmc = PMC()
+        pmc.cb = ctypes.sizeof(PMC)
+        fn = ctypes.WinDLL("psapi").GetProcessMemoryInfo
+        fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+        fn.restype = wintypes.BOOL
+        handle = ctypes.windll.kernel32.GetCurrentProcess()
+        if fn(handle, ctypes.byref(pmc), pmc.cb):
+            return round(pmc.PeakWorkingSetSize / 1048576, 0)
+    except Exception:
+        return 0.0
+    return 0.0
+
+
+def _artifact_dir(out_dir: str, stamp: str) -> str:
+    path = os.path.join(out_dir, f"artifacts_{stamp}")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _save_image(path: str, img: np.ndarray, quality: int = 95) -> str:
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
+    if not ok:
+        raise RuntimeError(f"图片写不出去：{path}")
+    buf.tofile(path)
+    return path
+
+
+def _retry_action(q: dict) -> str:
+    """按质评缺陷定位要重跑的那一步；返回空串表示不再返工。"""
+    if q.get("verdict") == "pass":
+        return ""
+    defect = q.get("defect") or ""
+    if defect == "sharpness":
+        return "restore"
+    if defect == "seam":
+        return "blend"
+    if defect == "identity":
+        return "swap"
+    return ""
+
+
+def _run_image_once(source_path: str, target_path: str, request: str, out_dir: str,
+                    progress: Progress = _noop, use_ai: bool = True,
+                    threshold_override: float | None = None,
+                    person_thumbs: dict[int, str] | None = None,
+                    plan_override: dict | None = None,
+                    replan_history: list[dict] | None = None,
+                    optimize: bool | None = None) -> dict:
+    t_start = time.time()
+    ok_cap, cap_msg = resources.check_capacity(900)
+    if not ok_cap:
+        raise RuntimeError(cap_msg)
+    try:
+        need_disk = max(200, os.path.getsize(target_path) / 1048576 * 4)
+    except OSError:
+        need_disk = 200
+    ok_disk, disk_msg = resources.check_disk(out_dir, need_disk)
+    if not ok_disk:
+        raise RuntimeError(disk_msg)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    os.makedirs(out_dir, exist_ok=True)
+    art = _artifact_dir(out_dir, stamp)
+    ledger = Ledger(os.path.join(out_dir, f"pipeline_{stamp}.json"), "image")
+
+    lead = ledger.start("analyze_source", path=source_path)
+    progress(2, "分析来源照片")
+    try:
+        src = analyze_source(source_path)
+    except Exception as exc:
+        ledger.fail(lead, str(exc))
+        raise
+    ledger.ok(lead, suitable=src.get("suitable"), tips=src.get("tips"))
+
+    lead = ledger.start("analyze_target", path=target_path)
+    progress(6, "分析目标画面")
+    img = cv2.imdecode(np.fromfile(target_path, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        ledger.fail(lead, "目标图片读不出来")
+        raise RuntimeError(f"目标图片读不出来：{target_path}")
+    det = registry.get("detect_faces").run(image=img)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    facts = MaterialFacts(kind="image", width=img.shape[1], height=img.shape[0],
+                          faces=det["count"], people=det["count"],
+                          source_suitable=src["suitable"], source_tips=src["tips"],
+                          sharpness=sharp,
+                          min_face=float(min((min(f["box"][2], f["box"][3])
+                                              for f in det["faces"]), default=0.0)),
+                          size_mb=round(os.path.getsize(target_path) / 1048576, 2))
+    ledger.ok(lead, faces=det["count"], shape=[img.shape[1], img.shape[0]], sharpness=round(sharp, 1))
+
+    lead = ledger.start("plan", request=request, use_ai=use_ai,
+                        override=bool(plan_override))
+    progress(12, "让 AI 制定处理方案")
+    if plan_override:
+        plan = _plan_from_dict(plan_override)
+        plan.source = str(plan_override.get("source") or "重规划")
+    else:
+        plan = planner.make_plan(request, facts, use_ai=use_ai,
+                                 person_ids=sorted(person_thumbs or {}) or None)
+    if threshold_override is not None:
+        plan.threshold = threshold_override
+    thr_note = ""
+    if threshold_override is None and not plan_override:
+        plan.threshold, thr_note = _adapt_threshold(plan.threshold, facts)
+    policy.ensure_executable(plan.steps)
+    ledger.ok(lead, source=plan.source, steps=plan.engine_ids(),
+              policy=plan.policy, threshold=plan.threshold, threshold_note=thr_note or None)
+
+    lead = ledger.start("engine_prepare")
+    eng = registry.engine()
+    if not eng.ensure_loaded():
+        ledger.fail(lead, eng.status.detail or "换脸引擎未就绪")
+        raise RuntimeError(eng.status.detail or "换脸引擎未就绪")
+    face = _prepare_face(eng, source_path)
+    embs = _person_embeddings(eng, person_thumbs)
+    faces = eng.detect(img) if embs else None
+    targets = _person_targets(eng, img, embs, faces=faces)[0] if embs else None
+    if embs and not targets:
+        raise RuntimeError("画面里没有匹配到选中的人物；请确认人物缩略图，或改为“全部人脸”")
+    ledger.ok(lead, source_face="已提取", person_ids=sorted(embs))
+
+    swap_p = _step_params(plan, "swap_faces")
+    blend_p = _step_params(plan, "blend_fusion")
+    restore_p = _step_params(plan, "restore_faces")
+    restore_usm = bool(restore_p.get("usm"))
+    restore_wanted = (bool(plan.restore) or "restore_faces" in plan.engine_ids()) and not restore_usm
+
+    lead = ledger.start("swap", restore=restore_wanted, usm=restore_usm)
+    progress(30, "执行换脸")
+    raw, n = eng.swap(img, face, targets, restore=restore_wanted,
+                      color=bool(swap_p.get("color", True)),
+                      feather=float(swap_p.get("feather", 0.22)),
+                      only_largest=_only_largest(swap_p, plan, embs),
+                      faces=faces)
+    raw_path = _save_image(os.path.join(art, "01_swap.jpg"), raw)
+    # 修复失败不拖垮换脸（swap 内部已降级），但必须在报告里说明，避免“静默变糊”。
+    swap_info = dict(getattr(eng, "last_swap_info", {}) or {})
+    restore_failed = int(swap_info.get("restore_failed") or 0)
+    restore_skipped = int(swap_info.get("restore_skipped") or 0)
+    degrade = ""
+    if restore_wanted and restore_failed:
+        degrade = (f"GFPGAN 修复失败 {restore_failed} 张脸，已保留换脸结果并继续输出"
+                   f"（{swap_info.get('restore_error') or '原因未记录'}）；"
+                   "建议重装修复模型，或把修复步骤改成 USM 锐化")
+    elif restore_wanted and restore_skipped:
+        degrade = (f"{restore_skipped} 张脸遮挡过多，已跳过 GFPGAN 修复"
+                   "（避免把遮挡物修成五官）")
+    ledger.ok(lead, faces=n, restore=restore_wanted, artifact=raw_path,
+              restore_failed=restore_failed, restore_skipped=restore_skipped,
+              note=degrade)
+
+    lead = ledger.start("blend", feather=float(blend_p.get("feather", 0.22)))
+    blended = registry.get("blend_fusion").run(
+        before=img, after=raw, box=None,
+        color=bool(blend_p.get("color", True)),
+        feather=float(blend_p.get("feather", 0.22)))["image"]
+    blend_path = _save_image(os.path.join(art, "02_blend.jpg"), blended)
+    ledger.ok(lead, artifact=blend_path)
+
+    if restore_usm:
+        lead = ledger.start("restore_usm", strength=float(restore_p.get("strength", 1.0)))
+        progress(58, "GFPGAN 不可用，执行 USM 降级锐化")
+        rr = registry.get("restore_faces").run(
+            image=blended, strength=float(restore_p.get("strength", 1.0)), usm=True)
+        blended = rr["image"]
+        ledger.ok(lead, faces=rr.get("faces", 0), fallback=rr.get("fallback", 0),
+                  note=rr.get("note") or "")
+
+    lead = ledger.start("evaluate", threshold=plan.threshold)
+    quality = registry.get("evaluate_quality").run(
+        image=blended, source_path=source_path, source_box=None,
+        threshold=plan.threshold, before=img)
+    _sync_quality_facts(facts, quality)
+    ledger.ok(lead, verdict=quality.get("verdict"), defect=quality.get("defect"),
+              identity=quality.get("identity_best"), sharpness=quality.get("sharpness"),
+              blended_ratio=quality.get("blended_ratio"), edge_stop=quality.get("edge_stop"))
+
+    current, retries, attempts = blended, [], 1
+    tried: set[str] = set()
+    for i in range(2):
+        action = _retry_action(quality)
+        if not action or action in tried:
+            break
+        tried.add(action)
+        prev_identity = float(quality.get("identity_best") or 0.0)
+        attempts += 1
+        progress(66 + 8 * i, f"结果不达标，定向返工：{action}")
+        rec = ledger.start(f"retry_{action}", attempt=attempts, reason=quality.get("reason"))
+        try:
+            if action == "restore":
+                r = registry.get("restore_faces").run(image=current, strength=1.0)
+                current = r["image"]
+                ledger.ok(rec, faces=r.get("faces", 0), fallback=r.get("fallback", 0),
+                          note=r.get("note") or "")
+            elif action == "blend":
+                current = registry.get("blend_fusion").run(
+                    before=img, after=raw, box=None, color=True, feather=0.38)["image"]
+                ledger.ok(rec, feather=0.38)
+            else:  # identity：只重跑换脸这一步，参数更紧，不动后续
+                current, n2 = eng.swap(img, face, targets, restore=True, color=True,
+                                       feather=0.18,
+                                       only_largest=_only_largest(swap_p, plan, embs),
+                                       faces=faces)
+                current = registry.get("blend_fusion").run(
+                    before=img, after=current, box=None, color=True, feather=0.18)["image"]
+                ledger.ok(rec, faces=n2, feather=0.18)
+            quality = registry.get("evaluate_quality").run(
+                image=current, source_path=source_path, source_box=None,
+                threshold=plan.threshold, before=img)
+            retries.append({"action": action, "attempt": attempts,
+                            "verdict": quality.get("verdict"),
+                            "reason": quality.get("reason"),
+                            "seconds": rec["seconds"]})
+            if action == "swap" and float(quality.get("identity_best") or 0.0) < prev_identity + 0.02:
+                break  # 换脸重跑没有带来实质提升，再跑一次只是浪费算力
+        except Exception as exc:
+            ledger.fail(rec, str(exc))
+            retries.append({"action": action, "attempt": attempts, "error": str(exc)})
+            break
+
+    # ---- 本地 AI 二次优化：在导出前再检查一遍，能更好就替换 ----
+    opt_doc: dict = {}
+    want_optimize = (bool(settings.get("ai_auto_optimize", True))
+                     if optimize is None else bool(optimize))
+    if want_optimize:
+        lead = ledger.start("ai_optimize", source="本地规则")
+        progress(80, "本地 AI 检查合成效果")
+        try:
+            from . import agent as ai_agent
+            opt = ai_agent.optimize_image(
+                current, source_path=source_path, original=img, goal=request,
+                use_ai=bool(settings.get("ai_optimize_use_model", False)),
+                max_rounds=int(settings.get("ai_optimize_rounds", 2) or 2),
+                progress=lambda m: progress(82, m))
+            if opt.get("changed") and opt.get("image") is not None:
+                current = opt["image"]
+                ledger.ok(lead, actions=opt.get("actions"), notes=opt.get("notes"),
+                          score=opt.get("score"), source=opt.get("source"))
+            else:
+                ledger.ok(lead, actions=[], notes=opt.get("notes") or ["无需额外优化"],
+                          score=opt.get("score"), source=opt.get("source"))
+            opt_doc = {"source": opt.get("source"), "actions": opt.get("actions") or [],
+                       "notes": opt.get("notes") or [], "score": opt.get("score"),
+                       "tool_calls": [{k: v for k, v in item.items() if k != "audit"}
+                                      for item in (opt.get("tool_calls") or [])],
+                       "ai_advice": opt.get("ai_advice") or ""}
+        except Exception as exc:
+            ledger.fail(lead, str(exc))
+            opt_doc = {"error": str(exc)}
+
+    lead = ledger.start("export")
+    progress(84, "保存结果")
+    out_path = _save_image(os.path.join(out_dir, f"result_{stamp}.jpg"), current, 95)
+    ledger.ok(lead, output=out_path)
+
+    progress(88, "生成处理报告")
+    compare = _comparison_sheet(out_dir, stamp, source_path,
+                                os.path.join(art, "01_swap.jpg"), out_path)
+    report = _write_report(out_dir, stamp, "image", request, facts, plan, ledger.stages,
+                           quality, {"output": out_path, "attempts": attempts,
+                                     "seconds": round(time.time() - t_start, 1),
+                                     "peak_mb": _peak_mb(),
+                                     "retries": retries, "compare": compare,
+                                     "threshold_note": thr_note,
+                                     "optimize": opt_doc,
+                                     "degrade": degrade,
+                                     "replan": replan_history or [],
+                                     "pipeline": ledger.path},
+                           source_path, target_path)
+    ledger.start("report", path=report)
+    ledger.ok(ledger.stages[-1])
+    progress(100, "完成")
+    return {"kind": "image", "output": out_path, "report": report,
+            "quality": quality, "plan": planner.explain(plan), "attempts": attempts,
+            "plan_doc": planner.plan_to_json(plan),
+            "retries": retries, "pipeline": ledger.path, "stages": ledger.summary()["stages"],
+            "policy": plan.policy, "optimize": opt_doc,
+            "degrade": degrade,
+            "seconds": round(time.time() - t_start, 1)}
+
+
+def _run_video_once(source_path: str, target_path: str, request: str, out_dir: str,
+                    progress: Progress = _noop, use_ai: bool = True,
+                    max_frames: int = 0, threshold_override: float | None = None,
+                    segment_frames: int = SEGMENT_FRAMES,
+                    force_restore: bool | None = None,
+                    person_thumbs: dict[int, str] | None = None,
+                    quality_mode: str = "sample",
+                    plan_override: dict | None = None,
+                    replan_history: list[dict] | None = None) -> dict:
+    quality_mode = "full" if str(quality_mode).lower() in ("full", "all") else "sample"
+    t_start = time.time()
+    try:
+        _cap = cv2.VideoCapture(target_path)
+        vw = int(_cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        vh = int(_cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        _cap.release()
+        need_mem = resources.video_need_mb(vw, vh) if (vw and vh) else 1200
+    except Exception:
+        need_mem = 1200
+    ok_cap, cap_msg = resources.check_capacity(need_mem)
+    if not ok_cap:
+        raise RuntimeError(cap_msg)
+    try:
+        need_disk = max(500, os.path.getsize(target_path) / 1048576 * 4)
+    except OSError:
+        need_disk = 500
+    ok_disk, disk_msg = resources.check_disk(out_dir, need_disk)
+    if not ok_disk:
+        raise RuntimeError(disk_msg)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    os.makedirs(out_dir, exist_ok=True)
+    ledger = Ledger(os.path.join(out_dir, f"pipeline_{stamp}.json"), "video")
+
+    lead = ledger.start("analyze_source", path=source_path)
+    progress(3, "分析来源照片")
+    try:
+        src = analyze_source(source_path)
+    except Exception as exc:
+        ledger.fail(lead, str(exc))
+        raise
+    ledger.ok(lead, suitable=src.get("suitable"), tips=src.get("tips"))
+
+    lead = ledger.start("analyze_video", path=target_path)
+    meta = _video_meta(target_path)
+    planned_frames = min(meta["frames"], max_frames) if max_frames else meta["frames"]
+    if quality_mode == "full" and planned_frames > 600:
+        raise RuntimeError(
+            f"全帧质评最多 600 帧（当前 {planned_frames} 帧）；请先截短视频或设 max_frames")
+    stats = analyze_video(target_path, progress=lambda p, m: progress(p, m))
+    facts = MaterialFacts(kind="video", width=meta["width"], height=meta["height"],
+                          duration=meta["duration"], fps=meta["fps"],
+                          faces=stats["faces"], people=stats["people"],
+                          source_suitable=src["suitable"], source_tips=src["tips"],
+                          sharpness=stats["sharpness"], min_face=stats["min_face"],
+                          motion=stats["motion"], face_ratio=stats["face_ratio"],
+                          face_frames=stats["face_frames"],
+                          side_ratio=stats["side_ratio"], blur_ratio=stats["blur_ratio"],
+                          occlusion_ratio=stats["occlusion_ratio"],
+                          occlusion_types=stats["occlusion_types"],
+                          occluded_frames=stats.get("occluded_frames") or [],
+                          motion_blur_type=stats["motion_blur_type"],
+                          blur_frames=stats["blur_frames"],
+                          target_notes=stats["notes"], tracks=stats["tracks"],
+                          size_mb=round(os.path.getsize(target_path) / 1048576, 2))
+    ledger.ok(lead, frames=meta["frames"], fps=round(meta["fps"], 1),
+              people=stats["people"], samples=stats["samples"])
+    try:
+        aud_pre = audio.probe(target_path)
+    except Exception:
+        aud_pre = {"audio": False}
+    rec = ledger.start("audio_precheck")
+    ledger.ok(rec, note="原片有音轨，结尾合并" if aud_pre.get("audio") else "原片无音轨",
+              audio=bool(aud_pre.get("audio")), duration=aud_pre.get("duration"))
+
+    lead = ledger.start("plan", request=request, use_ai=use_ai,
+                        override=bool(plan_override))
+    progress(22, "让 AI 制定处理方案")
+    if plan_override:
+        plan = _plan_from_dict(plan_override)
+        plan.source = str(plan_override.get("source") or "重规划")
+    else:
+        plan = planner.make_plan(request, facts, use_ai=use_ai,
+                                 person_ids=sorted(person_thumbs or {}) or None)
+    if threshold_override is not None:
+        plan.threshold = threshold_override
+    thr_note = ""
+    if threshold_override is None and not plan_override:
+        plan.threshold, thr_note = _adapt_threshold(plan.threshold, facts)
+    policy.ensure_executable(plan.steps)
+    ledger.ok(lead, source=plan.source, steps=plan.engine_ids(),
+              policy=plan.policy, threshold=plan.threshold, threshold_note=thr_note or None)
+
+    lead = ledger.start("engine_prepare")
+    eng = registry.engine()
+    if not eng.ensure_loaded():
+        ledger.fail(lead, eng.status.detail or "换脸引擎未就绪")
+        raise RuntimeError(eng.status.detail or "换脸引擎未就绪")
+    face = _prepare_face(eng, source_path)
+    embs = _person_embeddings(eng, person_thumbs)
+    ledger.ok(lead, source_face="已提取", person_ids=sorted(embs))
+    ok_vram, vram_msg = resources.check_vram(
+        2600, "CUDAExecutionProvider" in (eng.status.provider or ""))
+    if not ok_vram:
+        ledger.fail(lead, vram_msg)
+        raise RuntimeError(vram_msg)
+
+    swap_p = _step_params(plan, "swap_faces")
+    blend_p = _step_params(plan, "blend_fusion")
+    restore_p = _step_params(plan, "restore_faces")
+    restore_usm = bool(restore_p.get("usm"))
+    restore_wanted = (bool(plan.restore) or "restore_faces" in plan.engine_ids()) and not restore_usm
+    if force_restore is not None:
+        restore_wanted = bool(force_restore) and not restore_usm
+
+    state = {
+        "stamp": stamp, "kind": "video", "status": "running",
+        "source": os.path.abspath(source_path), "target": os.path.abspath(target_path),
+        "request": request, "use_ai": bool(use_ai),
+        "max_frames": int(max_frames), "threshold": plan.threshold,
+        "segment_frames": _segment_frames_for(meta, segment_frames),
+        "quality_mode": quality_mode,
+        "total_frames": 0, "done_frames": 0, "segments": [], "samples": [],
+        "frame_quality_map": [], "micro_attempts": {}, "micro_history": [],
+        "blocked_micro": [],
+        "facts": asdict(facts), "plan": planner.plan_to_json(plan),
+        "restore": restore_wanted, "updated": datetime.now().isoformat(timespec="seconds"),
+        "persons": {str(k): v for k, v in (person_thumbs or {}).items()},
+    }
+    state_path = _state_path(out_dir, stamp)
+    _save_state(state_path, state)
+
+    lead = ledger.start("process", restore=restore_wanted, selective=True,
+                        segment_frames=state["segment_frames"])
+    progress(26, "开始逐帧处理")
+    res = _process_segments(target_path, out_dir, stamp, meta, face, swap_p, blend_p,
+                            plan, restore_wanted, True, state, progress, embs)
+    out_path = os.path.join(out_dir, f"result_{stamp}.mp4")
+    okx, concat_note = _concat_segments(state["segments"], out_path, meta)
+    if not okx:
+        ledger.fail(lead, concat_note)
+        raise RuntimeError(concat_note)
+    ledger.ok(lead, frames=res["frames"], face_swaps=res["face_swaps"],
+              selective_restores=res["selective_restores"], segments=len(state["segments"]),
+              detection=res.get("detection"), artifact=out_path, concat=concat_note)
+
+    _augment_samples(out_path, state, facts)
+    lead = ledger.start("evaluate", threshold=plan.threshold,
+                        quality_mode=quality_mode, samples=len(state["samples"]))
+    quality = _evaluate_samples(state, source_path, plan)
+    _sync_quality_facts(facts, quality)
+    frame_map, map_mode = _frame_quality_map(out_path, state, quality, source_path,
+                                             plan.threshold)
+    state["frame_quality_map"] = frame_map
+    ledger.meta["frame_quality_map"] = frame_map
+    map_rec = ledger.start("quality_map", mode=map_mode, frames=len(frame_map))
+    ledger.ok(map_rec, bad=sum(1 for r in frame_map if r["verdict"] != "pass"),
+              mode=map_mode)
+    ledger.ok(lead, verdict=quality.get("verdict"), defect=quality.get("defect"),
+              identity_min=quality.get("identity_min"),
+              identity_std=quality.get("identity_std"), flicker=quality.get("flicker"))
+
+    attempts, retries = 1, []
+    if quality.get("verdict") != "pass" and not restore_wanted and 0 < res["frames"] <= 3000:
+        attempts += 1
+        segs = state["segments"]
+        bad = _bad_segments(quality, segs)
+        alt_path = os.path.join(out_dir, f"result_{stamp}_retry.mp4")
+        part_done = False
+        micro_span = _micro_span(state.get("total_frames") or res["frames"])
+        micro_runs = _micro_runs(state.get("frame_quality_map") or [],
+                                 segments=segs, span=micro_span)
+        micro_history = state.setdefault("micro_history", [])
+        blocked = state.setdefault("blocked_micro", [])
+        state.setdefault("micro_attempts", {})
+        if micro_runs:
+            progress(82, "抽检不达标，按帧级质量图重跑微片："
+                         + "、".join(f"{r['start'] + 1}-{r['end']}" for r in micro_runs[:5]))
+            before_q = quality
+            rework_total = 0
+            for pass_no in (1, 2):
+                runs_now = _micro_runs(state.get("frame_quality_map") or [],
+                                       segments=segs, span=micro_span)
+                if not runs_now:
+                    break
+                rec = ledger.start("retry_micro", attempt=pass_no,
+                                   reason=quality.get("reason"),
+                                   pass_no=pass_no,
+                                   micro_segments=[{"start": r["start"], "end": r["end"],
+                                                    "frames": r["count"],
+                                                    "actions": r["actions"]}
+                                                   for r in runs_now],
+                                   total_frames=res["frames"])
+                try:
+                    res2 = _rework_micro(target_path, out_path, segs, meta, face, swap_p,
+                                         blend_p, plan, embs, state.get("frame_quality_map") or [],
+                                         progress, f"微片返工 {pass_no}/2",
+                                         span=micro_span)
+                    ok2, note2 = _concat_segments(segs, alt_path, meta)
+                    if not ok2:
+                        raise RuntimeError(note2)
+                    out_path = alt_path
+                    _refresh_samples(out_path, state)
+                    _augment_samples(out_path, state, facts)
+                    quality = _evaluate_samples(state, source_path, plan)
+                    _sync_quality_facts(facts, quality)
+                    frame_map, map_mode = _frame_quality_map(out_path, state, quality,
+                                                             source_path, plan.threshold)
+                    state["frame_quality_map"] = frame_map
+                    ledger.meta["frame_quality_map"] = frame_map
+                    for run in runs_now:
+                        key = (f"{run['start']}-{run['end']}:"
+                               + ",".join(run.get("actions") or []))
+                        state["micro_attempts"][key] = pass_no
+                        before = _micro_score(before_q, run)
+                        after = _micro_score(quality, run)
+                        history = {"start": run["start"], "end": run["end"],
+                                   "frames": run["count"],
+                                   "window_frames": run.get("window_frames") or run["count"],
+                                   "actions": run["actions"],
+                                   "attempt": pass_no, "before": round(before, 4),
+                                   "after": round(after, 4),
+                                   "delta": round(after - before, 4)}
+                        micro_history.append(history)
+                        if pass_no == 2 and abs(after - before) < 0.01:
+                            blocked.append({**history,
+                                            "reason": "同一微片返工 2 次指标无提升，建议更换源素材"})
+                    rework_total += int(res2["frames"])
+                    res["rework"] = res2
+                    ledger.ok(rec, frames=res2["frames"], verdict=quality.get("verdict"),
+                              concat=note2, micro_segments=res2["micro_segments"],
+                              blocked=len(blocked))
+                    retries.append({"action": "micro", "attempt": pass_no,
+                                    "micro_segments": res2["micro_segments"],
+                                    "verdict": quality.get("verdict"),
+                                    "reason": quality.get("reason")})
+                    part_done = True
+                    if quality.get("verdict") == "pass":
+                        break
+                    before_q = quality
+                except Exception as exc:
+                    ledger.fail(rec, str(exc))
+                    break
+            if part_done:
+                res["rework"] = {**(res.get("rework") or {}), "frames": rework_total}
+        if not part_done and len(segs) > 1 and 0 < len(bad) < len(segs):
+            progress(82, f"抽检不达标，只重跑问题分片：第 "
+                         f"{'、'.join(str(s['index']) for s in bad)} 片")
+            rec = ledger.start("retry_segments", attempt=attempts,
+                               reason=quality.get("reason"),
+                               segments=[s["index"] for s in bad])
+            try:
+                res2 = _rework_segments(target_path, bad, meta, face, swap_p, blend_p,
+                                        plan, embs, progress, "局部返工")
+                ok2, note2 = _concat_segments(segs, alt_path, meta)
+                if not ok2:
+                    raise RuntimeError(note2)
+                out_path = alt_path
+                _refresh_samples(out_path, state)
+                _augment_samples(out_path, state, facts)
+                quality = _evaluate_samples(state, source_path, plan)
+                _sync_quality_facts(facts, quality)
+                frame_map, map_mode = _frame_quality_map(out_path, state, quality,
+                                                         source_path, plan.threshold)
+                state["frame_quality_map"] = frame_map
+                ledger.meta["frame_quality_map"] = frame_map
+                res["rework"] = res2
+                ledger.ok(rec, frames=res2["frames"], verdict=quality.get("verdict"),
+                          concat=note2, segments=res2["segments"])
+                retries.append({"action": "restore_segments", "attempt": attempts,
+                                "segments": res2["segments"],
+                                "verdict": quality.get("verdict"),
+                                "reason": quality.get("reason")})
+                part_done = True
+            except Exception as exc:
+                ledger.fail(rec, str(exc))
+        if not part_done:
+            progress(82, "抽检不达标，定向返工：带修复整段重跑一次")
+            for s in segs:
+                if os.path.exists(s["path"]):
+                    os.remove(s["path"])
+            state.update(segments=[], done_frames=0, samples=[], status="running")
+            _save_state(state_path, state)
+            rec = ledger.start("retry_restore", attempt=attempts, reason=quality.get("reason"))
+            res2 = _process_segments(target_path, out_dir, stamp + "_retry", meta, face,
+                                     swap_p, blend_p, plan, True, False, state, progress, embs)
+            ok2, note2 = _concat_segments(state["segments"], alt_path, meta)
+            if not ok2:
+                ledger.fail(rec, note2)
+                raise RuntimeError(note2)
+            out_path = alt_path
+            _augment_samples(out_path, state, facts)
+            quality = _evaluate_samples(state, source_path, plan)
+            _sync_quality_facts(facts, quality)
+            res = res2
+            ledger.ok(rec, frames=res2["frames"], verdict=quality.get("verdict"),
+                      concat=note2)
+            retries.append({"action": "restore_video", "attempt": attempts,
+                            "verdict": quality.get("verdict"), "reason": quality.get("reason")})
+        # 返工用的临时续跑文件不对外暴露，避免“继续上次任务”里出现重复入口
+        tmp_state = _state_path(out_dir, stamp + "_retry")
+        if os.path.exists(tmp_state):
+            os.remove(tmp_state)
+
+    audio_note = _mux_audio_stage(ledger, out_path, target_path, progress)
+    ledger.meta["micro_segments"] = state.get("micro_history") or []
+    ledger.meta["blocked_micro"] = state.get("blocked_micro") or []
+    rec = ledger.start("output_check")
+    ok_out, out_msg = _output_check(out_path, res["frames"], meta)
+    if ok_out:
+        ledger.ok(rec, note=out_msg)
+    else:
+        ledger.fail(rec, out_msg)
+    progress(89, "成片自检：" + ("通过" if ok_out else "发现问题"))
+
+    lead = ledger.start("report")
+    progress(90, "生成处理报告")
+    compare = _video_compare(out_dir, stamp, source_path, target_path, out_path,
+                             state.get("samples"))
+    report = _write_report(out_dir, stamp, "video", request, facts, plan, ledger.stages,
+                           quality, {"output": out_path, "attempts": attempts,
+                                     "audio": audio_note or "未处理",
+                                     "output_check": out_msg,
+                                     "frames": res["frames"],
+                                     "quality_mode": quality_mode,
+                                     "segments": len(state["segments"]),
+                                     "frame_quality_map": len(state.get("frame_quality_map") or []),
+                                     "micro_segments": state.get("micro_history") or [],
+                                     "blocked_micro": state.get("blocked_micro") or [],
+                                     "detection": res.get("detection"),
+                                     "selective_restores": res["selective_restores"],
+                                     "retries": retries, "compare": compare,
+                                     "seconds": round(time.time() - t_start, 1),
+                                     "replan": replan_history or [],
+                                     "peak_mb": _peak_mb(),
+                                     "threshold_note": thr_note,
+                                     "runtime": f"{eng.status.device}（{eng.status.provider or '未知'}），{vram_msg}",
+                                     "pipeline": ledger.path},
+                           source_path, target_path)
+    ledger.ok(lead, path=report)
+    state.update(status="done", output=out_path, report=report,
+                 updated=datetime.now().isoformat(timespec="seconds"))
+    _save_state(state_path, state)
+    progress(100, "完成")
+    return {"kind": "video", "output": out_path, "report": report,
+            "quality": quality, "frames": res["frames"], "audio": audio_note,
+            "plan": planner.explain(plan), "attempts": attempts, "retries": retries,
+            "plan_doc": planner.plan_to_json(plan),
+            "pipeline": ledger.path, "stages": ledger.summary()["stages"],
+            "policy": plan.policy, "seconds": round(time.time() - t_start, 1),
+            "resume": state_path, "segments": len(state["segments"])}
+
+
+def resume_video(out_dir: str, stamp: str, progress: Progress = _noop) -> dict:
+    """从 resume_<stamp>.json 续跑：已完成的片段不重算，只补剩余帧。
+
+    续跑不重复“整段返工”，质评不达标时在报告里注明“续跑不自动重跑全片”。
+    """
+    t_start = time.time()
+    path = _state_path(out_dir, stamp)
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"找不到续跑记录：{path}")
+    with open(path, "r", encoding="utf-8") as f:
+        state = json.load(f)
+    if state.get("status") == "done":
+        return {"kind": "video", "output": state.get("output"), "report": state.get("report"),
+                "resumed": False, "frames": state.get("done_frames"), "pipeline": "",
+                "note": "任务已完成，无需续跑"}
+
+    target_path, source_path = state["target"], state["source"]
+    if not os.path.exists(target_path) or not os.path.exists(source_path):
+        raise RuntimeError("原始素材已被移动或删除，无法续跑")
+    state = _repair_state(state)
+    facts = MaterialFacts(**state["facts"])
+    plan = _plan_from_dict(state["plan"])
+    ledger = Ledger(os.path.join(out_dir, f"pipeline_{stamp}_resume.json"), "video")
+    rec = ledger.start("resume", done_frames=state["done_frames"],
+                       total_frames=state.get("total_frames"), segments=len(state["segments"]),
+                       repaired_segments=state.get("repaired_segments", 0),
+                       repaired_frames=state.get("repaired_frames", 0))
+    meta = _video_meta(target_path)
+    eng = registry.engine()
+    if not eng.ensure_loaded():
+        ledger.fail(rec, eng.status.detail or "换脸引擎未就绪")
+        raise RuntimeError(eng.status.detail or "换脸引擎未就绪")
+    face = _prepare_face(eng, source_path)
+    embs = _person_embeddings(eng, {int(k): v for k, v in (state.get("persons") or {}).items()})
+    ledger.ok(rec, resumed_from=state["done_frames"], person_ids=sorted(embs))
+    swap_p = _step_params(plan, "swap_faces")
+    blend_p = _step_params(plan, "blend_fusion")
+
+    rec = ledger.start("process", resume=True, start=state["done_frames"])
+    res = _process_segments(target_path, out_dir, stamp, meta, face, swap_p, blend_p,
+                            plan, bool(state.get("restore")), True, state, progress, embs)
+    out_path = os.path.join(out_dir, f"result_{stamp}.mp4")
+    okx, note = _concat_segments(state["segments"], out_path, meta)
+    if not okx:
+        ledger.fail(rec, note)
+        raise RuntimeError(note)
+    ledger.ok(rec, frames=res["frames"], segments=len(state["segments"]),
+              detection=res.get("detection"), concat=note)
+
+    _augment_samples(out_path, state, facts)
+    rec = ledger.start("evaluate", threshold=plan.threshold,
+                       quality_mode=state.get("quality_mode", "sample"))
+    quality = _evaluate_samples(state, source_path, plan)
+    _sync_quality_facts(facts, quality)
+    frame_map, map_mode = _frame_quality_map(out_path, state, quality, source_path,
+                                             plan.threshold)
+    state["frame_quality_map"] = frame_map
+    ledger.meta["frame_quality_map"] = frame_map
+    quality["note"] = "续跑任务不自动整段返工，如需可重新发起"
+    ledger.ok(rec, verdict=quality.get("verdict"), identity_min=quality.get("identity_min"),
+              map_mode=map_mode, frame_map=len(frame_map))
+    audio_note = _mux_audio_stage(ledger, out_path, target_path, progress)
+    ledger.meta["micro_segments"] = state.get("micro_history") or []
+    ledger.meta["blocked_micro"] = state.get("blocked_micro") or []
+
+    rec = ledger.start("report")
+    compare = _video_compare(out_dir, stamp, source_path, target_path, out_path,
+                             state.get("samples"))
+    report = _write_report(out_dir, stamp, "video", state.get("request", ""), facts, plan,
+                           ledger.stages, quality,
+                           {"output": out_path, "attempts": 1, "audio": audio_note,
+                            "frames": res["frames"], "segments": len(state["segments"]),
+                            "quality_mode": state.get("quality_mode", "sample"),
+                            "frame_quality_map": len(state.get("frame_quality_map") or []),
+                            "micro_segments": state.get("micro_history") or [],
+                            "blocked_micro": state.get("blocked_micro") or [],
+                            "retries": [], "compare": compare,
+                            "repaired_segments": state.get("repaired_segments", 0),
+                            "repaired_frames": state.get("repaired_frames", 0),
+                            "valid_ranges": state.get("valid_ranges") or [],
+                            "detection": res.get("detection"),
+                            "seconds": round(time.time() - t_start, 1),
+                            "pipeline": ledger.path, "resumed": True},
+                           source_path, target_path)
+    ledger.ok(rec, path=report)
+    state.update(status="done", output=out_path, report=report,
+                 updated=datetime.now().isoformat(timespec="seconds"))
+    _save_state(path, state)
+    progress(100, "续跑完成")
+    return {"kind": "video", "output": out_path, "report": report, "quality": quality,
+            "frames": res["frames"], "audio": audio_note, "plan": planner.explain(plan),
+            "attempts": 1, "retries": [], "pipeline": ledger.path,
+            "stages": ledger.summary()["stages"], "policy": plan.policy,
+            "seconds": round(time.time() - t_start, 1), "resumed": True,
+            "resume": path, "segments": len(state["segments"]),
+            "repaired_segments": state.get("repaired_segments", 0),
+            "repaired_frames": state.get("repaired_frames", 0)}
+
+
+def find_resumable(out_dir: str) -> list[dict]:
+    """列出该目录下未完成且素材仍在的续跑点，供界面“继续上次任务”使用。"""
+    items = []
+    if not os.path.isdir(out_dir):
+        return items
+    for name in sorted(os.listdir(out_dir)):
+        if not (name.startswith("resume_") and name.endswith(".json")):
+            continue
+        try:
+            with open(os.path.join(out_dir, name), "r", encoding="utf-8") as f:
+                st = json.load(f)
+        except Exception:
+            continue
+        if st.get("status") == "done":
+            continue
+        if not (os.path.exists(st.get("target", "")) and os.path.exists(st.get("source", ""))):
+            continue
+        segs = [s for s in st.get("segments", []) if os.path.exists(s.get("path", ""))]
+        items.append({"stamp": st.get("stamp") or name[7:-5],
+                      "done_frames": st.get("done_frames") or 0,
+                      "total_frames": st.get("total_frames") or 0,
+                      "segments": len(segs),
+                      "target": os.path.basename(st.get("target", "")),
+                      "updated": st.get("updated", "")})
+    return items
+
+
+# --------------------------------------------------------------------------
+# 视频分片与续跑的内部实现
+# --------------------------------------------------------------------------
+def _state_path(out_dir: str, stamp: str) -> str:
+    return os.path.join(out_dir, f"resume_{stamp}.json")
+
+
+def _save_state(path: str, state: dict) -> None:
+    state["updated"] = datetime.now().isoformat(timespec="seconds")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def _plan_doc(res: dict | None, fallback: dict | None = None) -> dict:
+    if res and isinstance(res.get("plan_doc"), dict):
+        return res["plan_doc"]
+    return fallback or {}
+
+
+def _tried_params(doc: dict) -> dict:
+    out = {"threshold": doc.get("threshold"), "steps": []}
+    for s in doc.get("steps") or []:
+        out["steps"].append({"engine": s.get("engine"), "params": s.get("params") or {}})
+    return out
+
+
+def _failure_report(kind: str, out_dir: str, request: str, plan_doc: dict,
+                    quality: dict, history: list[dict], seconds: float,
+                    output: str = "", pipeline: str = "") -> str:
+    """自动重规划仍未通过时，仍要留下可读报告，而不是只抛异常。"""
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    plan = _plan_from_dict(plan_doc or {})
+    facts = MaterialFacts(kind=kind)
+    extra = {"output": output, "attempts": len(history) + 1, "seconds": round(seconds, 1),
+             "replan": history, "pipeline": pipeline or "",
+             "recommendations": (history[-1].get("recommendations") if history else [])}
+    return _write_report(out_dir, stamp, kind, request, facts, plan,
+                         [{"stage": "replan", "status": "failed" if history else "ok"}],
+                         quality or {"verdict": "fail", "reason": "自动重规划未通过"},
+                         extra, "", "")
+
+
+def _run_with_replan(kind: str, run_once, args: tuple, kwargs: dict, *,
+                     max_replans: int = 2, plan_override: dict | None = None,
+                     request: str = "", out_dir: str = "") -> dict:
+    """规划→执行→反思→重规划的外层循环。
+
+    首次计划由 ``run_once`` 内部生成；一旦失败或质评未通过，就把失败证据交给
+    ``planner.replan``，下一轮只执行修正计划。连续两次同一动作失败即停，避免
+    无限循环。
+    """
+    attempts_allowed = max(0, int(max_replans)) + 1
+    current = plan_override
+    history: list[dict] = []
+    attempted: list[dict] = []
+    streak_action, streak = "", 0
+    last = None
+    t0 = time.time()
+    progress = kwargs.get("progress") or _noop
+
+    for idx in range(attempts_allowed):
+        kw = dict(kwargs)
+        kw["plan_override"] = current
+        kw["replan_history"] = history
+        try:
+            res = run_once(*args, **kw)
+            last = res
+            quality = dict(res.get("quality") or {})
+            doc = _plan_doc(res, current)
+            if quality.get("verdict") == "pass":
+                res["replan"] = {"attempts": idx + 1, "history": history,
+                                 "attempted_plans": attempted, "stopped": False}
+                return res
+            failure = replanner.FailureFacts(
+                kind=kind, attempt=idx + 1, stage="evaluate",
+                reason=str(quality.get("reason") or quality.get("defect") or "质评未通过"),
+                quality=quality, tried_params=_tried_params(doc),
+                action=replanner.classify("evaluate", str(quality.get("reason") or ""), quality),
+                previous_plan=doc)
+            stages = res.get("stages") or []
+        except Cancelled:
+            raise
+        except Exception as exc:
+            last = None
+            doc = _plan_doc(None, current) or planner.plan_to_json(
+                planner.make_plan(request, MaterialFacts(kind=kind), use_ai=False))
+            failure = replanner.FailureFacts(
+                kind=kind, attempt=idx + 1, stage="执行", reason=str(exc),
+                quality={}, tried_params=_tried_params(doc),
+                action=replanner.classify("执行", str(exc), {}),
+                error=str(exc), previous_plan=doc)
+            stages = [{"stage": "执行", "status": "failed", "error": str(exc)}]
+
+        history.append({"attempt": idx + 1, "stage": failure.stage,
+                        "reason": failure.reason, "action": failure.action,
+                        "quality": failure.quality, "tried_params": failure.tried_params,
+                        "plan": doc,
+                        "recommendations": replanner.recommendations(failure)})
+        attempted.append({"attempt": idx + 1, "plan": doc})
+
+        if failure.action == streak_action:
+            streak += 1
+        else:
+            streak_action, streak = failure.action, 1
+        if streak >= 2:
+            history[-1]["stop_reason"] = "同一动作连续失败 2 次，停止自动重规划"
+            break
+        if idx >= attempts_allowed - 1:
+            history[-1]["stop_reason"] = f"已达到最多 {max_replans} 轮重规划"
+            break
+
+        progress(min(95, 20 + 15 * (idx + 1)),
+                 f"第 {idx + 1} 轮未通过（{failure.action}），正在重规划…")
+        try:
+            nxt = planner.replan(failure, doc, stages, failure.quality,
+                                 use_ai=bool(kwargs.get("use_ai", True)))
+            current = planner.plan_to_json(nxt)
+        except Exception as exc:
+            history[-1]["replan_error"] = str(exc)
+            history[-1]["stop_reason"] = f"重规划失败：{exc}"
+            break
+
+    quality = dict((last or {}).get("quality") or {})
+    doc = _plan_doc(last, current)
+    report = _failure_report(kind, out_dir, request,
+                             doc, quality, history, time.time() - t0,
+                             output=(last or {}).get("output", ""),
+                             pipeline=(last or {}).get("pipeline", ""))
+    out = dict(last or {})
+    out.update({"kind": kind, "output": out.get("output", ""),
+                "report": report, "quality": quality or
+                {"verdict": "fail", "reason": "自动重规划未通过"},
+                "plan": planner.explain(_plan_from_dict(doc)),
+                "replan": {"attempts": len(history), "history": history,
+                           "attempted_plans": attempted, "stopped": True,
+                           "recommendations": history[-1].get("recommendations", []) if history else []},
+                "seconds": round(time.time() - t0, 1)})
+    return out
+
+
+def run_image(source_path: str, target_path: str, request: str, out_dir: str,
+              progress: Progress = _noop, use_ai: bool = True,
+              threshold_override: float | None = None,
+              person_thumbs: dict[int, str] | None = None,
+              max_replans: int = 2, plan_override: dict | None = None,
+              optimize: bool | None = None) -> dict:
+    """图片任务入口。``optimize=None`` 跟随设置里的“AI 二次优化”开关。"""
+    return _run_with_replan(
+        "image", _run_image_once,
+        (source_path, target_path, request, out_dir),
+        {"progress": progress, "use_ai": use_ai, "threshold_override": threshold_override,
+         "person_thumbs": person_thumbs, "optimize": optimize},
+        max_replans=max_replans, plan_override=plan_override,
+        request=request, out_dir=out_dir)
+
+
+def run_video(source_path: str, target_path: str, request: str, out_dir: str,
+              progress: Progress = _noop, use_ai: bool = True,
+              max_frames: int = 0, threshold_override: float | None = None,
+              segment_frames: int = SEGMENT_FRAMES,
+              force_restore: bool | None = None,
+              person_thumbs: dict[int, str] | None = None,
+              quality_mode: str = "sample",
+              max_replans: int = 2, plan_override: dict | None = None) -> dict:
+    return _run_with_replan(
+        "video", _run_video_once,
+        (source_path, target_path, request, out_dir),
+        {"progress": progress, "use_ai": use_ai, "max_frames": max_frames,
+         "threshold_override": threshold_override, "segment_frames": segment_frames,
+         "force_restore": force_restore, "person_thumbs": person_thumbs,
+         "quality_mode": quality_mode},
+        max_replans=max_replans, plan_override=plan_override,
+        request=request, out_dir=out_dir)
+
+
+def optimize_output(output_path: str, *, source_path: str = "", source_box=None,
+                    original_path: str = "", goal: str = "", out_dir: str = "",
+                    use_ai: bool = False, progress: Progress = _noop) -> dict:
+    """对外入口：对一张已导出的合成结果做 AI 二次优化。
+
+    AR 手动合成、成果页、AI 工作台的"深度优化"都走这里，行为一致：
+    规则优化先跑（不依赖大模型），``use_ai=True`` 时再让大模型自己调工具。
+    优化结果另存为新文件，绝不覆盖原输出。
+    """
+    from . import agent as ai_agent
+    progress(5, "读取合成结果")
+    res = ai_agent.optimize_file(output_path, source_path=source_path,
+                                 source_box=source_box, original_path=original_path,
+                                 goal=goal, out_dir=out_dir, use_ai=use_ai)
+    progress(100, "优化完成")
+    actions = list(res.get("actions") or [])
+    notes = list(res.get("notes") or [])
+    return {key: value for key, value in res.items() if key != "image"} | {
+        "note": "；".join([*actions, *notes]) or "没有需要调整的地方",
+        "actions": actions}
+
+
+def preview_plan(source_path: str, target_path: str, request: str, *,
+                 use_ai: bool = True, threshold_override: float | None = None,
+                 person_thumbs: dict[int, str] | None = None,
+                 max_frames: int = 0, quality_mode: str = "sample") -> dict:
+    """只做分析+规划，不执行任何换脸/修复；供 GUI 预览与用户改参。"""
+    request = (request or "").strip() or "自然真实地把来源照片里的脸换到目标画面里的人脸上"
+    src = analyze_source(source_path)
+    if os.path.splitext(target_path)[1].lower() in (".mp4", ".mov", ".mkv", ".avi", ".webm"):
+        quality_mode = "full" if str(quality_mode).lower() in ("full", "all") else "sample"
+        meta = _video_meta(target_path)
+        planned = min(meta["frames"], max_frames) if max_frames else meta["frames"]
+        if quality_mode == "full" and planned > 600:
+            raise RuntimeError(
+                f"全帧质评最多 600 帧（当前 {planned} 帧）；请先截短视频或设 max_frames")
+        stats = analyze_video(target_path)
+        facts = MaterialFacts(kind="video", width=meta["width"], height=meta["height"],
+                              duration=meta["duration"], fps=meta["fps"],
+                              faces=stats["faces"], people=stats["people"],
+                              source_suitable=src["suitable"], source_tips=src["tips"],
+                              sharpness=stats["sharpness"], min_face=stats["min_face"],
+                              motion=stats["motion"], face_ratio=stats["face_ratio"],
+                              face_frames=stats["face_frames"],
+                              side_ratio=stats["side_ratio"], blur_ratio=stats["blur_ratio"],
+                              occlusion_ratio=stats["occlusion_ratio"],
+                              occlusion_types=stats["occlusion_types"],
+                              occluded_frames=stats.get("occluded_frames") or [],
+                              motion_blur_type=stats["motion_blur_type"],
+                              blur_frames=stats["blur_frames"],
+                              target_notes=stats["notes"], tracks=stats["tracks"],
+                              size_mb=round(os.path.getsize(target_path) / 1048576, 2))
+        kind = "video"
+    else:
+        img = cv2.imdecode(np.fromfile(target_path, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise RuntimeError(f"目标图片读不出来：{target_path}")
+        det = registry.get("detect_faces").run(image=img)
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        facts = MaterialFacts(kind="image", width=img.shape[1], height=img.shape[0],
+                              faces=det["count"], people=det["count"],
+                              source_suitable=src["suitable"], source_tips=src["tips"],
+                              sharpness=float(cv2.Laplacian(gray, cv2.CV_64F).var()),
+                              min_face=float(min((min(f["box"][2], f["box"][3])
+                                                  for f in det["faces"]), default=0.0)),
+                              size_mb=round(os.path.getsize(target_path) / 1048576, 2))
+        kind = "image"
+    plan = planner.make_plan(request, facts, use_ai=use_ai,
+                             person_ids=sorted(person_thumbs or {}) or None)
+    if threshold_override is not None:
+        plan.threshold = threshold_override
+        thr_note = ""
+    else:
+        plan.threshold, thr_note = _adapt_threshold(plan.threshold, facts)
+    policy.ensure_executable(plan.steps)
+    understanding = plan.understanding or (
+        f"把来源照片里的脸换到目标{'视频' if kind == 'video' else '图片'}中"
+        + ("所有人物" if plan.swap_all else "主要人物") + "的脸上")
+    analysis = plan.analysis or facts.as_text()
+    expected = plan.expected or (
+        f"输出一段 {facts.width}×{facts.height} 的换脸视频"
+        if kind == "video" else f"输出一张 {facts.width}×{facts.height} 的换脸图片")
+    risks = list(dict.fromkeys((plan.risks or []) + [t for t in facts.target_notes if t]))
+    questions = plan.questions or []
+    return {"kind": kind, "plan": planner.plan_to_json(plan),
+            "plan_text": planner.explain(plan),
+            "understanding": understanding, "analysis": analysis,
+            "expected": expected, "risks": risks, "questions": questions,
+            "ready": not questions,
+            "facts": asdict(facts), "threshold_note": thr_note,
+            "quality_mode": quality_mode}
+
+
+def _plan_from_dict(d: dict) -> Plan:
+    steps = [PlanStep(str(s.get("engine") or ""), str(s.get("why") or ""),
+                      dict(s.get("params") or {})) for s in (d.get("steps") or [])]
+    return planner.normalize_swap_scope(Plan(
+        summary=str(d.get("summary") or ""), steps=steps,
+        restore=bool(d.get("restore")), swap_all=bool(d.get("swap_all", True)),
+        threshold=float(d.get("threshold") or 0.45),
+        note=str(d.get("note") or ""), source=str(d.get("source") or "规则"),
+        policy=dict(d.get("policy") or {}),
+        target_person_ids=[int(x) for x in (d.get("target_person_ids") or [])],
+        understanding=str(d.get("understanding") or ""),
+        analysis=str(d.get("analysis") or ""),
+        expected=str(d.get("expected") or ""),
+        risks=[str(x) for x in (d.get("risks") or []) if str(x)][:6],
+        questions=[str(x) for x in (d.get("questions") or []) if str(x)][:6]))
+
+
+def _segment_ok(seg: dict) -> bool:
+    """分片完整性：文件存在、能打开、帧数与记录对得上（防止半截文件被拼进成片）。"""
+    path = seg.get("path", "")
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return False
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        return False
+    try:
+        n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        ok, frame = cap.read()
+    finally:
+        cap.release()
+    expect = int(seg.get("frames") or 0)
+    if not ok or frame is None or n <= 0:
+        return False
+    return abs(n - expect) <= 1 if expect else True
+
+
+def _decoded_frames(path: str) -> int:
+    """实际能解码出的帧数；文件存在但片尾截断时返回真实可读长度。"""
+    if not path or not os.path.exists(path):
+        return 0
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        return 0
+    n = 0
+    try:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+        while True:
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                break
+            n += 1
+    finally:
+        cap.release()
+    return n
+
+
+def _repair_state(state: dict) -> dict:
+    """按帧区间修复续跑点：坏片只回退到最后可解码帧，不整片丢弃。
+
+    - 完整片：保留；
+    - 片尾截断：把该片 end 收缩到实际可解码帧，后续片丢弃（帧序不能跳）；
+    - 完全坏片：该片及之后丢弃。
+    """
+    keep: list[dict] = []
+    repaired_frames = 0
+    originals = list(state.get("segments", []))
+    for seg in originals:
+        start = int(seg["start"])
+        expect = int(seg.get("frames") or 0)
+        got = _decoded_frames(seg.get("path", ""))
+        if got >= max(1, expect - 1):
+            if got != expect:
+                seg["frames"] = got
+                seg["end"] = start + got
+                seg["repaired_frames"] = expect - got
+                repaired_frames += expect - got
+            keep.append(seg)
+            continue
+        if got > 0 and got < expect:
+            # 片尾少数帧坏了：只回退这几帧，保留可解码区间
+            seg["frames"] = got
+            seg["end"] = start + got
+            seg["repaired_frames"] = expect - got
+            repaired_frames += expect - got
+            keep.append(seg)
+        break
+    dropped = len(originals) - len(keep)
+    state["segments"] = keep
+    state["done_frames"] = keep[-1]["end"] if keep else 0
+    if dropped:
+        state["repaired_segments"] = dropped
+    if repaired_frames:
+        state["repaired_frames"] = repaired_frames
+    state["valid_ranges"] = [{"start": int(s["start"]), "end": int(s["end"])}
+                             for s in keep]
+    return state
+
+
+def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
+                      face, swap_p: dict, blend_p: dict, plan: Plan, restore: bool,
+                      selective: bool, state: dict, progress: Progress,
+                      embs: dict[int, np.ndarray] | None = None) -> dict:
+    """按 segment_frames 分片写入；每片结束落盘一次状态，进程被杀也能续。"""
+    eng = registry.engine()          # 整段只取一次，避免每帧查单例
+    key_every = (0 if bool(settings.get("perf_adaptive_tracking", True))
+                 else max(1, int(settings.get("tracking_key_every", 8) or 8)))
+    tracker = TrackedDetector(lambda f: eng.detect(f), key_every=key_every)
+    emb_cache: dict = {}             # 相邻帧人脸框稳定时复用身份向量
+    cap = cv2.VideoCapture(target_path)
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    limit = state.get("total_frames") or (min(total, state["max_frames"])
+                                          if state.get("max_frames") else total)
+    limit = int(limit)
+    state["total_frames"] = limit
+    start = int(state.get("done_frames") or 0)
+    # 逻辑分片仍按 segment_frames 记录，但物理落盘再切成 10–20 帧微片：
+    # 返工时只替换含问题帧的那一个文件，其他微片字节不动，才能做到 SHA256 不变。
+    seg_frames = min(int(state["segment_frames"]), _micro_span(limit))
+    state["micro_frames"] = seg_frames
+    # 全帧模式逐帧留样；抽样模式先均匀取 6 帧（短片 3 帧），再给遮挡/模糊
+    # 事件帧留 3 个名额，总样帧不超过 9。
+    quality_mode = state.get("quality_mode", "sample")
+    if quality_mode == "full":
+        sample_k = max(1, limit)
+        sample_at = set(range(1, limit + 1))
+    else:
+        sample_k = 3 if limit <= 120 else min(6, max(3, limit // 40))
+        sample_at = {max(1, round(limit * (i + 0.5) / sample_k)) for i in range(sample_k)}
+        sample_at.add(limit)
+    seg_dir = os.path.join(_artifact_dir(out_dir, stamp), "segments")
+    os.makedirs(seg_dir, exist_ok=True)
+    seg_idx = len(state["segments"])
+    size = (int(meta["width"]), int(meta["height"]))
+    fps = max(1.0, float(meta["fps"]))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, start)
+
+    frame_no, produced, swapped, fixed = start, 0, 0, 0
+    writer, seg = None, None
+    while frame_no < limit:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        if writer is None:
+            seg_idx += 1
+            seg_path = os.path.join(seg_dir, f"seg_{seg_idx:04d}.mp4")
+            writer = video_write.open_writer(seg_path, fps, size)
+            if not writer.isOpened():
+                cap.release()
+                raise RuntimeError("视频写入失败（编码器不可用）")
+            seg = {"index": seg_idx, "path": seg_path, "start": frame_no, "frames": 0}
+        faces = tracker.detect(frame)
+        if embs:
+            targets, faces = _person_targets(eng, frame, embs, cache=emb_cache, faces=faces)
+        else:
+            targets = None
+        if embs and not targets:
+            # 这一帧没有出现选中人物：原样保留，不换、不融合、不修复
+            out, n = frame, 0
+        else:
+            out, n = eng.swap(frame, face, targets, restore=restore,
+                              color=bool(swap_p.get("color", True)),
+                              feather=float(swap_p.get("feather", 0.22)),
+                              only_largest=_only_largest(swap_p, plan, embs),
+                              faces=faces)
+            out = registry.get("blend_fusion").run(
+                before=frame, after=out, box=None,
+                color=bool(blend_p.get("color", True)),
+                feather=float(blend_p.get("feather", 0.22)))["image"]
+            if bool((_step_params(plan, "restore_faces") or {}).get("usm")):
+                out = registry.get("restore_faces").run(
+                    image=out, strength=1.0, usm=True)["image"]
+                fixed += 1
+            elif selective and not restore:
+                gray = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
+                if float(cv2.Laplacian(gray, cv2.CV_64F).var()) < 25:
+                    out = registry.get("restore_faces").run(image=out, strength=1.0)["image"]
+                    fixed += 1
+        writer.write(out)
+        produced += 1
+        swapped += n
+        seg["frames"] += 1
+        frame_no += 1
+        if len(state["samples"]) < sample_k and frame_no in sample_at:
+            sp = os.path.join(_artifact_dir(out_dir, stamp), f"sample_{len(state['samples']) + 1}.jpg")
+            cv2.imencode(".jpg", out, [int(cv2.IMWRITE_JPEG_QUALITY), 92])[1].tofile(sp)
+            state["samples"].append({"path": sp, "frame": max(0, frame_no - 1)})
+        if seg["frames"] >= seg_frames or frame_no >= limit:
+            writer.release()
+            writer = None
+            seg["end"] = frame_no
+            state["segments"].append(seg)
+            state["done_frames"] = frame_no
+            _save_state(_state_path(out_dir, stamp), state)
+            progress(30 + int(50 * frame_no / max(1, limit)),
+                     f"已处理 {frame_no}/{limit} 帧（第 {seg['index']} 片已落盘）")
+    cap.release()
+    if writer is not None:
+        writer.release()
+        seg["end"] = frame_no
+        state["segments"].append(seg)
+        state["done_frames"] = frame_no
+        _save_state(_state_path(out_dir, stamp), state)
+    det = dict(tracker.stats)
+    det["full_ratio"] = round(det["full_detections"] / max(1, det["frames"]), 3)
+    det["detect_reduction"] = round(1.0 - det["full_ratio"], 3)
+    det["avg_ms"] = round((det["detect_ms"] + det["track_ms"]) / max(1, det["frames"]), 2)
+    state["detection"] = det
+    return {"frames": produced, "face_swaps": swapped, "selective_restores": fixed,
+            "detection": det}
+
+
+def _quality_actions(defect: str) -> list[str]:
+    """把单帧缺陷映射到最小可执行步骤；一个帧可以同时需要多步。"""
+    d = (defect or "").lower()
+    if d in ("identity", "occlusion", "expression"):
+        return ["swap", "blend"]
+    if d == "sharpness":
+        return ["restore"]
+    if d in ("seam", "edge", "flicker"):
+        return ["blend"]
+    return ["swap", "blend"]
+
+
+def _frame_map_from_quality(quality: dict) -> list[dict]:
+    """把质评结果转成逐帧质量图；frame 优先用已映射的真实帧号。"""
+    out = []
+    sf = quality.get("sample_frames") or []
+    for i, p in enumerate(quality.get("per_frame") or []):
+        frame = p.get("frame")
+        if frame is None and i < len(sf):
+            frame = sf[i]
+        if frame is None:
+            continue
+        defect = p.get("defect") or ""
+        out.append({"frame": int(frame), "verdict": p.get("verdict") or "pass",
+                    "defect": defect, "reason": p.get("reason") or "",
+                    "actions": _quality_actions(defect) if p.get("verdict") != "pass" else [],
+                    "identity": p.get("identity"), "sharpness": p.get("sharpness")})
+    return sorted(out, key=lambda r: r["frame"])
+
+
+def _frame_quality_map(out_path: str, state: dict, quality: dict,
+                       source_path: str, threshold: float = 0.45) -> tuple[list[dict], str]:
+    """生成帧级质量图。
+
+    全帧模式下直接用质评结果；抽样模式只对出问题的分片补算整片逐帧，
+    避免为了定位问题把整条长视频都重算一遍。
+    """
+    total = int(state.get("total_frames") or 0)
+    if quality.get("frames_checked") == total and quality.get("per_frame"):
+        return _frame_map_from_quality(quality), "full"
+    rows = _frame_map_from_quality(quality)
+    bad = [r for r in rows if r["verdict"] != "pass"]
+    if not bad:
+        return rows, "samples"
+    bad_segs = _bad_segments(quality, state.get("segments") or [])
+    if not bad_segs:
+        return rows, "samples"
+    for seg in bad_segs:
+        cap = cv2.VideoCapture(seg["path"])
+
+        def _stream(cap=cap):
+            """逐帧产出，避免把整段坏分片（几百帧 1080p）读进内存。"""
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                yield frame
+
+        try:
+            q = registry.evaluate_sequence(_stream(), source_path, None, threshold)
+        finally:
+            cap.release()
+        if not int(q.get("frames_checked") or 0):
+            continue
+        for p in _frame_map_from_quality(q):
+            p["frame"] += int(seg["start"])
+            # 用真实帧号覆盖样帧估算，避免同一帧两份结论
+            rows = [r for r in rows if r["frame"] != p["frame"]] + [p]
+    return sorted({r["frame"]: r for r in rows}.values(), key=lambda r: r["frame"]), "affected_segments"
+
+
+def _micro_span(total_frames: int) -> int:
+    """微片窗口：200 帧分片用 20 帧，短测试片按总长缩到 10 帧，避免动辄整片。"""
+    total = max(1, int(total_frames or 1))
+    return min(MICRO_SEGMENT_FRAMES, max(10 if total >= 20 else total, total // 10))
+
+
+def _micro_runs(frame_map: list[dict], min_gap: int = 0,
+                segments: list[dict] | None = None, span: int = 0) -> list[dict]:
+    """把不通过帧按连续区间合并成微片；span>0 时扩成 10–20 帧窗口。
+
+    - 只在不合格帧所在分片内扩窗，避免微片跨片去动别的分片；
+    - 一个窗口最多 span 帧，长缺陷按 span 切段；
+    - `frames` 仍只列真正不合格的帧，`window_frames` 是实际重跑窗口。
+    """
+    bad = sorted((r for r in frame_map if r["verdict"] != "pass"),
+                 key=lambda r: int(r["frame"]))
+    if not bad:
+        return []
+    groups: list[tuple[int, int, list[dict]]] = []
+    if segments:
+        for seg in segments:
+            lo, hi = int(seg["start"]), int(seg["end"])
+            rows = [r for r in bad if lo <= int(r["frame"]) < hi]
+            if rows:
+                groups.append((lo, hi, rows))
+    else:
+        lo = int(bad[0]["frame"])
+        hi = int(bad[-1]["frame"]) + 1
+        groups.append((lo, hi, bad))
+
+    runs: list[dict] = []
+    for lo, hi, rows in groups:
+        raw: list[dict] = []
+        for r in rows:
+            f = int(r["frame"])
+            if raw and f <= raw[-1]["end"] + min_gap:
+                raw[-1]["end"] = max(raw[-1]["end"], f + 1)
+                raw[-1]["frames"].append(f)
+                raw[-1]["actions"] = sorted(set(raw[-1]["actions"])
+                                            | set(r.get("actions") or []))
+                raw[-1]["defects"] = sorted(set(raw[-1]["defects"])
+                                             | {r.get("defect") or ""})
+            else:
+                raw.append({"start": f, "end": f + 1, "frames": [f],
+                            "actions": list(r.get("actions") or []),
+                            "defects": [r.get("defect") or ""]})
+        for r in raw:
+            if span <= 0:
+                r["count"] = len(r["frames"])
+                r["window_frames"] = len(r["frames"])
+                runs.append(r)
+                continue
+            # 长缺陷按 span 切块；短缺陷围绕中心扩到 span，且不越过分片边界
+            cur = r["start"]
+            while cur < r["end"]:
+                chunk_end = min(r["end"], cur + span)
+                chunk_frames = [f for f in r["frames"] if cur <= f < chunk_end]
+                if not chunk_frames:
+                    cur = chunk_end
+                    continue
+                if chunk_end - cur < span:
+                    center = (chunk_frames[0] + chunk_frames[-1] + 1) // 2
+                    w0 = max(lo, center - span // 2)
+                    w1 = min(hi, w0 + span)
+                    if w1 < chunk_end:
+                        w1 = chunk_end
+                        w0 = max(lo, w1 - span)
+                else:
+                    w0, w1 = cur, chunk_end
+                runs.append({"start": w0, "end": w1, "frames": chunk_frames,
+                             "actions": list(r["actions"]),
+                             "defects": list(r["defects"]), "count": len(chunk_frames),
+                             "window_frames": w1 - w0})
+                cur = chunk_end
+    return runs
+
+
+def _rework_micro(target_path: str, out_path: str, segments: list[dict], meta: dict, face,
+                  swap_p: dict, blend_p: dict, plan: Plan, embs: dict | None,
+                  frame_map: list[dict], progress: Progress, note: str,
+                  span: int = 0) -> dict:
+    """只对不通过帧执行对应步骤，未涉及帧原样复用；按分片原子替换。
+
+    span>0 时重跑窗口 = 问题帧附近 10–20 帧；窗口内合格帧只复制不重算，
+    这样既能把改动限制在微片，也不会把整片几百帧都送进换脸模型。
+    """
+    eng = registry.engine()
+    bad = {int(r["frame"]): r for r in frame_map if r["verdict"] != "pass"}
+    if not bad:
+        return {"frames": 0, "micro_segments": [], "face_swaps": 0, "segments": []}
+    runs_all = _micro_runs(frame_map, segments=segments, span=span)
+    selected = {f for run in runs_all for f in range(int(run["start"]), int(run["end"]))}
+    cap_t = cv2.VideoCapture(target_path)
+    if not cap_t.isOpened():
+        raise RuntimeError("微片返工打不开原视频")
+    fps = max(1.0, float(meta["fps"]))
+    size = (int(meta["width"]), int(meta["height"]))
+    done, micros, swapped, reworked = [], [], 0, 0
+    try:
+        for seg in segments:
+            start, end = int(seg["start"]), int(seg["end"])
+            seg_bad = [(f, r) for f, r in bad.items() if start <= f < end]
+            if not seg_bad:
+                continue
+            # 每个分片只打开一次，未涉及帧直接从当前成片复制
+            cap_o = cv2.VideoCapture(seg["path"])
+            tmp = seg["path"] + ".micro.mp4"
+            writer = video_write.open_writer(tmp, fps, size)
+            if not writer.isOpened():
+                cap_o.release()
+                raise RuntimeError("微片返工写入失败（编码器不可用）")
+            got = 0
+            while got < end - start:
+                ok_o, cur = cap_o.read()
+                if not ok_o:
+                    break
+                f = start + got
+                if f not in selected:
+                    writer.write(cur)
+                    got += 1
+                    continue
+                if f not in bad:
+                    # 微片窗口内的合格帧：不重算，只复制当前成片，保证窗口连续
+                    writer.write(cur)
+                    reworked += 1
+                    got += 1
+                    continue
+                cap_t.set(cv2.CAP_PROP_POS_FRAMES, f)
+                ok_t, original = cap_t.read()
+                if not ok_t:
+                    writer.release()
+                    cap_o.release()
+                    if os.path.exists(tmp):
+                        os.remove(tmp)
+                    raise RuntimeError(f"微片返工读不到原片第 {f + 1} 帧")
+                actions = set(bad[f].get("actions") or [])
+                out, n = cur, 0
+                if "swap" in actions:
+                    if embs:
+                        targets, faces = _person_targets(eng, original, embs)
+                    else:
+                        targets, faces = None, None
+                    if not (embs and not targets):
+                        out, n = eng.swap(original, face, targets, restore=False,
+                                          color=bool(swap_p.get("color", True)),
+                                          feather=float(swap_p.get("feather", 0.22)),
+                                          only_largest=_only_largest(swap_p, plan, embs),
+                                          faces=faces)
+                    if "blend" not in actions:
+                        out = registry.get("blend_fusion").run(
+                            before=original, after=out, box=None,
+                            color=bool(blend_p.get("color", True)),
+                            feather=float(blend_p.get("feather", 0.22)))["image"]
+                if "blend" in actions:
+                    out = registry.get("blend_fusion").run(
+                        before=original, after=out, box=None,
+                        color=bool(blend_p.get("color", True)),
+                        feather=float(blend_p.get("feather", 0.22)))["image"]
+                if "restore" in actions:
+                    out = registry.get("restore_faces").run(image=out, strength=1.0)["image"]
+                writer.write(out)
+                reworked += 1
+                swapped += n
+                got += 1
+            writer.release()
+            cap_o.release()
+            if got != end - start:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                raise RuntimeError(f"微片返工分片 {seg['index']} 只读到 {got}/{end - start} 帧")
+            os.replace(tmp, seg["path"])
+            done.append(seg["index"])
+            runs = _micro_runs(frame_map, segments=[seg], span=span)
+            micros.extend([{"segment": seg["index"], "start": r["start"], "end": r["end"],
+                            "frames": r["count"], "window_frames": r.get("window_frames"),
+                            "actions": r["actions"]} for r in runs])
+            progress(82, note + f"：第 {seg['index']} 片 {reworked} 帧微片完成")
+    finally:
+        cap_t.release()
+    return {"frames": reworked, "face_swaps": swapped, "segments": done,
+            "micro_segments": micros}
+
+
+def _micro_score(quality: dict, run: dict) -> float:
+    """取微片的主指标：换脸看身份，修复看清晰度，融合看颜色台阶（越低越好）。"""
+    frames = set(run.get("frames") or [])
+    rows = [p for p in (quality.get("per_frame") or []) if p.get("frame") in frames]
+    if not rows:
+        return 0.0
+    actions = set(run.get("actions") or [])
+    if actions == {"restore"}:
+        vals = [float(p.get("sharpness") or 0.0) for p in rows]
+    elif actions == {"blend"}:
+        vals = [float(p.get("color_step") or 0.0) for p in rows]
+    else:
+        vals = [float(p.get("identity") or 0.0) for p in rows]
+    return float(sum(vals) / len(vals))
+
+
+def _bad_segments(quality: dict, segments: list[dict]) -> list[dict]:
+    """把“不达标样帧”映射到它所在的分片，只返回需要重跑的分片。"""
+    per = quality.get("per_frame") or []
+    frames = quality.get("sample_frames") or []
+    bad = [i for i, p in enumerate(per) if p.get("verdict") != "pass"]
+    if not bad:
+        wi = quality.get("worst_index")
+        bad = [int(wi)] if isinstance(wi, int) else []
+    idx = set()
+    for i in bad:
+        if 0 <= i < len(frames):
+            for s in segments:
+                if int(s["start"]) <= int(frames[i]) < int(s["end"]):
+                    idx.add(s["index"])
+                    break
+    return [s for s in segments if s["index"] in idx]
+
+
+def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
+                     swap_p: dict, blend_p: dict, plan: Plan, embs: dict | None,
+                     progress: Progress, note: str) -> dict:
+    """只重跑指定分片（带修复），成功后原子替换该分片文件；失败的旧分片不会被破坏。"""
+    eng = registry.engine()
+    cap = cv2.VideoCapture(target_path)
+    if not cap.isOpened():
+        raise RuntimeError("返工时打不开目标视频")
+    size = (int(meta["width"]), int(meta["height"]))
+    fps = max(1.0, float(meta["fps"]))
+    done, swapped = [], 0
+    try:
+        for seg in segments:
+            start, end = int(seg["start"]), int(seg["end"])
+            cap.set(cv2.CAP_PROP_POS_FRAMES, start)
+            tmp = seg["path"] + ".rework.mp4"
+            writer = video_write.open_writer(tmp, fps, size)
+            if not writer.isOpened():
+                raise RuntimeError("返工分片写入失败（编码器不可用）")
+            got = 0
+            while got < end - start:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                if embs:
+                    targets, faces = _person_targets(eng, frame, embs)
+                else:
+                    targets, faces = None, None
+                if embs and not targets:
+                    out, n = frame, 0
+                else:
+                    out, n = eng.swap(frame, face, targets, restore=True,
+                                      color=bool(swap_p.get("color", True)),
+                                      feather=float(swap_p.get("feather", 0.22)),
+                                      only_largest=_only_largest(swap_p, plan, embs),
+                                      faces=faces)
+                    out = registry.get("blend_fusion").run(
+                        before=frame, after=out, box=None,
+                        color=bool(blend_p.get("color", True)),
+                        feather=float(blend_p.get("feather", 0.22)))["image"]
+                writer.write(out)
+                got += 1
+                swapped += n
+            writer.release()
+            if got != end - start:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                raise RuntimeError(f"返工分片 {seg['index']} 只读到 {got}/{end - start} 帧，"
+                                   "已放弃局部返工，原分片未改动")
+            os.replace(tmp, seg["path"])
+            done.append(seg["index"])
+            progress(82, note + f"：第 {seg['index']} 片完成")
+    finally:
+        cap.release()
+    return {"frames": sum(int(s["end"]) - int(s["start"]) for s in segments),
+            "face_swaps": swapped, "segments": done}
+
+
+def _refresh_samples(out_path: str, state: dict) -> None:
+    """局部返工后，用新成片同一帧位置刷新抽样图，避免质评仍看旧画面。"""
+    for s in state.get("samples", []):
+        p = _sample_path(s)
+        if p:
+            _frame_at(out_path, _sample_frame(s), p)
+
+
+def _output_check(out_path: str, frames: int, meta: dict) -> tuple[bool, str]:
+    """成片自检：能不能读出视频流、时长和帧数是否对得上，避免交付坏文件。"""
+    if not out_path or not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+        return False, "输出文件不存在或为空"
+    info = audio.probe(out_path)
+    if not info["video"]:
+        return False, "输出文件读不出视频流"
+    fps = float(meta.get("fps") or 25.0)
+    expect = frames / max(1.0, fps)
+    if info["duration"]:
+        drift = abs(info["duration"] - expect)
+        if drift > max(0.5, 3.0 / max(1.0, fps)):
+            return False, (f"时长 {info['duration']:.2f}s 与预期 {expect:.2f}s 相差 "
+                           f"{drift:.2f}s，可能丢帧")
+    return True, f"可播放，时长 {info['duration']:.2f}s，帧数 {frames}"
+
+
+def _concat_segments(segments: list[dict], out_path: str, meta: dict) -> tuple[bool, str]:
+    paths = [s["path"] for s in segments if os.path.exists(s.get("path", ""))]
+    if not paths:
+        return False, "没有可拼接的分片"
+    if audio.available():
+        ok, note = audio.concat_videos(paths, out_path)
+        if ok:
+            return True, f"{note}（{len(paths)} 片）"
+    # 没有 ffmpeg 时的保底：逐帧重编码拼接（编码器统一由 video_write 选择）
+    writer = video_write.open_writer(out_path, max(1.0, float(meta["fps"])),
+                                     (int(meta["width"]), int(meta["height"])))
+    if not writer.isOpened():
+        return False, "分片拼接失败（编码器不可用）"
+    n = 0
+    for p in paths:
+        cap = cv2.VideoCapture(p)
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            writer.write(frame)
+            n += 1
+        cap.release()
+    writer.release()
+    if not os.path.exists(out_path) or n == 0:
+        return False, "分片拼接失败"
+    return True, f"OpenCV 重编码拼接 {n} 帧（{len(paths)} 片）"
+
+
+def _sample_path(s) -> str:
+    """样本早期只存路径字符串，后来存 {path, frame}；两种都要能读。"""
+    if isinstance(s, dict):
+        return str(s.get("path") or "")
+    return str(s or "")
+
+
+def _sample_frame(s) -> int:
+    return int(s.get("frame") or 0) if isinstance(s, dict) else 0
+
+
+def _augment_samples(out_path: str, state: dict, facts) -> None:
+    """抽样模式的关键帧补充：从素材分析里已知的遮挡/模糊事件帧再取图，最多 9 帧。"""
+    if state.get("quality_mode", "sample") == "full":
+        return
+    limit = int(state.get("total_frames") or 0)
+    existing = {_sample_frame(s) for s in state.get("samples", [])}
+    if len(state.get("samples", [])) >= 9:
+        return
+    events = []
+    for k in ("occluded_frames", "blur_frames"):
+        for f in list(getattr(facts, k, []) or []):
+            try:
+                f = int(f)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= f < limit and f not in events:
+                events.append(f)
+    if not events:
+        return
+    art = _artifact_dir(os.path.dirname(out_path), state.get("stamp", ""))
+    os.makedirs(art, exist_ok=True)
+    for f in sorted(events):
+        if len(state.get("samples", [])) >= 9:
+            break
+        if f in existing or not os.path.exists(out_path):
+            continue
+        sp = os.path.join(art, f"sample_event_{len(state['samples']) + 1}.jpg")
+        if _frame_at(out_path, f, sp):
+            state["samples"].append({"path": sp, "frame": f})
+            existing.add(f)
+            events_log = state.setdefault("quality_events", [])
+            if f not in events_log:
+                events_log.append(f)
+    _save_state(_state_path(os.path.dirname(out_path), state["stamp"]), state)
+
+
+def _sync_quality_facts(facts, quality: dict) -> None:
+    """把逐帧质评结果回填到素材事实，报告和后续微片返工都能直接用。"""
+    try:
+        facts.expression_consistency = float(quality.get("expression_consistency") or 1.0)
+    except (TypeError, ValueError):
+        facts.expression_consistency = 1.0
+    rows = []
+    for p in quality.get("per_frame") or []:
+        r = float(p.get("occlusion_ratio") or 0.0)
+        if r > 0 or p.get("occlusion_types"):
+            rows.append({"frame": p.get("frame"),
+                         "ratio": round(r, 3),
+                         "types": p.get("occlusion_types") or [],
+                         "boxes": p.get("occlusion_boxes") or [],
+                         "verdict": p.get("verdict")})
+    facts.occlusion_report = rows
+
+
+def _evaluate_samples(state: dict, source_path: str, plan: Plan) -> dict:
+    frames, used = [], []
+    for s in state.get("samples", []):
+        p = _sample_path(s)
+        if p and os.path.exists(p):
+            img = cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_COLOR)
+            if img is not None:
+                frames.append(img)
+                used.append(s)
+    if not frames:
+        return {"verdict": "retry", "reason": "没有可用帧"}
+    q = registry.evaluate_sequence(frames, source_path, None, plan.threshold)
+    q["sample_frames"] = [_sample_frame(s) for s in used]
+    sf = q["sample_frames"]
+    if q.get("worst_index") is not None and 0 <= q["worst_index"] < len(sf):
+        q["worst_frame"] = sf[q["worst_index"]]
+    q["occlusion_sample_indices"] = list(q.get("occlusion_frames") or [])
+    q["occlusion_frames"] = [sf[i] for i in q["occlusion_sample_indices"]
+                             if 0 <= i < len(sf)]
+    q["expression_jump_indices"] = list(q.get("expression_jump_frames") or [])
+    q["expression_jump_frames"] = [sf[i] for i in q["expression_jump_indices"]
+                                   if 0 <= i < len(sf)]
+    if q.get("expression_worst_index") is not None:
+        i = int(q["expression_worst_index"])
+        q["expression_worst_frame"] = sf[i] if 0 <= i < len(sf) else None
+    for i, p in enumerate(q.get("per_frame") or []):
+        if i < len(sf):
+            p["frame"] = sf[i]
+    bad = sorted(int(p["frame"]) for p in (q.get("per_frame") or [])
+                 if p.get("frame") is not None and p.get("verdict") != "pass")
+    runs = []
+    for f in bad:
+        if runs and f == runs[-1][1] + 1:
+            runs[-1][1] = f
+        else:
+            runs.append([f, f])
+    q["bad_frames"] = bad
+    q["bad_frame_runs"] = runs
+    return q
+
+
+def _mux_audio_stage(ledger: Ledger, out_path: str, target_path: str,
+                     progress: Progress) -> str:
+    progress(88, "合并原视频音轨")
+    if not audio.available():
+        note = "未检测到 ffmpeg，输出为无声视频"
+        ledger.skip("audio_mux", note)
+        return note
+    if not audio.probe(target_path)["audio"]:
+        note = "原视频无音轨，输出保持无声"
+        ledger.skip("audio_mux", note)
+        return note
+    rec = ledger.start("audio_mux")
+    merged, note = audio.mux_audio(out_path, target_path, out_path)
+    if merged:
+        ledger.ok(rec, note=note, merged=True)
+    else:
+        ledger.fail(rec, note)
+    return note
+
+
+
+# --------------------------------------------------------------------------
+# 报告
+# --------------------------------------------------------------------------
+def _frame_at(video_path: str, frame_no: int, out_jpg: str) -> str:
+    """取指定帧；frame_no<=0 时取第一帧。对比图必须同一帧，不能拿首帧凑数。"""
+    cap = cv2.VideoCapture(video_path)
+    if frame_no > 0:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, frame_no)
+    ok, frame = cap.read()
+    cap.release()
+    if not ok:
+        return ""
+    cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 92])[1].tofile(out_jpg)
+    return out_jpg
+
+
+def _comparison_sheet(out_dir: str, stamp: str, source_path: str,
+                      before_path: str, after_path: str) -> str:
+    """把「来源 / 处理前 / 处理后」拼成一张对比图，报告里直接能看。"""
+    def load(p: str):
+        if not p or not os.path.exists(p):
+            return None
+        img = cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_COLOR)
+        return img
+
+    panels = [("SOURCE", load(source_path)), ("BEFORE", load(before_path)),
+              ("AFTER", load(after_path))]
+    if panels[2][1] is None:
+        return ""
+    h = 480
+    gap, pad = 12, 16
+    thumbs = []
+    for title, img in panels:
+        if img is None:
+            tile = np.full((h, int(h * 1.2), 3), 28, np.uint8)
+        else:
+            scale = h / img.shape[0]
+            tile = cv2.resize(img, (max(1, int(img.shape[1] * scale)), h))
+        thumbs.append((title, tile))
+    widths = [t.shape[1] for _, t in thumbs]
+    total_w = sum(widths) + gap * (len(widths) - 1) + pad * 2
+    canvas = np.full((h + 56 + pad * 2, total_w, 3), 18, np.uint8)
+    x = pad
+    for title, tile in thumbs:
+        canvas[pad:pad + h, x:x + tile.shape[1]] = tile
+        cv2.putText(canvas, title, (x + 6, pad + h + 34),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, (235, 235, 235), 2, cv2.LINE_AA)
+        x += tile.shape[1] + gap
+    out = os.path.join(out_dir, f"compare_{stamp}.jpg")
+    cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), 92])[1].tofile(out)
+    return out
+
+
+def _video_compare(out_dir: str, stamp: str, source_path: str,
+                   target_path: str, out_path: str, samples: list | None = None) -> str:
+    """用质评抽到的同一帧做前后对比；没有样本才退回首帧。临时帧放进 artifacts。"""
+    art = _artifact_dir(out_dir, stamp)
+    os.makedirs(art, exist_ok=True)
+    after_sample = _sample_path(samples[0]) if samples else ""
+    frame_no = _sample_frame(samples[0]) if samples else 0
+    if after_sample and os.path.exists(after_sample):
+        after = after_sample
+    else:
+        after = _frame_at(out_path, frame_no, os.path.join(art, "compare_after.jpg"))
+    before = _frame_at(target_path, frame_no, os.path.join(art, "compare_before.jpg"))
+    if not before or not after:
+        return ""
+    return _comparison_sheet(out_dir, stamp, source_path, before, after)
+
+
+def _write_report(out_dir: str, stamp: str, kind: str, request: str,
+                  facts: MaterialFacts, plan: Plan, log: list[dict], quality: dict,
+                  extra: dict, source_path: str, target_path: str) -> str:
+    os.makedirs(out_dir, exist_ok=True)
+    diag: dict = {}
+    try:
+        if extra.get("pipeline") and os.path.exists(str(extra["pipeline"])):
+            diag = diagnose.explain(str(extra["pipeline"]), quality, use_ai=False)
+    except Exception as exc:
+        diag = {"summary": f"诊断生成失败：{exc}", "causes": [], "suggestions": [],
+                "source": "规则"}
+    payload = {
+        "时间": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "任务类型": "视频" if kind == "video" else "图片",
+        "用户需求": request,
+        "素材": {"来源照片": os.path.abspath(source_path),
+                 "目标素材": os.path.abspath(target_path),
+                 "大小MB": facts.size_mb},
+        "素材分析": asdict(facts),
+        "AI计划": planner.plan_to_json(plan),
+        "执行记录": [{k: v for k, v in r.items() if not str(k).startswith("_")}
+                     if isinstance(r, dict) else r for r in log],
+        "质量结果": quality,
+        "自动诊断": diag,
+        "产出": {k: (os.path.abspath(v) if isinstance(v, str) and os.path.exists(v) else v)
+                 for k, v in extra.items()},
+    }
+    json_path = os.path.join(out_dir, f"report_{stamp}.json")
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    md_path = os.path.join(out_dir, f"report_{stamp}.md")
+    verdict_cn = {"pass": "通过", "retry": "需返工", "fail": "失败"}.get(
+        quality.get("verdict", ""), quality.get("verdict", ""))
+    lines = [f"# 夜灵 AI Face Studio 处理报告（{payload['时间']}）", "",
+             f"- 需求：{request}", f"- 素材：{facts.as_text()}",
+             f"- 方案来源：{plan.source}", f"- 方案：{plan.summary}"]
+    if plan.target_person_ids:
+        lines.append("- 只换指定人物：" + "、".join(str(i) for i in plan.target_person_ids))
+    if facts.kind == "video" and facts.tracks:
+        seen, bits = set(), []
+        for t in facts.tracks[:8]:
+            key = (t.get("from_frame"), t.get("to_frame"), t.get("samples"))
+            if key in seen:
+                continue
+            seen.add(key)
+            bits.append(f"样帧 {t['from_frame']}→{t['to_frame']}（命中 {t['samples']} 次）")
+        lines.append("- 人物轨迹：" + "；".join(bits))
+    if facts.kind == "video" and facts.occlusion_ratio:
+        lines.append(f"- 疑似遮挡样帧：{facts.occlusion_ratio:.0%}"
+                     + (f"（{'、'.join(facts.occlusion_types)}）" if facts.occlusion_types else ""))
+    if facts.kind == "video" and facts.motion_blur_type != "none":
+        cn = {"global": "全局/相机抖动", "subject": "主体运动",
+              "mixed": "全局+主体"}.get(facts.motion_blur_type, facts.motion_blur_type)
+        lines.append(f"- 运动模糊：{cn}；样帧 {facts.blur_frames[:8]}"
+                     + ("…" if len(facts.blur_frames) > 8 else ""))
+    if extra.get("runtime"):
+        lines.append("- 运行环境：" + str(extra.get("runtime")))
+    if extra.get("degrade"):
+        lines.append("- 降级说明：" + str(extra.get("degrade")))
+    lines += ["", "## 执行顺序"]
+    for i, s in enumerate(plan.steps, 1):
+        lines.append(f"{i}. **{s.engine}** —— {s.why}")
+    lines += ["", "## 质量结果",
+              f"- 身份相似度（最高）：{quality.get('identity_best')}",
+              f"- 身份相似度（平均）：{quality.get('identity_avg')}",
+              f"- 画面清晰度：{quality.get('sharpness')}",
+              f"- 结论：**{verdict_cn}** —— {quality.get('reason')}", ""]
+    if "identity_min" in quality:
+        lines += ["- 最差帧身份相似度：" + str(quality.get("identity_min")),
+                  "- 帧间身份标准差：" + str(quality.get("identity_std")),
+                  "- 帧间闪烁：" + str(quality.get("flicker"))]
+    if quality.get("worst_frame") is not None:
+        lines.append(f"- 最差样帧位置：第 {int(quality['worst_frame']) + 1} 帧"
+                     f"（该帧相似度 {quality.get('identity_min')}，优先检查这一帧的画面）")
+    if quality.get("frames_checked"):
+        mode = "全帧逐帧" if extra.get("quality_mode") == "full" else "抽样"
+        lines.append(f"- 质评范围：{mode}，共 {quality.get('frames_checked')} 帧")
+    if quality.get("expression_consistency") is not None:
+        lines.append(f"- 表情一致性：{float(quality['expression_consistency']):.0%}"
+                     + (f"；最差突变在第 {int(quality['expression_worst_frame']) + 1} 帧"
+                        f"（变化 {float(quality.get('expression_worst_change') or 0):.0%}）"
+                        if quality.get("expression_worst_frame") is not None else ""))
+    if quality.get("occlusion_ratio"):
+        lines.append(f"- 质评遮挡：最高 {float(quality['occlusion_ratio']):.0%}"
+                     + (f"（{'、'.join(quality.get('occlusion_types') or [])}）"
+                        if quality.get("occlusion_types") else "")
+                     + (f"；受影响帧 {[int(x) + 1 for x in quality.get('occlusion_frames', [])[:8]]}"
+                        if quality.get("occlusion_frames") else ""))
+    if quality.get("bad_frame_runs"):
+        def _run_text(a: int, b: int) -> str:
+            return f"第 {a + 1} 帧" if a == b else f"第 {a + 1}–{b + 1} 帧"
+        lines.append("- 不合格帧区间：" + "、".join(
+            _run_text(int(a), int(b)) for a, b in quality["bad_frame_runs"][:8])
+            + ("…" if len(quality["bad_frame_runs"]) > 8 else ""))
+    if extra.get("frame_quality_map"):
+        lines.append(f"- 帧级质量图：{extra['frame_quality_map']} 帧（逐帧 pass/retry 与 defect）")
+    micros = extra.get("micro_segments") or []
+    if micros:
+        shown = "；".join(
+            f"第 {int(m['start']) + 1}–{int(m['end'])} 帧"
+            f"（{m['frames']} 帧不合格，窗口 {int(m.get('window_frames') or m['frames'])} 帧，"
+            f"{'/'.join(m.get('actions') or [])}，"
+            f"第 {int(m.get('attempt') or 1)} 次，{float(m.get('delta') or 0):+.2f}）"
+            for m in micros[:5])
+        lines.append("- 微片返工记录：" + shown
+                     + ("…" if len(micros) > 5 else ""))
+    if extra.get("blocked_micro"):
+        lines.append("- 无法通过：" + "；".join(
+            f"第 {int(b['start']) + 1}–{int(b['end'])} 帧（{b.get('reason', '')}）"
+            for b in extra["blocked_micro"][:5]))
+    replan = extra.get("replan") or []
+    if replan:
+        lines += ["", "## 重规划记录"]
+        for h in replan:
+            p = h.get("plan") or {}
+            lines.append(
+                f"- 第 {h.get('attempt')} 轮：阶段 {h.get('stage')}；原因 {h.get('reason')}；"
+                f"动作 {h.get('action')}；参数 {json.dumps(h.get('tried_params') or {}, ensure_ascii=False)}")
+            if p.get("summary"):
+                lines.append(f"  - 已尝试方案：{p.get('summary')}")
+        lines.append("- 已尝试方案：" + "；".join(
+            str((h.get("plan") or {}).get("summary") or "未记录") for h in replan[-3:]))
+        recs = extra.get("recommendations") or (replan[-1].get("recommendations") if replan else [])
+        if recs:
+            lines.append("- 建议用户操作：" + "；".join(recs))
+        stops = [h.get("stop_reason") for h in replan if h.get("stop_reason")]
+        if stops:
+            lines.append("- 停止原因：" + "；".join(stops))
+    if extra.get("threshold_note"):
+        lines.append("- 阈值调整：" + str(extra.get("threshold_note")))
+    if quality.get("blended_ratio") is not None:
+        lines += ["- 改动覆盖人脸框比例：" + str(quality.get("blended_ratio")),
+                  "- 边缘突变指数：" + str(quality.get("edge_stop"))]
+    lines += ["", "## 指标怎么看",
+              "- 身份相似度：和来源照片比，越接近 1 越像；0.45–0.7 通常能认出是同一人，但不完全像。",
+              "- 画面清晰度：越低越软；想要更清晰可开启「换脸后修复画质」。",
+              "- 改动覆盖比例：换过的像素占人脸框的比例，太低通常意味着没真正换上。",
+              "- 边缘突变指数：越低越自然，偏高说明脸和脖子衔接生硬，可加大羽化。",
+              "- 视频时序（最差帧/标准差/闪烁）：看整段是否稳定，数值越差越容易“忽明忽暗”。"]
+    lines += ["", "## 自动诊断"]
+    if diag:
+        lines += [f"- 结论：{diag.get('summary')}",
+                  "- 原因：" + "；".join(diag.get("causes") or ["无"]),
+                  "- 下一步：" + "；".join(diag.get("suggestions") or ["无"]),
+                  f"- 诊断来源：{diag.get('source')}"]
+    else:
+        lines.append("- 本次未生成诊断")
+    lines += ["", "## 流水线与返工"]
+    executed = [r for r in log if isinstance(r, dict) and r.get("status")]
+    for r in executed:
+        mark = {"ok": "完成", "failed": "失败", "skipped": "跳过"}.get(r.get("status"), r.get("status"))
+        extra_bit = f"（第 {r.get('attempt')} 次）" if r.get("attempt", 1) > 1 else ""
+        lines.append(f"- {r.get('stage')}{extra_bit}：{mark}，{r.get('seconds')}s")
+    retries = extra.get("retries") or []
+    if retries:
+        lines.append("- 定向返工：" + "；".join(
+            f"{x.get('action')}（{x.get('verdict') or x.get('error')}）" for x in retries))
+    else:
+        lines.append("- 无需返工")
+    timed = [r for r in log if isinstance(r, dict) and r.get("status") and r.get("seconds")]
+    total_s = sum(float(r["seconds"]) for r in timed)
+    if timed:
+        lines += ["", "## 阶段耗时"]
+        for r in timed:
+            pct = 100 * float(r["seconds"]) / total_s if total_s else 0
+            lines.append(f"- {r.get('stage')}：{float(r['seconds']):.1f}s（{pct:.0f}%）")
+        if extra.get("peak_mb"):
+            lines.append(f"- 进程峰值内存：{extra['peak_mb']} MB")
+    lines += ["", "## 产出",
+              f"- 结果文件：{extra.get('output')}"]
+    if extra.get("audio"):
+        lines.append(f"- 音轨：{extra.get('audio')}")
+    if extra.get("repaired_segments"):
+        lines.append(f"- 续跑前校验：丢弃 {extra['repaired_segments']} 个损坏分片，断点已回退")
+    if extra.get("repaired_frames"):
+        lines.append(f"- 续跑前校验：片尾截断 {extra['repaired_frames']} 帧，"
+                     f"断点回退到最后可解码帧（不整片丢弃）")
+    if extra.get("detection"):
+        d = extra["detection"]
+        lines.append(f"- 检测复用：全图检测 {d.get('full_detections')}/{d.get('frames')}"
+                     f"（{float(d.get('full_ratio') or 0):.1%}），"
+                     f"单帧平均 {d.get('avg_ms')} ms")
+    if extra.get("output_check"):
+        lines.append(f"- 成片自检：{extra.get('output_check')}")
+    lines += [f"- 处理次数：{extra.get('attempts')}，耗时：{extra.get('seconds')} 秒"]
+    if extra.get("pipeline"):
+        lines.append(f"- 任务台账：{extra.get('pipeline')}")
+    if extra.get("compare") and os.path.exists(str(extra["compare"])):
+        lines += ["", "## 前后对比",
+                  f"![来源 / 处理前 / 处理后]({os.path.basename(str(extra['compare']))})",
+                  f"- 对比图路径：{extra.get('compare')}"]
+    lines += ["", "## 权限边界",
+              "- AI 只提交方案；插件、参数、阈值经程序策略层校验后才执行。",
+              "- 路径、命令、脚本类字段不会进入执行层，原始素材不被修改。", ""]
+    pol = plan.policy or {}
+    if pol and any(pol.values()):
+        lines.append("> 本次策略层裁决：" + "；".join(
+            f"{k}={v}" for k, v in pol.items() if v))
+    if plan.source == "规则":
+        lines.append("> 本次由内置规则生成方案（本地大模型不可用或未启用）。")
+    if plan.note:
+        lines.append(f"> {plan.note}")
+    with open(md_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return md_path
+

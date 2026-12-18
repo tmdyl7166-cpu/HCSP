@@ -1,0 +1,37 @@
+{
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "参数切换推进代际",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "Manager 缓存已清空",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "Engine 旧引用暂存但不复用",
+      "ok": true,
+      "detail": "engine cache still points old"
+    },
+    {
+      "name": "ensure_loaded 重新建会话",
+      "ok": true,
+      "detail": "old=2430225904464 new=2430225904752"
+    },
+    {
+      "name": "Engine 缓存已刷新",
+      "ok": true,
+      "detail": "refreshed"
+    },
+    {
+      "name": "加载失败返回原帧且不抛异常",
+      "ok": true,
+      "detail": "n=0 same=True"
+    }
+  ],
+  "generation_before": 0,
+  "generation_after": 2
+}

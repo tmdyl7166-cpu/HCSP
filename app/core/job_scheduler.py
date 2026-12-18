@@ -1,0 +1,467 @@
+"""统一任务队列：严格单任务串行，资源不足时排队，不并发。
+
+产品约束（2026-12 优化后）：
+- 任何时候最多一个任务实际运行；
+- 任务按提交顺序执行，不因为后面的任务更小就插队；
+- 任务结束、失败或取消并释放资源后，才启动下一个；
+- 预览、导出、AI 一键处理都走同一个队列；
+- 队列状态写 ``Settings/task_state.json``，重启后只识别为“已中断”，由用户重试。
+
+资源判定仍复用 ``resources``：内存/显存不足时停在队首等待，不跳过。
+"""
+from __future__ import annotations
+
+import time
+import uuid
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Signal
+
+from . import gpu, resources
+from .jobs import Job, JobOptions, _Worker, _now
+from .paths import LOGS_DIR
+from .settings import settings
+from .task_state import JobStateStore, job_from_record
+
+MAX_CONCURRENT = 1
+
+
+def _clamp_concurrent(_value=None) -> int:
+    """保留函数签名兼容旧调用，但产品规则固定为 1。"""
+    return MAX_CONCURRENT
+
+
+class JobScheduler(QObject):
+    """严格单任务队列；``submit_task`` 支持 AI 等外部执行器。"""
+
+    changed = Signal()
+    log = Signal(str)
+    resource_changed = Signal()
+
+    def __init__(self, max_concurrent: int | None = None,
+                 vram_reserve_mb: int | None = None,
+                 probe=None, worker_factory=None,
+                 state_path: Path | str | None = None, parent=None) -> None:
+        super().__init__(parent)
+        self.jobs: list[Job] = []
+        self._workers: dict[str, object] = {}
+        self._launchers: dict[str, object] = {}
+        self._queue: list[str] = []
+        self._active: dict[str, dict] = {}
+        self._t0: dict[str, float] = {}
+        self._durations: dict[str, list[float]] = {}
+        self._opts: dict[str, JobOptions] = {}
+        self._probe = probe or self._default_probe
+        self._worker_factory = worker_factory or (lambda job, opts: _Worker(job, opts))
+        self._max_concurrent = MAX_CONCURRENT
+        self._vram_reserve = float(
+            settings.get("vram_reserve_mb", 512)
+            if vram_reserve_mb is None else vram_reserve_mb)
+        self._vram: dict = {}
+        self._vram_pressure = False
+        self._state = JobStateStore(state_path) if state_path else None
+        self._last_persist = 0.0
+        self._monitor = resources.VramMonitor(
+            interval=2.0, reserve_mb=self._vram_reserve,
+            log_path=LOGS_DIR / "vram.log", callback=self._on_vram)
+        self._monitor.start()
+        self.resource_changed.connect(self._pump)
+        if self._state:
+            self._restore()
+
+    # ------------------------------------------------------------------
+    # 资源快照/需求
+    # ------------------------------------------------------------------
+    def _default_probe(self) -> dict:
+        g = resources.gpu_info()
+        cuda = False
+        try:
+            # 提交任务在主界面线程执行：探测未完成时用快照（会顺手触发后台预热），
+            # 不让一次 nvidia-smi/powershell 子进程卡住“开始处理”。
+            info = gpu.probe() if gpu.ready() else gpu.snapshot()
+            cuda = ("CUDAExecutionProvider" in (info.get("ort_providers") or [])
+                    and str(settings.get("device", "auto")).lower() != "cpu")
+        except Exception:
+            cuda = False
+        return {"available_mb": resources.available_mb(), "vram": g, "cuda": cuda}
+
+    def _need(self, job: Job) -> dict:
+        opts = self._opts.get(job.id) or JobOptions()
+        base_kind = "video" if job.kind in ("video", "ai_video") else "image"
+        mem = 900.0
+        if base_kind == "video":
+            h = {"480p": 480, "720p": 720, "1080p": 1080}.get(opts.resolution, 1080)
+            mem = resources.video_need_mb(1920, h)
+        vram = resources.vram_need_mb(base_kind, restore=bool(opts.restore))
+        return {"mem_mb": mem, "vram_mb": vram, "kind": base_kind}
+
+    def _fits(self, need: dict, snap: dict) -> bool:
+        avail = float(snap.get("available_mb") or 0.0)
+        used = sum(float(a.get("mem_mb") or 0.0) for a in self._active.values())
+        if avail > 0 and avail - used - 256.0 < need["mem_mb"]:
+            return False
+        if not snap.get("cuda"):
+            return True
+        info = snap.get("vram") or {}
+        if not info.get("available") or not info.get("free_known", True):
+            return True
+        free = float(info.get("free_mb") or 0.0)
+        used_v = sum(float(a.get("vram_mb") or 0.0) for a in self._active.values())
+        return free - used_v - self._vram_reserve >= need["vram_mb"]
+
+    def _queue_reason(self, job: Job, snap: dict) -> str:
+        need = self._need(job)
+        if self._vram_pressure:
+            return "显存紧张，暂停启动新任务"
+        avail = float(snap.get("available_mb") or 0.0)
+        used = sum(float(a.get("mem_mb") or 0.0) for a in self._active.values())
+        if avail > 0 and avail - used - 256.0 < need["mem_mb"]:
+            return "等待可用内存"
+        if snap.get("cuda"):
+            info = snap.get("vram") or {}
+            if info.get("available") and info.get("free_known", True):
+                free = float(info.get("free_mb") or 0.0)
+                used_v = sum(float(a.get("vram_mb") or 0.0) for a in self._active.values())
+                if free - used_v - self._vram_reserve < need["vram_mb"]:
+                    return "等待空闲显存"
+        return ""
+
+    # ------------------------------------------------------------------
+    # 提交/启动
+    # ------------------------------------------------------------------
+    def _duplicate(self, title: str, kind: str, payload: dict) -> Job | None:
+        target = str(payload.get("target") or "")
+        out = str(payload.get("out") or "")
+        for job in self.jobs:
+            if job.status not in ("排队中", "处理中"):
+                continue
+            same_out = out and str(job.payload.get("out") or "") == out
+            same_target = (target and str(job.payload.get("target") or "") == target
+                           and job.kind == kind and job.title == title)
+            if same_out or same_target:
+                return job
+        return None
+
+    def _new_job(self, title: str, kind: str, payload: dict, opts: JobOptions,
+                 scene_id: str, duplicate: bool = True) -> Job:
+        if duplicate:
+            old = self._duplicate(title, kind, payload)
+            if old:
+                raise RuntimeError(f"同一任务已在队列中：{old.title}（{old.status}）")
+        job = Job(id=f"job_{uuid.uuid4().hex[:6]}", title=title, kind=kind,
+                  scene_id=scene_id, status="排队中", started=_now(),
+                  message="等待调度", payload=dict(payload))
+        self.jobs.append(job)
+        self._opts[job.id] = opts
+        self._queue.append(job.id)
+        return job
+
+    def _wire_worker(self, job: Job, worker) -> None:
+        worker.tick.connect(self._on_tick)
+        worker.done.connect(self._on_done)
+        worker.fail.connect(self._on_fail)
+        self._workers[job.id] = worker
+
+    def submit(self, title: str, kind: str, payload: dict, opts: JobOptions,
+               scene_id: str = "") -> Job:
+        job = self._new_job(title, kind, payload, opts, scene_id)
+        self._wire_worker(job, self._worker_factory(job, opts))
+        self._queue_start(job)
+        return job
+
+    def submit_task(self, title: str, kind: str, payload: dict, opts: JobOptions,
+                    launcher, scene_id: str = "") -> Job:
+        """外部执行器（AI 一键处理、续跑）走同一队列。
+
+        launcher(job) 必须返回带 ``tick/done/fail/start/cancel/isRunning`` 的对象。
+        真正的任务在轮到它时才创建，避免并发占用模型。
+        """
+        job = self._new_job(title, kind, payload, opts, scene_id)
+        self._launchers[job.id] = launcher
+        self._queue_start(job)
+        return job
+
+    def _queue_start(self, job: Job) -> None:
+        self._refresh_queue()
+        self.changed.emit()
+        self._persist(force=True)
+        self._pump()
+
+    def _launch(self, job: Job) -> None:
+        factory = self._launchers.get(job.id)
+        if factory:
+            worker = factory(job)
+        else:
+            opts = self._opts.get(job.id) or JobOptions()
+            worker = self._worker_factory(job, opts)
+        self._wire_worker(job, worker)
+        need = self._need(job)
+        job.status = "处理中"
+        job.message = "初始化"
+        self._active[job.id] = {**need, "started": time.time()}
+        self._t0[job.id] = time.time()
+        self._workers[job.id].start()
+        self.log.emit(f"[{job.started}] 开始任务：{job.title}（单任务串行，"
+                      f"队列 {len(self._queue)}）")
+        self._persist(force=True)
+
+    def _pump(self) -> None:
+        if self._vram_pressure:
+            self._refresh_queue()
+            return
+        # 严格队首：不同时启动，也不跳过队首去拿更小的任务
+        if self._active or not self._queue:
+            self._refresh_queue()
+            return
+        jid = self._queue[0]
+        job = self._find(jid)
+        if not job or job.status != "排队中":
+            self._refresh_queue()
+            return
+        snap = self._probe()
+        if self._fits(self._need(job), snap):
+            self._queue.pop(0)
+            self._launch(job)
+        self._refresh_queue()
+        self.changed.emit()
+
+    # ------------------------------------------------------------------
+    # 队列/ETA
+    # ------------------------------------------------------------------
+    def _avg_seconds(self, kind: str) -> float:
+        base = "video" if kind == "ai_video" else "image" if kind == "ai_image" else kind
+        hist = self._durations.get(base, [])
+        return sum(hist) / len(hist) if hist else 0.0
+
+    def _remaining(self, job: Job | None) -> float:
+        if job is None:
+            return 0.0
+        avg = self._avg_seconds(job.kind)
+        return max(0.0, avg * (1.0 - job.progress / 100.0))
+
+    def _eta(self, pos: int) -> int:
+        """串行 ETA：当前任务剩余 + 前面排队任务的历史平均耗时。"""
+        wait = sum(self._remaining(self._find(jid)) for jid in self._active)
+        for jid in self._queue[:max(0, pos - 1)]:
+            q = self._find(jid)
+            if q:
+                wait += max(self._avg_seconds(q.kind), 1.0)
+        if wait <= 0:
+            return 0
+        return max(1, int(wait))
+
+    def job_eta(self, job_id: str) -> int:
+        """指定任务的预计剩余秒数（处理中=当前剩余，排队中=前面任务累计）。
+
+        非排队/处理中的任务返回 0，UI 据此显示“—”。估算基于历史平均耗时，
+        仅作排队参考，不影响调度顺序。
+        """
+        job = self._find(job_id)
+        if job is None:
+            return 0
+        if job.id in self._active:
+            return self._eta(0)
+        if job.id in self._queue:
+            return self._eta(self._queue.index(job.id) + 1)
+        return 0
+
+    def _refresh_queue(self) -> None:
+        snap = None
+        for i, jid in enumerate(self._queue, 1):
+            job = self._find(jid)
+            if not job or job.status != "排队中":
+                continue
+            if snap is None:
+                snap = self._probe()
+            reason = self._queue_reason(job, snap)
+            if reason:
+                job.message = f"排队第 {i} 位 · {reason}"
+            else:
+                eta = self._eta(i)
+                prefix = "等待前一个任务结束" if self._active else "即将开始"
+                job.message = (f"排队第 {i} 位 · {prefix}，预计等待约 {eta}s"
+                               if eta else f"排队第 {i} 位 · {prefix}")
+        self.changed.emit()
+
+    # ------------------------------------------------------------------
+    # 持久化/恢复
+    # ------------------------------------------------------------------
+    def _restore(self) -> None:
+        rows = self._state.load() if self._state else []
+        for row in rows:
+            try:
+                job, opts = job_from_record(row)
+            except Exception:
+                continue
+            if not job.id:
+                continue
+            if job.status in ("处理中", "排队中"):
+                job.status = "已中断"
+                job.message = "上次程序退出时未完成；可在任务页点“重试”"
+            if job.status in ("处理中", "排队中", "已中断"):
+                job.progress = min(job.progress, 0)
+            self.jobs.append(job)
+            self._opts[job.id] = opts
+        self._persist(force=True)
+
+    def _persist(self, force: bool = False) -> None:
+        if not self._state:
+            return
+        now = time.time()
+        if not force and now - self._last_persist < 1.0:
+            return
+        self._last_persist = now
+        self._state.save(self.jobs, self._opts)
+
+    def retry(self, job_id: str, patch: dict | None = None) -> bool:
+        """把失败/中断任务按其原顺序回到队尾；不重复执行正在跑的任务。"""
+        job = self._find(job_id)
+        if not job or job.status not in ("失败", "已中断", "已取消"):
+            return False
+        # 重试前清理可能残留的 worker 引用；launcher/opts 仍需保留用于重新启动
+        self._workers.pop(job_id, None)
+        job.payload.update(patch or {})
+        job.status = "排队中"
+        job.progress = 0
+        job.error = ""
+        job.message = "等待重新执行"
+        job.finished = ""
+        self._queue.append(job.id)
+        self._queue_start(job)
+        return True
+
+    # ------------------------------------------------------------------
+    # 生命周期
+    # ------------------------------------------------------------------
+    def _find(self, job_id: str) -> Job | None:
+        return next((j for j in self.jobs if j.id == job_id), None)
+
+    def running(self) -> list[Job]:
+        return [j for j in self.jobs if j.status in ("处理中", "排队中")]
+
+    def _finish(self, job: Job) -> None:
+        took = time.time() - self._t0.pop(job.id, time.time())
+        self._durations.setdefault(self._need(job)["kind"], []).append(took)
+        self._active.pop(job.id, None)
+        self._workers.pop(job.id, None)
+        # 完成任务不再需要执行器与参数引用，立即释放，避免长会话内存累积；
+        # 失败/取消/中断保留 launcher + opts，供 retry() 重新走同一队列
+        # （AI 任务依赖 launcher 重建 worker，提前释放会导致重试走错执行器）。
+        if job.status == "已完成":
+            self._launchers.pop(job.id, None)
+            self._opts.pop(job.id, None)
+        self._persist(force=True)
+        self._pump()
+        self.changed.emit()
+
+    def _on_tick(self, job_id: str, pct: int, msg: str) -> None:
+        job = self._find(job_id)
+        if job:
+            job.progress, job.message = pct, msg
+            self._refresh_queue()
+            self._persist()
+            self.changed.emit()
+
+    def _on_done(self, job_id: str, result: dict) -> None:
+        job = self._find(job_id)
+        if job:
+            job.status = "已完成"
+            job.progress = 100
+            job.output = result.get("output", "")
+            job.note = result.get("note", "")
+            job.message = result.get("resolution", "") or "完成"
+            job.finished = _now()
+            job.payload["_result"] = {k: v for k, v in result.items()
+                                      if k in ("kind", "frames", "resolution", "seconds",
+                                               "quality", "note", "output")}
+            self.log.emit(f"[{job.finished}] 完成 {job.title} → {Path(job.output).name}")
+            self._finish(job)
+        self.changed.emit()
+        # 任务完成后按需清理中间产物：后台线程执行，不阻塞主线程与任务队列
+        try:
+            if bool(settings.get("artifacts_clean", True)):
+                import threading
+
+                days = int(settings.get("artifacts_clean_days", 7) or 7)
+
+                def _clean_after_job() -> None:
+                    from . import cache
+                    try:
+                        cache.clean_artifacts(days=days)
+                    except Exception:
+                        pass
+
+                threading.Thread(target=_clean_after_job, daemon=True).start()
+        except Exception:
+            pass
+
+    def _on_fail(self, job_id: str, err: str) -> None:
+        job = self._find(job_id)
+        if job:
+            job.status = "已取消" if "取消" in err else "失败"
+            job.error = err
+            job.message = err
+            job.finished = _now()
+            self.log.emit(f"[{job.finished}] {job.status} {job.title}：{err}")
+            self._finish(job)
+        self.changed.emit()
+
+    def cancel(self, job_id: str) -> None:
+        if job_id in self._queue:
+            self._queue.remove(job_id)
+            job = self._find(job_id)
+            if job:
+                job.status = "已取消"
+                job.message = "在排队时被取消"
+                job.finished = _now()
+            self.log.emit(f"取消排队任务 {job_id}")
+            self._refresh_queue()
+            self._persist(force=True)
+            self.changed.emit()
+            return
+        w = self._workers.get(job_id)
+        if w and w.isRunning():
+            w.cancel()
+            job = self._find(job_id)
+            if job:
+                job.message = "取消请求已提交，当前可中断步骤结束后停止"
+            self.log.emit(f"请求取消任务 {job_id}")
+            self.changed.emit()
+
+    # ------------------------------------------------------------------
+    # 显存探针/配置
+    # ------------------------------------------------------------------
+    def _on_vram(self, status: dict) -> None:
+        self._vram = dict(status)
+        pressure = bool(status.get("available") and status.get("pressure"))
+        if pressure != self._vram_pressure:
+            self._vram_pressure = pressure
+            self.log.emit("显存紧张，暂停启动新任务" if pressure
+                          else "显存恢复，继续调度排队任务")
+        if not pressure and self._queue:
+            self.resource_changed.emit()
+
+    def reconfigure(self) -> None:
+        """并发数固定为 1；只允许调整显存预留。"""
+        self._max_concurrent = MAX_CONCURRENT
+        self._vram_reserve = float(settings.get("vram_reserve_mb", 512))
+        self._monitor.reserve_mb = self._vram_reserve
+        self._pump()
+
+    def health(self) -> dict:
+        vram = self._vram or (self._probe().get("vram") or {})
+        return {"max_concurrent": self._max_concurrent,
+                "active": len(self._active), "queued": len(self._queue),
+                "interrupted": sum(1 for j in self.jobs if j.status == "已中断"),
+                "serial": True,
+                "vram": vram, "pressure": self._vram_pressure,
+                "reserve_mb": self._vram_reserve,
+                "monitor": self._monitor.status()}
+
+    def queue_message(self, job_id: str) -> str:
+        job = self._find(job_id)
+        return job.message if job else ""
+
+    def shutdown(self) -> None:
+        self._persist(force=True)
+        self._monitor.stop()

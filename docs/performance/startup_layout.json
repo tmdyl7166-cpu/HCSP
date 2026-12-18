@@ -1,0 +1,78 @@
+{
+  "created": "2026-12-12T19:11:17",
+  "metric": "spawn → --shot 退出墙钟时间（含固定 5s 等待），用于形态间相对比较",
+  "shot_wait_s": 5.0,
+  "groups": [
+    {
+      "label": "source",
+      "command": [
+        "D:\\HC\\HCSP\\.venv\\Scripts\\python.exe",
+        "-m",
+        "app.main"
+      ],
+      "runs": [
+        {
+          "wall_s": 13.44,
+          "shot_ok": true,
+          "returncode": 0,
+          "startup_estimate_s": 8.44
+        },
+        {
+          "wall_s": 9.374,
+          "shot_ok": true,
+          "returncode": 0,
+          "startup_estimate_s": 4.374
+        }
+      ],
+      "median_wall_s": 11.407,
+      "median_startup_estimate_s": 6.407,
+      "ok_runs": 2
+    },
+    {
+      "label": "onefile:build_payload",
+      "command": [
+        "D:\\HC\\HCSP\\build_payload\\夜灵 AI Face Studio.exe"
+      ],
+      "runs": [
+        {
+          "wall_s": 19.042,
+          "shot_ok": true,
+          "returncode": 0,
+          "startup_estimate_s": 14.042
+        },
+        {
+          "wall_s": 15.536,
+          "shot_ok": true,
+          "returncode": 0,
+          "startup_estimate_s": 10.536
+        }
+      ],
+      "median_wall_s": 17.289,
+      "median_startup_estimate_s": 12.289,
+      "ok_runs": 2
+    },
+    {
+      "label": "onedir:夜灵 AI Face Studio",
+      "command": [
+        "D:\\HC\\HCSP\\build_onedir\\夜灵 AI Face Studio\\夜灵 AI Face Studio.exe"
+      ],
+      "runs": [
+        {
+          "wall_s": 8.513,
+          "shot_ok": true,
+          "returncode": 0,
+          "startup_estimate_s": 3.513
+        },
+        {
+          "wall_s": 7.166,
+          "shot_ok": true,
+          "returncode": 0,
+          "startup_estimate_s": 2.166
+        }
+      ],
+      "median_wall_s": 7.84,
+      "median_startup_estimate_s": 2.84,
+      "ok_runs": 2
+    }
+  ]
+}

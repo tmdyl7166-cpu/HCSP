@@ -1,0 +1,85 @@
+{
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "跟踪覆盖 60 帧",
+      "ok": true,
+      "detail": "60"
+    },
+    {
+      "name": "全图检测占比 ≤40%",
+      "ok": true,
+      "detail": "full=6/60=10.0%"
+    },
+    {
+      "name": "跟踪帧存在",
+      "ok": true,
+      "detail": "58"
+    },
+    {
+      "name": "单帧检测/跟踪 P95 <120ms",
+      "ok": true,
+      "detail": "62.4ms"
+    },
+    {
+      "name": "遮挡后 3 帧内恢复",
+      "ok": true,
+      "detail": "1"
+    },
+    {
+      "name": "场景切换触发重检",
+      "ok": true,
+      "detail": "full 4→5"
+    },
+    {
+      "name": "身份跳变 ≤2 次",
+      "ok": true,
+      "detail": "jumps=0"
+    },
+    {
+      "name": "实时链路 mode=realtime",
+      "ok": true,
+      "detail": "realtime"
+    },
+    {
+      "name": "实时链路 4 帧全部产出",
+      "ok": true,
+      "detail": "4"
+    },
+    {
+      "name": "实时链路无异常",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "TrackedDetector 已接入实时链路",
+      "ok": true,
+      "detail": "4"
+    },
+    {
+      "name": "实时模式强制关闭修复",
+      "ok": true,
+      "detail": "False"
+    }
+  ],
+  "tracking": {
+    "frames": 60,
+    "full_detections": 6,
+    "tracked_frames": 58,
+    "recoveries": 4,
+    "fallbacks": 0,
+    "detect_ms": 383.54839999988144,
+    "track_ms": 165.16189999993003,
+    "full_ratio": 0.1,
+    "p95_ms": 62.41,
+    "identity_jumps": 0,
+    "recover_after_occlusion": 1
+  },
+  "live": {
+    "got": 4,
+    "frames": 4,
+    "fused_frames": 3,
+    "last_ms": 876.07,
+    "error": ""
+  }
+}

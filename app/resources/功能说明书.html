@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>夜灵 AI Face Studio 功能说明书</title>
+  <style>
+    :root{
+      --bg:#090d13; --panel:#111721; --panel2:#151d29; --line:#253143;
+      --text:#e9eff8; --muted:#93a3b8; --accent:#7c99ff; --accent2:#c084fc;
+      --ok:#5eead4; --warn:#fbbf24;
+    }
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{
+      margin:0; background:radial-gradient(circle at 15% 0%,#16213a 0,transparent 38%),
+      radial-gradient(circle at 90% 10%,#241a3d 0,transparent 34%),var(--bg);
+      color:var(--text); font-family:"Microsoft YaHei UI","PingFang SC","Noto Sans SC",
+      "Segoe UI",sans-serif; line-height:1.75;
+    }
+    header{
+      position:sticky; top:0; z-index:20; backdrop-filter:blur(14px);
+      background:rgba(9,13,19,.82); border-bottom:1px solid var(--line);
+    }
+    .nav{max-width:1180px; margin:auto; padding:12px 22px; display:flex; gap:22px;
+      align-items:center; flex-wrap:wrap}
+    .brand{display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.4px}
+    .mark{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
+      background:linear-gradient(135deg,var(--accent),var(--accent2));color:#0b1020;
+      font-weight:900;font-size:17px;box-shadow:0 0 24px rgba(124,153,255,.35)}
+    .nav a{color:var(--muted);text-decoration:none;font-size:14px}
+    .nav a:hover{color:var(--text)}
+    .version{margin-left:auto;color:var(--ok);border:1px solid rgba(94,234,212,.35);
+      background:rgba(94,234,212,.08);padding:4px 10px;border-radius:999px;font-size:12px}
+    main{max-width:1180px;margin:auto;padding:54px 22px 80px}
+    .hero{display:grid;grid-template-columns:1.4fr .8fr;gap:26px;align-items:stretch}
+    .hero-main{padding:38px 38px 34px;border:1px solid var(--line);border-radius:22px;
+      background:linear-gradient(145deg,rgba(21,29,41,.92),rgba(13,18,27,.82));
+      box-shadow:0 24px 70px rgba(0,0,0,.35)}
+    .kicker{color:var(--accent);font-size:13px;letter-spacing:2px;text-transform:uppercase}
+    h1{font-size:clamp(28px,4vw,46px);line-height:1.25;margin:12px 0 14px}
+    .lead{color:#c7d3e4;font-size:17px;max-width:760px}
+    .hero-side{display:flex;flex-direction:column;gap:14px}
+    .fact{border:1px solid var(--line);border-radius:16px;padding:18px 20px;background:var(--panel)}
+    .fact b{display:block;color:var(--text);font-size:15px}
+    .fact span{color:var(--muted);font-size:13px}
+    .tagrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+    .tag{border:1px solid var(--line);background:var(--panel2);color:#c6d3e6;
+      padding:5px 10px;border-radius:999px;font-size:12px}
+    section{margin-top:46px}
+    .section-head{display:flex;align-items:baseline;gap:14px;margin-bottom:18px}
+    .section-head h2{font-size:24px;margin:0}
+    .section-head span{color:var(--muted);font-size:13px}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+    .card{border:1px solid var(--line);border-radius:18px;padding:22px;background:var(--panel)}
+    .card h3{margin:0 0 8px;font-size:18px}
+    .card p{margin:0;color:var(--muted)}
+    .card .status{display:inline-block;margin-top:14px;color:var(--ok);font-size:12px;
+      border:1px solid rgba(94,234,212,.25);background:rgba(94,234,212,.06);
+      padding:3px 9px;border-radius:999px}
+    .flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:16px}
+    .step{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:16px}
+    .step em{display:block;font-style:normal;color:var(--accent);font-size:12px;margin-bottom:5px}
+    .step b{font-size:14px}
+    .step p{color:var(--muted);font-size:12px;margin:6px 0 0}
+    .note{border-left:3px solid var(--accent);background:rgba(124,153,255,.07);
+      padding:16px 18px;border-radius:0 12px 12px 0;color:#c7d3e4;margin-top:16px}
+    .note.warn{border-left-color:var(--warn);background:rgba(251,191,36,.07)}
+    .model-table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+    .model-table th,.model-table td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left}
+    .model-table th{color:var(--accent);font-weight:600}
+    .model-table td{color:var(--muted)}
+    .model-table td:first-child{color:var(--text);white-space:nowrap}
+    .footer{margin-top:52px;padding-top:24px;border-top:1px solid var(--line);
+      display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+    .footer a{color:var(--accent);text-decoration:none}
+    @media (max-width:900px){
+      .hero{grid-template-columns:1fr}
+      .grid{grid-template-columns:1fr}
+      .flow{grid-template-columns:1fr 1fr}
+      .version{margin-left:0}
+    }
+    @media (max-width:560px){
+      main{padding-top:34px}
+      .hero-main{padding:26px 22px}
+      .flow{grid-template-columns:1fr}
+      .nav{gap:12px}
+      .nav a{font-size:12px}
+    }
+  </style>
+</head>
+<body>
+<header>
+  <nav class="nav" aria-label="功能说明书导航">
+    <div class="brand"><span class="mark">夜</span><span>夜灵 AI Face Studio</span></div>
+    <a href="#about">它是什么</a>
+    <a href="#compose">自动合成</a>
+    <a href="#ar">AR 视频</a>
+    <a href="#perf">性能基线</a>
+    <a href="#models">本地大模型</a>
+    <a href="#start">启动与授权</a>
+    <span class="version">v4.5</span>
+  </nav>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="hero-main">
+      <div class="note warn" style="margin-bottom:22px;padding:22px;border-radius:14px;">
+        <div style="font-size:13px;color:var(--warn);letter-spacing:1px;text-transform:uppercase;margin-bottom:10px">收费说明</div>
+        <p style="margin:0 0 10px"><b>本地化程序永久激活费 3888U</b>，激活后，程序优化更新维护永久免费。</p>
+        <p style="margin:0 0 10px"><b>云部署激活费 5888U + 每月维护费 3000U</b>（不限电脑配置）</p>
+        <p style="margin:0 0 10px"><b>单日临时激活码 100U</b>。</p>
+        <p style="margin:0">
+          联系开发者：<a href="https://t.me/lygg666" target="_blank" rel="noopener" style="color:var(--warn);text-decoration:underline">https://t.me/lygg666</a><br>
+          TRX20（TRC20）收款地址：<code style="color:var(--ok)">TJh3h5Ams7StWcKoajmjHrHrcxKFFgSrmM</code>
+        </p>
+      </div>
+      <div class="kicker">LOCAL AI MEDIA WORKSPACE</div>
+      <h1>夜灵 AI Face Studio<br>功能说明书</h1>
+      <p class="lead">
+        这是一套装在你自己的 Windows 电脑上、主要面向海外使用的本地 AI 视频与图像工作台。
+        你可以把来源人脸、目标照片或视频交给它，用一句自然语言说清楚想要的效果，
+        程序会自动分析素材、给出方案、排队执行、检查质量，并在需要时只返工有问题的片段。
+      </p>
+      <div class="tagrow">
+        <span class="tag">本地运行</span>
+        <span class="tag">自动合成</span>
+        <span class="tag">实时换脸 / 虚拟摄像头</span>
+        <span class="tag">本机大模型</span>
+        <span class="tag">离线授权</span>
+      </div>
+    </div>
+    <div class="hero-side">
+      <div class="fact"><b>版本</b><span>v5.2.1 · 2026-12-17 文档更新 · 六入口界面 + 内置化交付</span></div>
+      <div class="fact"><b>运行方式</b><span>Windows 10/11 x64，单文件安装程序，不需要预装 Python、OBS 或 ffmpeg。</span></div>
+      <div class="fact"><b>网络</b><span>授权完全离线；人脸模型、ffmpeg、虚拟摄像头随包，安装后断网也能换脸；只有 Ollama 大模型与云端 API 需要联网。</span></div>
+    </div>
+  </div>
+
+  <section id="developer-top">
+    <div class="section-head" style="justify-content:center; text-align:center">
+      <h2 style="font-size:40px">夜灵</h2><span>开发者</span>
+    </div>
+    <div class="card" style="text-align:center">
+      <h3 style="margin-bottom:10px">业务包含</h3>
+      <p style="margin:0 0 14px">
+        各类程序、软件、平台开发搭建；<br>
+        国际收款商户、POS 机定制代办；<br>
+        美区数据、发信、通道代收。
+      </p>
+      <p style="margin:0">
+        联系方式 TG：<a href="https://t.me/lygg666" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline">https://t.me/lygg666</a>
+      </p>
+    </div>
+  </section>
+
+  <section id="about">
+    <div class="section-head"><h2>它是什么，不是什么</h2><span>先说清楚边界</span></div>
+    <div class="grid">
+      <div class="card">
+        <h3>它适合你，如果你需要</h3>
+        <p>
+          在自己的电脑上批量处理照片和短视频、给指定人物换脸、保留原片声音、
+          中断后继续跑、把结果直接推给 Telegram、Facebook、Google Chrome、WhatsApp 等软件当摄像头；
+          也适合低配电脑走 API、高配电脑跑本机模型的混合用法。
+        </p>
+      </div>
+      <div class="card">
+        <h3>它不是一键生成明星视频的工具</h3>
+        <p>
+          程序只处理你已获得本人授权的人脸素材；人脸合成模型（换脸 / 特征 / 修复 / 检测）、静态 ffmpeg 与虚拟摄像头 DLL 均随安装包内置，首次使用不需要再下载；
+          实时换脸的效果取决于摄像头、光线、显卡和模型，不承诺在任何机器上都达到影视级。
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section id="compose">
+    <div class="section-head"><h2>自动合成</h2><span>一句话说需求，程序拆步骤</span></div>
+    <p class="lead" style="font-size:15px">
+      打开「AI智能合成工作台」，选来源照片、选目标照片或视频，写一句“把目标视频里左边的人换成来源人物，保留原声”，
+      程序会先理解素材与人物，再给出可读方案；你确认后，它才开始执行，不会边猜边改。
+    </p>
+    <div class="flow">
+      <div class="step"><em>01 素材</em><b>导入来源与目标</b><p>照片、视频、多人合影都可以；自动识别人物。</p></div>
+      <div class="step"><em>02 理解</em><b>分析画面</b><p>检查清晰度、遮挡、运动模糊、人脸大小与数量。</p></div>
+      <div class="step"><em>03 方案</em><b>可读计划</b><p>把步骤、参数、风险写成人能看懂的话，先预览再执行。</p></div>
+      <div class="step"><em>04 执行</em><b>严格单任务</b><p>按顺序跑，不并发抢显存；进度、队列、预计时间可见。</p></div>
+      <div class="step"><em>05 质检</em><b>检查与返工</b><p>身份、清晰度、边缘、时序、表情、遮挡；只返工有问题的微片。</p></div>
+    </div>
+    <div class="grid" style="margin-top:16px">
+      <div class="card">
+        <h3>视频链路</h3>
+        <p>分片输出、断点续跑、原声音轨合并、成片自检；失败步骤会在台账和报告里写清楚，不假装成功。</p>
+        <span class="status">已在开发机实测</span>
+      </div>
+      <div class="card">
+        <h3>报告</h3>
+        <p>输出前后对比图、指标说明、阶段耗时、峰值内存、自动诊断和建议；每次导出都是独立版本。</p>
+        <span class="status">可直接交付给客户</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="ar">
+    <div class="section-head"><h2>AR 视频 / 实时换脸</h2><span>把合成结果当摄像头用</span></div>
+    <p class="lead" style="font-size:15px">
+      进入「虚拟摄像头」→ 选择目标场景（实时摄像头或视频文件）→ 开始实时 → 勾选实时换脸 → 启动输出。
+      程序会内置一个名为 <b>OBS Virtual Camera</b> 的虚拟摄像头，不需要你另外安装 OBS；
+      然后在 Telegram、Facebook 网页、Google Chrome、WhatsApp、Zoom、Teams 等软件的视频设置里，
+      把摄像头选成它。
+    </p>
+    <div class="grid">
+      <div class="card">
+        <h3>实际效果</h3>
+        <p>摄像头画面经过本地模型处理后，以虚拟摄像头输出；目标软件只看到一个普通摄像头，适合直播、会议、社媒视频和远程出镜。</p>
+      </div>
+      <div class="card">
+        <h3>使用顺序</h3>
+        <p>先启动输出，再打开目标软件；如果列表里没有，完全退出目标软件再重开；仍看不到时，按说明做当前用户或系统级注册。</p>
+      </div>
+    </div>
+    <div class="note warn">
+      这里的“AR 视频”指实时摄像头合成与虚拟摄像头输出，不是手机端 AR 贴纸引擎；
+      部分 Windows 版本的“相机”设置看不到 DirectShow 虚拟摄像头，以应用内选择为准。
+    </div>
+  </section>
+
+  <section id="perf">
+    <div class="section-head"><h2>性能与画质基线</h2><span>v4.4 / HCSP 2.0 M1</span></div>
+    <p class="lead" style="font-size:15px">
+      这一版把“感觉快不快”改成可复跑的帧级证据：每帧记录检测、跟踪、对齐、换脸、融合、修复耗时，
+      后台每 5 秒批量写日志；实时与离线使用不同队列和分辨率策略，模型会话只在启动或参数切换时创建。
+    </p>
+    <div class="grid">
+      <div class="card">
+        <h3>实时</h3>
+        <p>队列只保留最新帧，最大边 720，强制关闭 GFPGAN 修复；自适应跟踪在遮挡或低置信度时即时重检，避免每帧全图。</p>
+        <span class="status">本机合成视频 12/12 通过；P95 53ms</span>
+      </div>
+      <div class="card">
+        <h3>离线</h3>
+        <p>不丢帧，最大边 1920，修复按设置执行；逐脸推理，不默认启用 batch。GFPGAN 在 CPU 上单张约 86 秒，离线开启会明显变慢。</p>
+        <span class="status">CPU 实测；GPU 后端本机不可用</span>
+      </div>
+      <div class="card">
+        <h3>画质门禁</h3>
+        <p>遮挡分超过 0.45 时跳过 GFPGAN，避免把遮挡区域修坏；身份低分先结合姿态、遮挡、对齐和脸大小判断，只有强证据才返工。</p>
+        <span class="status">遮挡门禁 4/4；身份多因子 7/7</span>
+      </div>
+      <div class="card">
+        <h3>执行后端</h3>
+        <p>本机只有 CPUExecutionProvider，CUDA / TensorRT / DML 均标记 BLOCKED，不冒充 GPU 加速；ORT 默认保留顺序执行，未切到并行。</p>
+        <span class="status">CPU init 0.5–2.4s；GPU 未验证</span>
+      </div>
+    </div>
+    <div class="note">
+      完整指标、P50/P95 表、复跑命令和未验证边界见项目内 <code>docs/性能与画质基线.md</code>；
+      说明书只给结论，不替代实测。
+    </div>
+  </section>
+
+  <section id="models">
+    <div class="section-head"><h2>本地大模型与跨设备兼容</h2><span>低配走 API，高配跑本机</span></div>
+    <p class="lead" style="font-size:15px">
+      程序不绑定某一台主机。换到另一台 Windows 设备后，它会在启动时读取当前 CPU、内存、显卡和服务状态，
+      默认选择“自动”：低配电脑优先云端 API，高配电脑优先本机 Ollama；你也可以在设置里手动固定。
+    </p>
+    <table class="model-table">
+      <thead><tr><th>配置档位</th><th>建议用途</th><th>推荐硬件配置</th></tr></thead>
+      <tbody>
+        <tr><td>入门级</td><td>基础办公、轻量文本处理</td><td>8 GB 内存、集成显卡、普通处理器</td></tr>
+        <tr><td>标准级</td><td>多任务办公、图像理解与查看</td><td>16 GB 内存、入门独立显卡、多核处理器</td></tr>
+        <tr><td>进阶级</td><td>图像描述、画面内容检查</td><td>16 GB 内存、中端独立显卡</td></tr>
+        <tr><td>多媒体级</td><td>视频合成、本地模型运行</td><td>32 GB 内存、高端独立显卡</td></tr>
+        <tr><td>工作站级</td><td>本地大模型、重载多任务处理</td><td>32 GB+ 内存、顶级显卡、多核工作站 CPU</td></tr>
+        <tr><td>高端工作站级</td><td>大模型推理、复杂视频处理</td><td>64 GB 内存、双显卡或专业显卡</td></tr>
+        <tr><td>服务器级</td><td>大模型训练、高并发服务部署</td><td>128 GB+ 内存、企业级显卡、多路 CPU</td></tr>
+      </tbody>
+    </table>
+    <div class="note">
+      除 Ollama 程序与 Ollama 本地大模型外，所有运行工具与人脸模型都随安装包内置：换脸/特征/修复/检测模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 均无需额外下载；安装完成后断网也能完成换脸与音轨合并。Ollama 与 Ollama 下载的大语言模型是唯一例外，按需从官方模型库下载；程序可自动拉起已安装的 Ollama 服务，但不会代替你安装运行时。
+      高配模型的真实速度取决于你的机器，说明书不替未实测的硬件下结论。
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="section-head"><h2>启动与授权</h2><span>安装一次，永久激活</span></div>
+    <div class="grid">
+      <div class="card">
+        <h3>安装阶段</h3>
+        <p>双击安装程序，输入开发者本人 Google Authenticator 当前的 6 位动态码，或输入固定 20 位激活码；两者任选其一，安装全程只验证一次。连续失败 5 次会退出安装。</p>
+      </div>
+      <div class="card">
+        <h3>首次启动</h3>
+        <p>安装时用 Google 动态码验证的，首次启动直接进入主界面，不会再弹第二个授权窗口。关闭软件后再次启动，会且只会出现一个授权窗口：输入 Google 动态码可临时进入本次运行；输入固定 20 位激活码可永久激活本机，之后正常启动不再弹出授权页。</p>
+      </div>
+    </div>
+    <div class="note">
+      授权文件绑定当前电脑，复制到另一台电脑无效；卸载会删除授权，重装需要重新验证。
+      安装包目前没有代码签名，全新电脑首次运行可能提示“未知发布者”，这是 Windows SmartScreen 提示，不是安装失败。
+    </div>
+  </section>
+
+
+  <section id="payment">
+    <div class="section-head"><h2>充值 / 激活付款</h2><span>TRON 资产 (TRC10/TRC20)</span></div>
+    <div class="card" style="text-align:center">
+      <div style="font-size:13px;color:var(--muted);margin-bottom:14px">仅支持 Tron 资产 (TRC10/TRC20)</div>
+      <img src="qrcode.png" alt="TRX20 收款二维码" style="width:260px;height:260px;border:1px solid var(--line);border-radius:16px;background:#fff;margin:0 auto 16px;display:block">
+      <div style="color:var(--muted);font-size:14px;margin-bottom:8px">钱包地址</div>
+      <div style="font-family:'Courier New',monospace;color:var(--text);font-size:16px;word-break:break-all;margin-bottom:18px">TJh3h5Ams7StWcKoajmjHrHrcxKFFgSrmM</div>
+      <p style="margin:0;color:var(--muted);font-size:13px">付款后请将截图发送给开发者 TG：<a href="https://t.me/lygg666" target="_blank" rel="noopener" style="color:var(--accent)">https://t.me/lygg666</a></p>
+    </div>
+  </section>
+
+  <div class="footer">
+    <span>夜灵 AI Face Studio · 功能说明书 · v4.5</span>
+    <span>本页面为本地离线说明，随安装包一起提供。</span>
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,1815 @@
+"""工作区 / 摄像头 / 任务 / 输出 / 设置 页面。"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import cv2
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFontMetrics
+from PySide6.QtWidgets import (
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
+    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from ..core import cache, gpu, hardware, health, models, ollama_service
+from ..core.faces import FaceDetector
+from ..core.media import imread_unicode, imwrite_unicode, probe
+from ..core.paths import LOGS_DIR, MODELS_DIR, OUTPUTS_DIR, display_text
+from ..core.realtime import FrameStats, LiveSwapper, VirtualCamera
+from ..core.settings import settings
+from ..core.support import friendly_error
+from . import layout_tokens as T
+from . import theme
+from .common import Card, EmptyState, Pill, field_grid, label
+from .media_view import FrameCanvas, PreviewArea
+from .pages import BasePage, clear_layout, page_header, scroll_host
+
+
+class WorkspacePage(BasePage):
+    def build(self) -> None:
+        self.v.setContentsMargins(0, 0, 0, 0)
+        head = QWidget()
+        hh = QHBoxLayout(head)
+        hh.setContentsMargins(20, 14, 20, 6)
+        hh.setSpacing(8)
+        title = QWidget()
+        tv = QVBoxLayout(title)
+        tv.setSpacing(2)
+        tv.addWidget(label("合成工作区", "PageTitle"))
+        tv.addWidget(label("导入素材 → 选择人物 → 预览 → 导出，全部本地完成", "PageSub"))
+        hh.addWidget(title)
+        hh.addStretch(1)
+
+        self.mode_img = QPushButton("照片")
+        self.mode_vid = QPushButton("视频")
+        for b in (self.mode_img, self.mode_vid):
+            b.setObjectName("Chip")
+            b.setCheckable(True)
+            b.setFixedWidth(70)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.group.addButton(self.mode_img, 0)
+        self.group.addButton(self.mode_vid, 1)
+        self.mode_vid.setChecked(True)
+        self.group.idClicked.connect(self._on_mode)
+        hh.addWidget(self.mode_img)
+        hh.addWidget(self.mode_vid)
+
+        b_imp_s = QPushButton("导入来源")
+        b_imp_s.clicked.connect(self.mw.import_source)
+        b_imp_t = QPushButton("导入目标")
+        b_imp_t.clicked.connect(self.mw.import_target)
+        b_prev = QPushButton("生成预览")
+        b_prev.setObjectName("Primary")
+        b_prev.clicked.connect(self.mw.generate_preview)
+        b_exp = QPushButton("正式导出")
+        b_exp.clicked.connect(self.mw.export_final)
+        for b in (b_imp_s, b_imp_t, b_prev, b_exp):
+            hh.addWidget(b)
+        self.v.addWidget(head)
+
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(20, 4, 20, 12)
+        bl.setSpacing(8)
+        self.preview = PreviewArea()
+        bl.addWidget(self.preview, 1)
+        self.v.addWidget(body, 1)
+
+    def set_preview(self, preview: PreviewArea) -> None:
+        pass
+
+    def _on_mode(self, idx: int) -> None:
+        sc = self.mw.scene
+        prj = self.mw.project
+        if not (sc and prj):
+            self.mw.status_message("请先打开项目与场景")
+            return
+        kind = "image" if idx == 0 else "video"
+        cur = prj.target(sc.target_id)
+        if cur and cur.get("kind") == kind:
+            sc.mode = kind
+            sc.touch()
+            self.mw.mark_dirty()
+            self.mw.refresh_all()
+            return
+        alt = next((t for t in prj.targets if t.get("kind") == kind), None)
+        if alt:
+            self.mw.use_target(alt["id"])
+            self.mw.status_message(f"已切换到{('照片' if kind == 'image' else '视频')}目标：{alt['name']}")
+        else:
+            self.mw.status_message(f"项目里还没有{('照片' if kind == 'image' else '视频')}目标素材，请先导入")
+            self.refresh()
+
+    def refresh(self) -> None:
+        sc = self.mw.scene
+        if sc:
+            self.mode_img.setChecked(sc.mode == "image")
+            self.mode_vid.setChecked(sc.mode != "image")
+
+
+from .camera_page import CameraPage  # noqa: E402,F401
+
+
+class TasksPage(BasePage):
+    def build(self) -> None:
+        self.v.setContentsMargins(0, 0, 0, 0)
+        head = QWidget()
+        hv = QVBoxLayout(head)
+        hv.setContentsMargins(20, 14, 20, 8)
+        hv.setSpacing(10)
+        row = QHBoxLayout()
+        t = QWidget()
+        tv = QVBoxLayout(t)
+        tv.setSpacing(2)
+        tv.addWidget(label("处理任务", "PageTitle"))
+        tv.addWidget(label("图片导出与视频导出任务队列；失败原因会保留在日志中", "PageSub"))
+        row.addWidget(t)
+        row.addStretch(1)
+        self.cancel_btn = QPushButton("取消选中")
+        self.cancel_btn.clicked.connect(self._cancel)
+        self.retry_btn = QPushButton("重试选中")
+        self.retry_btn.setToolTip("失败、已取消或上次中断的任务可重新排队；不会重复执行正在运行的任务")
+        self.retry_btn.clicked.connect(self._retry)
+        self.open_btn = QPushButton("打开输出")
+        self.open_btn.clicked.connect(self._open)
+        self.clear_btn = QPushButton("清空已完成")
+        self.clear_btn.clicked.connect(self._clear)
+        for b in (self.cancel_btn, self.retry_btn, self.open_btn, self.clear_btn):
+            row.addWidget(b)
+        hv.addLayout(row)
+        self.v.addWidget(head)
+
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setContentsMargins(20, 0, 20, 12)
+        bl.setSpacing(10)
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["任务", "类型", "状态", "进度", "信息", "开始", "预计完成"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.empty_hint = label("暂无任务：在“合成工作区”点击“生成预览”或“正式导出”后，任务会出现在这里。",
+                                "Muted2")
+        bl.addWidget(self.empty_hint)
+        bl.addWidget(self.table, 1)
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumHeight(160)
+        self.log.setStyleSheet("background:#0B1017;border:1px solid #1A222B;"
+                               "border-radius:8px;color:#8B99AC;font-family:Consolas;")
+        bl.addWidget(self.log)
+        self.v.addWidget(body, 1)
+
+    def _cancel(self) -> None:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return
+        job_id = self.table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
+        if job_id:
+            self.mw.jobs.cancel(job_id)
+
+    def _open(self) -> None:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return
+        path = self.table.item(rows[0].row(), 4).data(Qt.ItemDataRole.UserRole)
+        if path:
+            self.mw.open_path(path)
+
+    def _retry(self) -> None:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return
+        job_id = self.table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
+        if not job_id:
+            return
+        if not self.mw.jobs.retry(job_id):
+            QMessageBox.information(self, "无需重试",
+                                    "只有失败、已取消或上次中断的任务可以重试；"
+                                    "正在运行或已完成的任务不会重复执行。")
+            return
+        self.mw.status_message("任务已重新加入队列，轮到后按提交顺序执行")
+        self.refresh()
+
+    def _clear(self) -> None:
+        self.mw.jobs.jobs = [j for j in self.mw.jobs.jobs if j.status in ("处理中", "排队中")]
+        self.refresh()
+
+    def refresh(self) -> None:
+        jobs = self.mw.jobs.jobs
+        self.empty_hint.setVisible(not jobs)
+        self.table.setRowCount(0)
+        for j in jobs:
+            r = self.table.rowCount()
+            self.table.insertRow(r)
+            eta = self.mw.jobs.job_eta(j.id) if hasattr(self.mw.jobs, "job_eta") else 0
+            eta_text = f"{eta}s" if eta else "—"
+            vals = [j.title, {"image": "图片", "video": "视频", "camera": "摄像头"}.get(j.kind, j.kind),
+                    j.status, f"{j.progress}%", j.output or j.message, j.started, eta_text]
+            for c, v in enumerate(vals):
+                it = QTableWidgetItem(str(v))
+                if c == 0:
+                    it.setData(Qt.ItemDataRole.UserRole, j.id)
+                if c == 4 and j.output:
+                    it.setData(Qt.ItemDataRole.UserRole, j.output)
+                self.table.setItem(r, c, it)
+            self.table.setRowHeight(r, 30)
+        for i, w in enumerate([220, 80, 90, 70, 300, 80, 90]):
+            self.table.setColumnWidth(i, w)
+        logs = self.mw.job_logs[-80:]
+        self.log.setPlainText("\n".join(logs) if logs else "（暂无任务日志）")
+
+
+class OutputsPage(BasePage):
+    def build(self) -> None:
+        area, lay = scroll_host()
+        self.v.addWidget(area)
+        acts = [self._btn("打开输出目录", self._open_dir),
+                self._btn("打开选中文件位置", self._open_selected),
+                self._btn("清理缓存", self._clean_cache)]
+        lay.addWidget(page_header("成果内容",
+                                  "合成历史文件、文件所在位置与缓存清理",
+                                  acts))
+        self.summary = label("", "Muted2", wrap=True)
+        lay.addWidget(self.summary)
+        self.path_label = label(f"文件所在位置：{Path(OUTPUTS_DIR).resolve()}", "Hint",
+                                wrap=True)
+        self.path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.path_label)
+        self.cache_hint = label("缓存占用统计中…", "Muted2", wrap=True)
+        lay.addWidget(self.cache_hint)
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["版本", "类型", "文件", "分辨率", "时间", "备注"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeMode.Stretch)
+        self.table.setMinimumHeight(300)
+        self.table.itemDoubleClicked.connect(lambda _i: self._preview())
+        lay.addWidget(self.table, 1)
+        lay.addStretch(1)
+
+    def _btn(self, text: str, cb) -> QPushButton:
+        b = QPushButton(text)
+        b.clicked.connect(cb)
+        return b
+
+    def _open_dir(self) -> None:
+        prj = self.mw.project
+        sc = self.mw.scene
+        path = prj.outputs_dir if prj else OUTPUTS_DIR
+        if prj and sc and sc.outputs:
+            path = Path(prj.outputs_dir) / sc.outputs[-1].get("folder", "")
+        self.mw.open_path(str(path))
+
+    def _selected_path(self) -> str:
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return ""
+        return str(self.table.item(rows[0].row(), 2).data(Qt.ItemDataRole.UserRole) or "")
+
+    def _open_selected(self) -> None:
+        path = self._selected_path()
+        if not path:
+            self.mw.status_message("请先在列表里选中一条成果")
+            return
+        folder = Path(path).parent
+        if not folder.exists():
+            self.mw.status_message(f"文件所在目录不存在：{folder}")
+            return
+        self.mw.open_path(str(folder))
+
+    def _clean_cache(self) -> None:
+        try:
+            res = cache.clean(days=30)
+            self.mw.status_message(
+                f"缓存清理完成：删除 {res.get('removed_files', 0)} 个文件，"
+                f"释放 {res.get('removed_mb', 0)} MB；保留 {res.get('kept_mb', 0)} MB")
+        except Exception as exc:
+            self.mw.status_message(f"缓存清理失败：{exc}")
+        # 清理后强制重扫，避免 TTL 缓存显示旧数字
+        self._cache_info = None
+        self._cache_at = 0.0
+        self.refresh()
+
+    def _preview(self) -> None:
+        path = self._selected_path()
+        if path:
+            self.mw.preview_output(path)
+
+    def refresh(self) -> None:
+        prj = self.mw.project
+        sc = self.mw.scene
+        self.table.setRowCount(0)
+        rows = list(sc.outputs if sc else [])
+        seen = {str(o.get("path") or "") for o in rows}
+        # 统一队列里已完成的任务也进入历史，保证没有项目/场景时 AI 成果不丢
+        for j in getattr(self.mw.jobs, "jobs", []):
+            if j.status != "已完成" or not j.output or j.output in seen:
+                continue
+            info = probe(j.output)
+            rows.append({
+                "version": "-", "type": "ai" if j.kind.startswith("ai_") else "final",
+                "kind": j.kind, "name": Path(j.output).name, "path": j.output,
+                "resolution": f"{info.width}×{info.height}" if info else "—",
+                "time": j.finished, "note": j.note or j.message, "folder": ""})
+            seen.add(j.output)
+        for o in rows:
+            r = self.table.rowCount()
+            self.table.insertRow(r)
+            vals = [o.get("version", "v001"),
+                    {"preview": "预览", "final": "正式", "ai": "AI 处理"}.get(
+                        o.get("type"), "正式"),
+                    o.get("name", ""),
+                    o.get("resolution", "—"), o.get("time", ""), o.get("note", "")]
+            for c, v in enumerate(vals):
+                it = QTableWidgetItem(str(v))
+                if c == 2:
+                    it.setData(Qt.ItemDataRole.UserRole, o.get("path", ""))
+                self.table.setItem(r, c, it)
+            self.table.setRowHeight(r, 30)
+        for i, w in enumerate([80, 64, 320, 110, 150, 240]):
+            self.table.setColumnWidth(i, w)
+        total = sum(len(s.outputs) for s in prj.scenes) if prj else 0
+        self.summary.setText(
+            f"当前场景 {len(rows)} 个版本 · 项目共 {total} 条输出记录" if prj else
+            f"本机输出 {len(rows)} 个版本 · 尚未打开项目")
+        folder = Path(prj.outputs_dir if prj else OUTPUTS_DIR).resolve()
+        self.path_label.setText(f"文件所在位置：{folder}")
+        self._refresh_cache_hint()
+
+    def _refresh_cache_hint(self) -> None:
+        """缓存占用放后台线程扫描（cache.scan() 要遍历目录），结果缓存 15 秒。
+
+        之前直接在 refresh() 里同步扫描：切换到「成果内容」时目录一大就明显停顿。
+        """
+        now = time.monotonic()
+        cached = getattr(self, "_cache_info", None)
+        if cached is not None and now - float(getattr(self, "_cache_at", 0.0)) < 15.0:
+            self._render_cache_hint(cached)
+            return
+        if getattr(self, "_cache_worker", None) is not None and self._cache_worker.isRunning():
+            return
+        self.cache_hint.setText("缓存占用统计中…")
+        worker = _CacheScanWorker(self)
+        worker.done.connect(self._on_cache_scanned)
+        self._cache_worker = worker
+        worker.start()
+
+    def _on_cache_scanned(self, info: dict) -> None:
+        self._cache_worker = None
+        self._cache_info = info or {}
+        self._cache_at = time.monotonic()
+        self._render_cache_hint(self._cache_info)
+
+    def _render_cache_hint(self, info: dict) -> None:
+        try:
+            self.cache_hint.setText(
+                f"缓存占用：{info.get('mb', 0)} MB（{info.get('files', 0)} 个临时文件，"
+                "清理 30 天前且未被任务引用的文件）")
+        except Exception as exc:
+            self.cache_hint.setText(f"缓存状态读取失败：{exc}")
+
+
+
+class SettingsPage(BasePage):
+    """设置页：只讲人话，不暴露代码与参数细节。"""
+
+    def build(self) -> None:
+        area, lay = scroll_host()
+        self.v.addWidget(area)
+        acts = [self._btn("运行环境自检", self.run_check), self._btn("打开日志文件夹", self.open_logs)]
+        lay.addWidget(page_header("设置", "所有状态都用中文说明；缺什么，这里能一键补齐", acts))
+
+        # 运行状态
+        self.status_card = Card("运行状态")
+        self.status_body = QVBoxLayout()
+        self.status_body.setSpacing(8)
+        self.status_card.box.addLayout(self.status_body)
+        lay.addWidget(self.status_card)
+
+        # 人脸合成工具 + 模型管理：原来两张卡装的是同一套引擎，这里合并成一张
+        self.model_card = Card(
+            "人脸合成工具与模型",
+            "AI 换脸、AR 手动合成与虚拟摄像头共用同一套模型；模型随安装包内置，"
+            "这里只做完整性检查与修复，不需要联网下载")
+        ft_row = QHBoxLayout()
+        ft_row.setSpacing(T.SPACE_S)
+        ft_row.addWidget(label("当前状态", "Muted2"))
+        self.face_tool_pill = Pill("检测中", "muted")
+        ft_row.addWidget(self.face_tool_pill)
+        self.face_tool_hint = label("", "Muted2", wrap=True)
+        ft_row.addWidget(self.face_tool_hint, 1)
+        self.btn_face_verify = QPushButton("重新检测")
+        self.btn_face_verify.clicked.connect(self._reload_engine)
+        ft_row.addWidget(self.btn_face_verify)
+        self.btn_model_center = QPushButton("模型中心")
+        self.btn_model_center.setObjectName("Ghost")
+        self.btn_model_center.setToolTip("选择本地或云端 AI 模型，并测试连接")
+        self.btn_model_center.clicked.connect(self._open_model_center)
+        ft_row.addWidget(self.btn_model_center)
+        self.model_card.box.addLayout(ft_row)
+
+        # 模型清单（refresh 时按实际安装情况填充）
+        self.model_body = QVBoxLayout()
+        self.model_body.setSpacing(6)
+        self.model_card.box.addLayout(self.model_body)
+        # 清单下面紧跟一句人话提示：缺什么、装了能干什么
+        self.model_hint = label("", "Muted2", wrap=True)
+        self.model_card.box.addWidget(self.model_hint)
+
+        # 主操作行
+        row = QHBoxLayout()
+        row.setSpacing(T.SPACE_S)
+        self.btn_install = QPushButton("检查随包模型")
+        self.btn_install.setObjectName("Primary")
+        self.btn_install.setMinimumHeight(32)
+        self.btn_install.setToolTip("校验随包换脸模型是否完整；缺失时请重新运行安装程序修复，不需要联网下载")
+        self.btn_install.clicked.connect(lambda: self._install("swap"))
+        row.addWidget(self.btn_install)
+        self.btn_restore = QPushButton("检查人脸修复")
+        self.btn_restore.setMinimumHeight(32)
+        self.btn_restore.setToolTip("校验随包人脸修复模型是否完整；缺失时请重新运行安装程序修复")
+        self.btn_restore.clicked.connect(lambda: self._install("restore"))
+        row.addWidget(self.btn_restore)
+        row.addStretch(1)
+        self.model_card.box.addLayout(row)
+        # 兼容旧引用：同一个按钮的两个名字
+        self.btn_face_install = self.btn_install
+
+        # 次操作单独一行，窄窗口下不会把 7 个按钮挤成一团
+        row2 = QHBoxLayout()
+        row2.setSpacing(T.SPACE_S)
+        self.btn_repair = QPushButton("修复随包模型")
+        self.btn_repair.setObjectName("Ghost")
+        self.btn_repair.setToolTip("补齐身份映射矩阵并清理不完整文件；文件本身缺失时仍需重新运行安装程序")
+        self.btn_repair.clicked.connect(lambda: self._install("repair"))
+        self.btn_checksum = QPushButton("校验模型文件")
+        self.btn_checksum.setObjectName("Ghost")
+        self.btn_checksum.clicked.connect(self._verify_models)
+        self.btn_import = QPushButton("导入模型…")
+        self.btn_import.setObjectName("Ghost")
+        self.btn_import.setToolTip(
+            "导入本地 .onnx 换脸或修复模型：自动识别模型族、计算 SHA256、"
+            "登记为版本并校验，校验通过后可直接热更换")
+        self.btn_import.clicked.connect(self._import_model)
+        self.btn_refresh = QPushButton("刷新状态")
+        self.btn_refresh.setObjectName("Ghost")
+        self.btn_refresh.clicked.connect(self._reload_engine)
+        for b in (self.btn_repair, self.btn_checksum, self.btn_import, self.btn_refresh):
+            row2.addWidget(b)
+        row2.addStretch(1)
+        self.model_card.box.addLayout(row2)
+        lay.addWidget(self.model_card)
+
+        # AI 本机模型运行时（Ollama）：只提供一键安装入口，不捆绑、不静默安装
+        self.ollama_card = Card(
+            "AI 本机模型运行时（Ollama）",
+            "本机 AI 模型需要 Ollama 运行时；程序不捆绑它，这里提供官方一键安装入口")
+        ollama_row = QHBoxLayout()
+        ollama_row.setSpacing(T.SPACE_S)
+        ollama_row.addWidget(label("运行状态", "Muted2"))
+        self.ollama_pill = Pill("检测中", "muted")
+        ollama_row.addWidget(self.ollama_pill)
+        ollama_row.addStretch(1)
+        self.ollama_card.box.addLayout(ollama_row)
+        ollama_btns = QHBoxLayout()
+        ollama_btns.setSpacing(T.SPACE_S)
+        ollama_btns.addStretch(1)
+        self.btn_ollama_install = QPushButton("打开 Ollama 下载页")
+        self.btn_ollama_install.setObjectName("Primary")
+        self.btn_ollama_install.setToolTip("打开 Ollama 官方下载页面，按提示安装（不捆绑、不静默安装）")
+        self.btn_ollama_install.clicked.connect(self._install_ollama)
+        ollama_btns.addWidget(self.btn_ollama_install)
+        self.btn_ollama_start = QPushButton("启动本机服务")
+        self.btn_ollama_start.setToolTip("尝试拉起本机已安装的 Ollama 服务")
+        self.btn_ollama_start.clicked.connect(self._start_ollama)
+        ollama_btns.addWidget(self.btn_ollama_start)
+        self.btn_ollama_check = QPushButton("重新检测")
+        self.btn_ollama_check.clicked.connect(self._check_ollama)
+        ollama_btns.addWidget(self.btn_ollama_check)
+        self.ollama_card.box.addLayout(ollama_btns)
+        self.ollama_hint = label("", "Muted2", wrap=True)
+        self.ollama_card.box.addWidget(self.ollama_hint)
+        lay.addWidget(self.ollama_card)
+
+        # 模型版本热更换
+        self.version_card = Card(
+            "模型版本", "不重启程序即可切换；新版加载失败会保持/回滚到上一可用版本，并写入事件日志")
+        self.version_grid = QGridLayout()
+        self.version_grid.setHorizontalSpacing(10)
+        self.version_grid.setVerticalSpacing(6)
+        self.version_card.box.addLayout(self.version_grid)
+        self.version_status = label("", "Muted2", wrap=True)
+        self.version_card.box.addWidget(self.version_status)
+        rowv = QHBoxLayout()
+        rowv.setSpacing(8)
+        self.btn_version_log = QPushButton("查看版本事件")
+        self.btn_version_log.clicked.connect(self._open_version_log)
+        self.btn_version_refresh = QPushButton("刷新版本清单")
+        self.btn_version_refresh.clicked.connect(self.refresh)
+        rowv.addWidget(self.btn_version_log)
+        rowv.addWidget(self.btn_version_refresh)
+        rowv.addStretch(1)
+        self.version_card.box.addLayout(rowv)
+        lay.addWidget(self.version_card)
+        self._version_worker = None
+        self.version_combos: dict[str, QComboBox] = {}
+        self.version_buttons: dict[str, QPushButton] = {}
+
+        # 设备与能力
+        self.device_card = Card("电脑能力")
+        self.device_body = QVBoxLayout()
+        self.device_body.setSpacing(8)
+        self.device_card.box.addLayout(self.device_body)
+        rowd = QHBoxLayout()
+        rowd.setSpacing(8)
+        rowd.addWidget(label("调度策略", "Muted2"))
+        self.pill_serial = Pill("严格单任务串行", "ok")
+        self.pill_serial.setToolTip("同一时间只允许一个实际处理任务；其余按提交顺序排队")
+        rowd.addWidget(self.pill_serial)
+        rowd.addSpacing(14)
+        rowd.addWidget(label("显存预留", "Muted2"))
+        self.spin_vram_reserve = QSpinBox()
+        self.spin_vram_reserve.setRange(0, 4096)
+        self.spin_vram_reserve.setSingleStep(128)
+        self.spin_vram_reserve.setSuffix(" MB")
+        self.spin_vram_reserve.setFixedWidth(110)
+        self.spin_vram_reserve.setToolTip("为驱动/桌面保留的显存，低于该值不再启动新任务")
+        rowd.addWidget(self.spin_vram_reserve)
+        rowd.addStretch(1)
+        self.device_card.box.addLayout(rowd)
+        self.spin_vram_reserve.valueChanged.connect(self._save_scheduler)
+        rowa = QHBoxLayout()
+        rowa.addStretch(1)
+        self.btn_ai_plan = QPushButton("调整 AI 方案")
+        self.btn_ai_plan.setObjectName("Ghost")
+        self.btn_ai_plan.setToolTip("按这台电脑的配置选择本机模型或云端接口")
+        self.btn_ai_plan.clicked.connect(self._open_model_center)
+        rowa.addWidget(self.btn_ai_plan)
+        self.device_card.box.addLayout(rowa)
+        lay.addWidget(self.device_card)
+
+        # 性能与运行（M1）：所有优化都能在这里逐项关闭并回退
+        self.perf_card = Card(
+            "性能与运行",
+            "默认开启自适应跟踪、时域融合、遮挡门禁和性能监控；取消勾选即回到旧实现。"
+            "修改推理参数会在下一次任务或下一帧重建 ONNX 会话，实时画面会短暂停顿。")
+        gridp = QGridLayout()
+        gridp.setHorizontalSpacing(12)
+        gridp.setVerticalSpacing(6)
+        self.perf_card.box.addLayout(gridp)
+        self.chk_perf_monitor = QCheckBox("记录帧级性能日志")
+        self.chk_perf_monitor.setToolTip(
+            "记录检测、跟踪、对齐、推理、融合、修复、队列与总耗时；关闭后不采样、不写日志")
+        self.chk_adaptive = QCheckBox("自适应关键帧")
+        self.chk_adaptive.setToolTip(
+            "默认只在场景切换、跟踪失败或置信度低时全图检测；关闭后按固定间隔全图")
+        self.chk_temporal = QCheckBox("实时时域融合")
+        self.chk_temporal.setToolTip(
+            "对稳定区域做运动补偿后的轻量融合，减少闪烁；关闭后每帧独立换脸")
+        self.chk_fusion_quality = QCheckBox("融合质量门禁")
+        self.chk_fusion_quality.setToolTip(
+            "融合区域与原始帧差异过大时自动回退到未融合帧，宁可少平滑也不出鬼影")
+        self.chk_gfpgan_gate = QCheckBox("修复遮挡门禁")
+        self.chk_gfpgan_gate.setToolTip(
+            "大面积遮挡时跳过 GFPGAN，避免把口罩/手修复成五官；关闭后回到“有修复就全修”")
+        gridp.addWidget(self.chk_perf_monitor, 0, 0)
+        gridp.addWidget(self.chk_adaptive, 0, 1)
+        gridp.addWidget(self.chk_temporal, 0, 2)
+        gridp.addWidget(self.chk_fusion_quality, 1, 0)
+        gridp.addWidget(self.chk_gfpgan_gate, 1, 1)
+        gridp.setColumnStretch(0, 1)
+        gridp.setColumnStretch(1, 1)
+        gridp.setColumnStretch(2, 1)
+
+        self.ort_mode = QComboBox()
+        self.ort_mode.addItem("顺序执行（默认）", "sequential")
+        self.ort_mode.addItem("并行执行（实验）", "parallel")
+        self.ort_mode.setToolTip("未做基准前不要切并行；默认顺序执行")
+        self.ort_threads = QComboBox()
+        for text, value in (("自动（物理核数，最多 16）", 0), ("1", 1),
+                            ("2", 2), ("4", 4), ("8", 8)):
+            self.ort_threads.addItem(text, value)
+        self.ort_provider = QComboBox()
+        for text, value in (("自动（CUDA 优先）", "auto"), ("CUDA", "cuda"),
+                            ("TensorRT", "tensorrt"), ("DirectML", "dml"),
+                            ("仅 CPU", "cpu")):
+            self.ort_provider.addItem(text, value)
+        self.chk_mem_pattern = QCheckBox("内存复用")
+        self.chk_mem_pattern.setToolTip("enable_mem_pattern；不同模型和输入形状需分别验证")
+        for combo in (self.ort_mode, self.ort_threads, self.ort_provider):
+            combo.setMaximumWidth(T.FIELD_W_L)
+        # 两列字段栅格：名称与控件成对，下拉框不会被挤压也不会和名称分家
+        self.perf_card.box.addLayout(field_grid((
+            ("推理执行", self.ort_mode),
+            ("线程", self.ort_threads),
+            ("后端", self.ort_provider),
+            ("", self.chk_mem_pattern),
+        ), columns=2))
+        rowpf = QHBoxLayout()
+        rowpf.setSpacing(8)
+        self.perf_hint = label("", "Muted2", wrap=True)
+        rowpf.addWidget(self.perf_hint, 1)
+        self.btn_perf_apply = QPushButton("应用性能设置")
+        self.btn_perf_apply.clicked.connect(self._apply_perf_settings)
+        rowpf.addWidget(self.btn_perf_apply)
+        self.perf_card.box.addLayout(rowpf)
+        lay.addWidget(self.perf_card)
+
+        # 画质与一致性（M2-M4）：遮挡门禁 / 修复强度 / 身份校验 / 场景切换 / 时域平滑
+        self.quality_card = Card(
+            "画质与一致性",
+            "换脸真实度与时间一致性开关；修改后点击“应用画质设置”，下一帧/下一任务生效。")
+        gridq = QGridLayout()
+        gridq.setHorizontalSpacing(16)
+        gridq.setVerticalSpacing(8)
+        self.quality_card.box.addLayout(gridq)
+        self.chk_occlusion_gate = QCheckBox("换脸遮挡门禁")
+        self.chk_occlusion_gate.setToolTip(
+            "换脸前评估遮挡；口罩/手/头发遮挡严重时跳过该人脸，保留原画面")
+        self.spin_occ_threshold = QDoubleSpinBox()
+        self.spin_occ_threshold.setRange(0.0, 1.0)
+        self.spin_occ_threshold.setSingleStep(0.05)
+        self.spin_occ_threshold.setDecimals(2)
+        self.spin_occ_threshold.setToolTip("遮挡分达到该值即跳过换脸；越大越宽松")
+        self.spin_occ_threshold.setMaximumWidth(T.FIELD_W)
+        self.spin_restore_strength = QDoubleSpinBox()
+        self.spin_restore_strength.setRange(0.0, 1.0)
+        self.spin_restore_strength.setSingleStep(0.1)
+        self.spin_restore_strength.setDecimals(2)
+        self.spin_restore_strength.setToolTip(
+            "GFPGAN 修复强度：0=不修复，1=全强度；仅离线任务开启修复时生效，实时默认关闭")
+        self.spin_restore_strength.setMaximumWidth(T.FIELD_W)
+        self.chk_identity_guard = QCheckBox("身份一致性校验")
+        self.chk_identity_guard.setToolTip(
+            "换脸后再次提取人脸特征与来源对比；多因子判定，不使用固定阈值一票否决")
+        self.chk_identity_fallback = QCheckBox("身份丢失回退原帧")
+        self.chk_identity_fallback.setToolTip(
+            "疑似身份丢失时用原始人脸覆盖换脸结果，避免花脸；建议实时模式开启")
+        self.spin_identity_threshold = QDoubleSpinBox()
+        self.spin_identity_threshold.setRange(0.0, 1.0)
+        self.spin_identity_threshold.setSingleStep(0.05)
+        self.spin_identity_threshold.setDecimals(2)
+        self.spin_identity_threshold.setToolTip(
+            "身份相似度参考下限；遮挡严重时自动抑制误报，不会一票否决")
+        self.spin_identity_threshold.setMaximumWidth(T.FIELD_W)
+        self.spin_scene_threshold = QSpinBox()
+        self.spin_scene_threshold.setRange(5, 120)
+        self.spin_scene_threshold.setToolTip(
+            "灰度帧差达到该值判定场景切换并清空跟踪/融合历史；越大越不易触发")
+        self.spin_scene_threshold.setMaximumWidth(T.FIELD_W)
+        self.combo_smoother_alpha = QComboBox()
+        for text, value in (("关闭（0）", 0.0), ("轻度（0.5）", 0.5),
+                            ("标准（0.75）", 0.75), ("强（0.9）", 0.9)):
+            self.combo_smoother_alpha.addItem(text, value)
+        self.combo_smoother_alpha.setToolTip(
+            "人脸框/关键点 EMA 平滑强度；越大越稳但快速运动时延迟感越强")
+        self.combo_smoother_alpha.setMaximumWidth(T.FIELD_W_L)
+        self.combo_pixel_boost = QComboBox()
+        for text, value in (("自动（按模型）", 0), ("低 · 128", 128), ("中 · 256", 256),
+                            ("高 · 384", 384), ("最高 · 512", 512), ("极清 · 768", 768)):
+            self.combo_pixel_boost.addItem(text, value)
+        self.combo_pixel_boost.setToolTip(
+            "把脸裁到该边长后按模型原生尺寸分块推理再拼回：越大越清晰、越慢。\n"
+            "自动 = inswapper 128 用 256，256 换脸模型用 512；实时链路默认不增强。")
+        self.combo_pixel_boost.setMaximumWidth(T.FIELD_W_L)
+        self.spin_restore_fidelity = QDoubleSpinBox()
+        self.spin_restore_fidelity.setRange(0.0, 1.0)
+        self.spin_restore_fidelity.setSingleStep(0.05)
+        self.spin_restore_fidelity.setDecimals(2)
+        self.spin_restore_fidelity.setToolTip(
+            "只对 CodeFormer 生效：0=更激进的修复（细节多、可能不像本人），"
+            "1=更贴近原脸（保守）；GPFGAN / GPEN 忽略此值")
+        self.spin_restore_fidelity.setMaximumWidth(T.FIELD_W)
+        # 勾选行：三个开关平铺，窄窗口也不会挤成一行
+        gridq.addWidget(self.chk_occlusion_gate, 0, 0)
+        gridq.addWidget(self.chk_identity_guard, 0, 1)
+        gridq.addWidget(self.chk_identity_fallback, 0, 2)
+        # 参数行：名称与控件成对，名称列等宽对齐
+        self.quality_card.box.addLayout(field_grid((
+            ("遮挡阈值", self.spin_occ_threshold),
+            ("修复强度", self.spin_restore_strength),
+            ("相似度参考", self.spin_identity_threshold),
+            ("场景切换阈值", self.spin_scene_threshold),
+            ("关键点平滑", self.combo_smoother_alpha),
+            ("像素增强", self.combo_pixel_boost),
+            ("修复保真度", self.spin_restore_fidelity),
+        ), columns=2))
+        rowq = QHBoxLayout()
+        rowq.setSpacing(T.SPACE_S)
+        self.quality_hint = label("", "Muted2", wrap=True)
+        rowq.addWidget(self.quality_hint, 1)
+        self.btn_quality_apply = QPushButton("应用画质设置")
+        self.btn_quality_apply.clicked.connect(self._apply_quality_settings)
+        rowq.addWidget(self.btn_quality_apply)
+        self.quality_card.box.addLayout(rowq)
+        lay.addWidget(self.quality_card)
+        self._load_perf_settings()
+
+        self.health_card = Card("运行健康度", "持续巡检 CPU、内存、显存、队列、缓存、模型与输出文件")
+        self.health_body = QVBoxLayout()
+        self.health_body.setSpacing(6)
+        self.health_card.box.addLayout(self.health_body)
+        rowh = QHBoxLayout()
+        self.btn_health_refresh = QPushButton("立即检查")
+        self.btn_health_refresh.clicked.connect(self._refresh_health)
+        rowh.addWidget(self.btn_health_refresh)
+        self.btn_health_log = QPushButton("打开健康日志")
+        self.btn_health_log.clicked.connect(
+            lambda: self.mw.open_path(str(LOGS_DIR / "health.log")))
+        rowh.addWidget(self.btn_health_log)
+        rowh.addStretch(1)
+        self.health_card.box.addLayout(rowh)
+        lay.addWidget(self.health_card)
+
+        # 画面显示：所有窗口统一画框
+        self.frame_card = Card(
+            "画面显示",
+            "上传的图片 / 视频、预览、输出与虚拟摄像头统一按同一个画框呈现；"
+            "来源照片导入后只显示自动识别裁剪出来的大头照")
+        rowf = QHBoxLayout()
+        rowf.setSpacing(8)
+        rowf.addWidget(label("画框规格", "Muted2"))
+        self.combo_frame_size = QComboBox()
+        for text, value in (("720×1080（竖屏，默认）", "720x1080"),
+                            ("1080×720（横屏）", "1080x720"),
+                            ("1080×1920（竖屏高清）", "1080x1920")):
+            self.combo_frame_size.addItem(text, value)
+        rowf.addWidget(self.combo_frame_size)
+        rowf.addWidget(label("呈现方式", "Muted2"))
+        self.combo_frame_fit = QComboBox()
+        self.combo_frame_fit.addItem("填满窗口（裁掉多余部分）", "fill")
+        self.combo_frame_fit.addItem("完整显示（补黑边，不裁切）", "fit")
+        rowf.addWidget(self.combo_frame_fit)
+        rowf.addStretch(1)
+        self.frame_card.box.addLayout(rowf)
+        self.frame_hint = label("", "Muted2", wrap=True)
+        self.frame_card.box.addWidget(self.frame_hint)
+        self.combo_frame_size.currentIndexChanged.connect(self._save_frame_settings)
+        self.combo_frame_fit.currentIndexChanged.connect(self._save_frame_settings)
+        self._load_frame_settings()
+        lay.addWidget(self.frame_card)
+
+        # AI 优化：结果二次优化 + 实时调参 + 工具调用权限说明
+        self.ai_card = Card(
+            "AI 优化",
+            "合成结果与实时画面都能交给 AI 检查并优化；大模型只能调用经过审计的图像工具")
+        gridai = QGridLayout()
+        gridai.setHorizontalSpacing(12)
+        gridai.setVerticalSpacing(6)
+        self.ai_card.box.addLayout(gridai)
+        self.chk_auto_opt = QCheckBox("图片结果自动二次优化")
+        self.chk_auto_opt.setToolTip(
+            "图片任务导出前，本地规则会检查边缘、清晰度与颜色；只有更好才替换结果")
+        self.chk_model_opt = QCheckBox("允许大模型调用工具优化")
+        self.chk_model_opt.setToolTip(
+            "开启后大模型可以自己决定调用重新融合、补修复、换背景等工具；"
+            "工具白名单与参数范围仍由策略层校验")
+        self.chk_live_opt = QCheckBox("摄像头实时自动调参")
+        self.chk_live_opt.setToolTip(
+            "按画面亮度、运动、清晰度自动调整羽化与颜色匹配；只调参数，不改换脸对象")
+        gridai.addWidget(self.chk_auto_opt, 0, 0)
+        gridai.addWidget(self.chk_model_opt, 0, 1)
+        gridai.addWidget(self.chk_live_opt, 1, 0)
+        gridai.setColumnStretch(0, 1)
+        self.spin_live_interval = QSpinBox()
+        self.spin_live_interval.setRange(2, 60)
+        self.spin_live_interval.setSuffix(" 秒")
+        self.spin_live_interval.setFixedWidth(90)
+        self.spin_live_interval.setToolTip("每隔多少秒按画面重新评估一次参数")
+        # 间隔和提示留在同一行、紧贴开关：不要被中间的 stretch 推到窗口最右边
+        row_int = QHBoxLayout()
+        row_int.setSpacing(T.SPACE_S)
+        row_int.addWidget(label("实时分析间隔", "Muted2"))
+        row_int.addWidget(self.spin_live_interval)
+        row_int.addStretch(1)
+        interval_host = QWidget()
+        interval_host.setLayout(row_int)
+        row_int.setContentsMargins(0, 0, 0, 0)
+        gridai.addWidget(interval_host, 1, 1)
+        self.ai_opt_hint = label("", "Muted2", wrap=True)
+        self.ai_card.box.addWidget(self.ai_opt_hint)
+        rowai = QHBoxLayout()
+        rowai.addStretch(1)
+        self.btn_ai_tools = QPushButton("查看 AI 可用工具")
+        self.btn_ai_tools.setObjectName("Ghost")
+        self.btn_ai_tools.setToolTip("查看大模型被允许调用的工具与参数范围")
+        self.btn_ai_tools.clicked.connect(self._show_ai_tools)
+        rowai.addWidget(self.btn_ai_tools)
+        self.ai_card.box.addLayout(rowai)
+        for chk, key in ((self.chk_auto_opt, "ai_auto_optimize"),
+                         (self.chk_model_opt, "ai_optimize_use_model"),
+                         (self.chk_live_opt, "ai_live_optimize")):
+            chk.toggled.connect(lambda on, k=key: self._save_ai_opt(k, on))
+        self.spin_live_interval.valueChanged.connect(
+            lambda v: self._save_ai_opt("ai_live_analyze_s", float(v)))
+        self._load_ai_opt()
+        lay.addWidget(self.ai_card)
+
+        # 目录
+        self.path_card = Card("文件位置", "打不开或想备份时，可以直接从这里进文件夹")
+        self.path_body = QVBoxLayout()
+        self.path_body.setSpacing(6)
+        self.path_card.box.addLayout(self.path_body)
+        lay.addWidget(self.path_card)
+
+        cache_card = Card("缓存与磁盘", "处理产生的临时文件超过 30 天会在启动时自动清理，也可以现在手动清")
+        self.cache_hint = label("正在统计…", "Muted2", wrap=True)
+        rowc = QHBoxLayout()
+        rowc.setSpacing(8)
+        btn_cache = QPushButton("立即清理缓存")
+        btn_cache.clicked.connect(self._clean_cache)
+        rowc.addWidget(btn_cache)
+        rowc.addStretch(1)
+        cache_card.box.addLayout(rowc)
+        cache_card.box.addWidget(self.cache_hint)
+
+        # 中间产物清理：只动 artifacts_* 与已完成的 resume_*.json，最终结果始终保留
+        self.chk_artifacts_clean = QCheckBox("任务完成后自动清理中间产物（保留最终结果）")
+        self.chk_artifacts_clean.setToolTip(
+            "只清理 artifacts_*/segments 与 sample_*.jpg 等中间文件，"
+            "不删除 result_*.mp4 / report_*.* 等最终输出，也不删除仍可续跑的任务。")
+        self.chk_artifacts_clean_on_exit = QCheckBox("程序退出时清理中间产物")
+        self.chk_artifacts_clean_on_exit.setToolTip(
+            "退出前再清一次已完成任务的中间产物，避免长期占用磁盘。")
+        rowc2 = QHBoxLayout()
+        rowc2.setSpacing(8)
+        rowc2.addWidget(self.chk_artifacts_clean)
+        rowc2.addWidget(self.chk_artifacts_clean_on_exit)
+        rowc2.addStretch(1)
+        btn_clean_artifacts = QPushButton("立即清理中间产物")
+        btn_clean_artifacts.clicked.connect(self._clean_artifacts)
+        rowc2.addWidget(btn_clean_artifacts)
+        cache_card.box.addLayout(rowc2)
+        self.chk_artifacts_clean.toggled.connect(
+            lambda _on: self._save_artifacts_settings())
+        self.chk_artifacts_clean_on_exit.toggled.connect(
+            lambda _on: self._save_artifacts_settings())
+        lay.addWidget(cache_card)
+
+        lic = Card("使用须知")
+        lic.box.addWidget(label(
+            "换脸属于对真实人脸的编辑。请只处理你本人或已获得明确授权的人脸素材；"
+            "对外发布合成内容时，建议显著标注“AI 合成”。"
+            "换脸模型（inswapper / InsightFace / GFPGAN）标注为非商业研究用途，商用前请自行核查授权。",
+            "Muted2", wrap=True))
+        lay.addWidget(lic)
+
+        # 技术支持信息（折叠在最后，普通用户无需看）
+        self.debug_card = Card("技术支持信息", "遇到问题反馈时，把这段文字发给我们即可")
+        self.debug_body = QVBoxLayout()
+        self.debug_body.setSpacing(4)
+        self.debug_card.box.addLayout(self.debug_body)
+        lay.addWidget(self.debug_card)
+        lay.addStretch(1)
+        self._worker = None
+        self._import_worker = None
+
+    # ------------------------------------------------------------------
+    def _btn(self, text: str, cb) -> QPushButton:
+        b = QPushButton(text)
+        b.clicked.connect(cb)
+        return b
+
+    def _row(self, body: QVBoxLayout, key: str, value: str, kind: str | None = None,
+             width: int = 104) -> QHBoxLayout:
+        h = QHBoxLayout()
+        h.setSpacing(10)
+        kl = label(key, "Muted2")
+        # 名称列不能窄于文字本身：“CPU / 内存”在 92px 下会被裁成“CPU / 内”
+        kl.setFixedWidth(max(width, QFontMetrics(kl.font()).horizontalAdvance(key) + 6))
+        h.addWidget(kl)
+        if kind:
+            pill = Pill(value, kind)
+            pill.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+            h.addWidget(pill)
+            h.addStretch(1)
+        else:
+            vl = label(str(value), "Muted", wrap=True)
+            vl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            h.addWidget(vl, 1)
+        body.addLayout(h)
+        return h
+
+    # ------------------------------------------------------------------
+    def open_logs(self) -> None:
+        from ..core.paths import LOGS_DIR
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        self.mw.open_path(str(LOGS_DIR))
+
+    def _clean_cache(self) -> None:
+        from ..core import cache
+        res = cache.clean(days=30)
+        self.refresh()
+        self.mw.status_message(
+            f"已清理 {res['removed_files']} 个临时文件，释放 {res['removed_mb']} MB"
+            + (f"；保留 {res['protected_files']} 个仍被任务引用的文件"
+               if res.get("protected_files") else ""))
+
+    def _save_artifacts_settings(self) -> None:
+        """保存中间产物清理开关。"""
+        settings.set("artifacts_clean", self.chk_artifacts_clean.isChecked())
+        settings.set("artifacts_clean_on_exit",
+                     self.chk_artifacts_clean_on_exit.isChecked())
+        self.mw.status_message("中间产物清理设置已保存")
+
+    def _clean_artifacts(self) -> None:
+        """立即清理已完成任务的中间产物（不受“保留 N 天”限制）。"""
+        try:
+            # days=0 表示立即清理：手动按钮的语义就是“现在释放磁盘”，
+            # 历史缺陷是按 artifacts_clean_days=7 过滤，刚跑完的任务永远清 0。
+            res = cache.clean_artifacts(days=0)
+            self.refresh()
+            self.mw.status_message(
+                f"已清理 {res.get('removed_files', 0)} 个中间产物文件，"
+                f"释放 {res.get('removed_mb', 0)} MB（最终结果与可续跑任务已保留）")
+            # 失效缓存，下次刷新重新统计
+            self._cache_info = None
+            self._cache_at = 0.0
+            self.refresh()
+        except Exception as exc:
+            self.mw.status_message(f"中间产物清理失败：{exc}")
+
+    # ---- 画面显示（统一画框）----
+    def _load_frame_settings(self) -> None:
+        size_key = str(settings.get("frame_size", "720x1080") or "720x1080")
+        idx = self.combo_frame_size.findData(size_key)
+        self.combo_frame_size.blockSignals(True)
+        self.combo_frame_size.setCurrentIndex(max(0, idx))
+        self.combo_frame_size.blockSignals(False)
+        fit = "fit" if str(settings.get("frame_fit", "fill")).lower() == "fit" else "fill"
+        idx = self.combo_frame_fit.findData(fit)
+        self.combo_frame_fit.blockSignals(True)
+        self.combo_frame_fit.setCurrentIndex(max(0, idx))
+        self.combo_frame_fit.blockSignals(False)
+        self.frame_hint.setText(
+            f"当前画框：{self.combo_frame_size.currentText()} · "
+            f"{self.combo_frame_fit.currentText()}。"
+            "虚拟摄像头推送与摄像头录制也按该规格输出，对方看到的与界面一致。")
+
+    def _save_frame_settings(self, *_args) -> None:
+        size_key = str(self.combo_frame_size.currentData() or "720x1080")
+        fit = str(self.combo_frame_fit.currentData() or "fill")
+        settings.set("frame_size", size_key)
+        settings.set("frame_fit", fit)
+        self._load_frame_settings()
+        try:
+            self.mw.refresh_media_windows()
+        except Exception:
+            pass
+        self.mw.status_message(
+            f"画面规格已切换：{self.combo_frame_size.currentText()} · "
+            f"{self.combo_frame_fit.currentText()}")
+
+    # ---- AI 优化设置 ----
+    def _load_ai_opt(self) -> None:
+        values = (("chk_auto_opt", "ai_auto_optimize", True),
+                  ("chk_model_opt", "ai_optimize_use_model", False),
+                  ("chk_live_opt", "ai_live_optimize", True))
+        for attr, key, default in values:
+            box = getattr(self, attr)
+            box.blockSignals(True)
+            box.setChecked(bool(settings.get(key, default)))
+            box.blockSignals(False)
+        try:
+            interval = float(settings.get("ai_live_analyze_s", 6.0) or 6.0)
+        except (TypeError, ValueError):
+            interval = 6.0
+        self.spin_live_interval.blockSignals(True)
+        self.spin_live_interval.setValue(int(max(2, min(60, round(interval)))))
+        self.spin_live_interval.blockSignals(False)
+        mode = "本机规则" if not self.chk_model_opt.isChecked() else "本机规则 + 大模型调工具"
+        self.ai_opt_hint.setText(
+            f"当前策略：{mode}；实时调参{'开启' if self.chk_live_opt.isChecked() else '关闭'}，"
+            f"每 {self.spin_live_interval.value()} 秒评估一次。"
+            "AI 只能调用白名单里的图像工具，参数会夹紧到安全范围，"
+            "不接受文件路径、命令或脚本。")
+
+    def _save_ai_opt(self, key: str, value) -> None:
+        settings.set(key, value)
+        self._load_ai_opt()
+        self.mw.status_message(f"AI 优化设置已更新：{key}")
+
+    def _show_ai_tools(self) -> None:
+        from ..ai import policy, toolcall
+        lines = ["大模型可以调用的工具（参数范围由策略层夹紧）：", ""]
+        lines.append(toolcall.describe_tools())
+        lines.append("")
+        lines.append("权限边界：" + policy.limits_note())
+        QMessageBox.information(self, "AI 可用工具", "\n".join(lines))
+
+    def _verify_models(self) -> None:
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            res = models.verify_models()
+        except Exception as exc:
+            res = [{"name": "校验失败", "status": "error", "detail": str(exc)}]
+        finally:
+            QApplication.restoreOverrideCursor()
+        bad = [r for r in res if r.get("status") not in ("ok", "recorded")]
+        lines = [f"{r['name']}：{r['status']}（{r['detail']}）" for r in res]
+        if bad:
+            head = (f"发现 {len(bad)} 个模型文件异常，建议点“修复随包模型”整理；"
+                    "文件本身缺失时请重新运行安装程序修复（无需联网下载）。")
+        else:
+            head = "所有随包模型哈希与 Models/versions.json 清单一致；发现替换/损坏会在这里报出。"
+        QMessageBox.information(self, "模型文件校验", head + "\n\n" + "\n".join(lines))
+
+    def _reload_engine(self) -> None:
+        st = self.mw.engine.refresh()
+        self.mw._update_engine_pills()
+        self.refresh()
+        self.mw.status_message("已重新检测换脸引擎：" + ("可用" if st.swap_ready else st.reason))
+
+    def _refresh_health(self) -> None:
+        clear_layout(self.health_body)
+        try:
+            snap = health.snapshot(self.mw.jobs, self.mw.project)
+        except Exception as exc:
+            self._row(self.health_body, "巡检", f"检查失败：{exc}", "warn")
+            return
+        lv = snap.get("level")
+        self._row(self.health_body, "总体状态",
+                  {"ok": "运行正常", "warn": "有需要注意的事项",
+                   "critical": "需要立即处理"}.get(lv, "未知"),
+                  "ok" if lv == "ok" else "warn" if lv == "warn" else "danger")
+        mem = snap.get("memory") or {}
+        self._row(self.health_body, "CPU / 内存",
+                  f"CPU {snap.get('cpu_percent')}%（{snap.get('cpu_count')} 核）· "
+                  f"内存 {mem.get('percent')}%（可用 {mem.get('available_mb')} MB）")
+        g = snap.get("gpu") or {}
+        self._row(self.health_body, "显存",
+                  "CPU 模式，不监控显存" if not g.get("available") else
+                  f"{g.get('name', 'GPU')} · 空闲 {g.get('free_mb', 0)} MB")
+        q = snap.get("queue") or {}
+        self._row(self.health_body, "队列",
+                  f"严格单任务 · 运行 {q.get('active', 0)}/1 · 排队 {q.get('queued', 0)}"
+                  + (f" · 上次中断 {q.get('interrupted')} 个" if q.get("interrupted") else ""),
+                  "warn" if q.get("interrupted") else "ok")
+        cache_mb = (snap.get("cache") or {}).get("mb", 0)
+        self._row(self.health_body, "磁盘 / 缓存",
+                  f"剩余 {snap.get('disk_free_gb')} GB · 缓存 {cache_mb} MB")
+        self._row(self.health_body, "模型",
+                  f"{'齐全' if (snap.get('models') or {}).get('ready') else '不齐'} · "
+                  f"缺 {(snap.get('models') or {}).get('missing_required', 0)} 个必需项"
+                  + (f" · 许可禁用 {(snap.get('models') or {}).get('blocked')} 个："
+                     + "；".join((snap.get('models') or {}).get('blocked_reasons') or [])
+                     if (snap.get('models') or {}).get('blocked') else ""))
+        self._row(self.health_body, "输出完整性",
+                  "最近输出可读取" if snap.get("output_ok") else
+                  (snap.get("output_note") or "最近输出不可读取"),
+                  "ok" if snap.get("output_ok") else "warn")
+        for issue in snap.get("issues") or []:
+            self._row(self.health_body, "建议",
+                      issue.get("text", ""),
+                      "danger" if issue.get("level") == "critical" else "warn")
+        self._row(self.health_body, "巡检时间", snap.get("time", ""))
+
+    def _load_perf_settings(self) -> None:
+        """从配置回填控件；未知值保持默认，不让坏配置阻断界面。"""
+        self.chk_perf_monitor.setChecked(bool(settings.get("perf_monitor", True)))
+        self.chk_adaptive.setChecked(bool(settings.get("perf_adaptive_tracking", True)))
+        self.chk_temporal.setChecked(bool(settings.get("perf_temporal_fusion", True)))
+        self.chk_fusion_quality.setChecked(bool(settings.get("perf_fusion_quality_gate", True)))
+        self.chk_gfpgan_gate.setChecked(bool(settings.get("perf_gfpgan_gate", True)))
+        self.chk_mem_pattern.setChecked(bool(settings.get("ort_enable_mem_pattern", False)))
+        for combo, key, fallback in (
+                (self.ort_mode, "ort_execution_mode", "sequential"),
+                (self.ort_threads, "ort_intra_op_threads", 0),
+                (self.ort_provider, "ort_provider", "auto")):
+            idx = combo.findData(settings.get(key, fallback))
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self.perf_hint.setText(
+            f"当前：{self.ort_mode.currentText()} · {self.ort_threads.currentText()} · "
+            f"{self.ort_provider.currentText()}；默认参数与历史基线一致，未验证的并行/显存复用不自动启用。")
+        # 画质与一致性（M2-M4）回填
+        self.chk_occlusion_gate.setChecked(bool(settings.get("occlusion_gate_enabled", True)))
+        self.spin_occ_threshold.setValue(float(settings.get("occlusion_threshold", 0.45)))
+        self.spin_restore_strength.setValue(float(settings.get("swap_restore_strength", 0.0)))
+        self.spin_restore_fidelity.setValue(float(settings.get("restore_fidelity", 0.7)))
+        self.chk_identity_guard.setChecked(bool(settings.get("identity_guard_enabled", True)))
+        self.chk_identity_fallback.setChecked(bool(settings.get("identity_fallback_enabled", False)))
+        self.spin_identity_threshold.setValue(float(settings.get("identity_sim_threshold", 0.55)))
+        self.spin_scene_threshold.setValue(int(settings.get("scene_change_threshold", 28)))
+        idx = self.combo_smoother_alpha.findData(float(settings.get("smoother_alpha", 0.75)))
+        self.combo_smoother_alpha.setCurrentIndex(idx if idx >= 0 else 2)
+        boost = int(settings.get("swap_pixel_boost", 0) or 0)
+        idx = self.combo_pixel_boost.findData(boost)
+        self.combo_pixel_boost.setCurrentIndex(idx if idx >= 0 else 0)
+        self.quality_hint.setText(
+            "像素增强按模型自动（128 模型用 256、256 模型用 512），可手动提到 512/768；"
+            "遮挡门禁保护口罩/手部区域；身份校验为多因子判定；实时模式 GFPGAN 默认不加载。")
+
+    def _apply_quality_settings(self) -> None:
+        """保存 M2-M4 画质开关并立即应用到引擎与实时线程。"""
+        settings.set("occlusion_gate_enabled", self.chk_occlusion_gate.isChecked())
+        settings.set("occlusion_threshold", float(self.spin_occ_threshold.value()))
+        settings.set("swap_restore_strength", float(self.spin_restore_strength.value()))
+        settings.set("restore_fidelity", float(self.spin_restore_fidelity.value()))
+        settings.set("identity_guard_enabled", self.chk_identity_guard.isChecked())
+        settings.set("identity_fallback_enabled", self.chk_identity_fallback.isChecked())
+        settings.set("identity_sim_threshold", float(self.spin_identity_threshold.value()))
+        settings.set("scene_change_threshold", int(self.spin_scene_threshold.value()))
+        settings.set("smoother_alpha", float(self.combo_smoother_alpha.currentData() or 0.0))
+        settings.set("swap_pixel_boost", int(self.combo_pixel_boost.currentData() or 0))
+        eng = self.mw.engine
+        eng.set_occlusion_gate(self.chk_occlusion_gate.isChecked(),
+                               float(self.spin_occ_threshold.value()))
+        eng.set_identity_guard(self.chk_identity_guard.isChecked(),
+                               self.chk_identity_fallback.isChecked(),
+                               float(self.spin_identity_threshold.value()))
+        # 实时线程正在运行时，下一帧生效
+        live = getattr(self.mw.page_camera, "live", None)
+        if live is not None:
+            try:
+                alpha = float(self.combo_smoother_alpha.currentData() or 0.0)
+                live._smoother.alpha = alpha
+                for sm in live._smoother._smoothers.values():
+                    sm.alpha = alpha
+                live._scene.threshold = float(self.spin_scene_threshold.value())
+            except Exception:
+                pass
+        self.quality_hint.setText("已应用；下一帧/下一任务按新画质参数执行。")
+        self.mw.status_message("画质与一致性设置已应用")
+
+    def _apply_perf_settings(self) -> None:
+        from ..core import model_manager
+        from ..core.performance_monitor import monitor as perf_monitor
+
+        settings.set("perf_monitor", self.chk_perf_monitor.isChecked())
+        settings.set("perf_adaptive_tracking", self.chk_adaptive.isChecked())
+        settings.set("perf_temporal_fusion", self.chk_temporal.isChecked())
+        settings.set("perf_fusion_quality_gate", self.chk_fusion_quality.isChecked())
+        settings.set("perf_gfpgan_gate", self.chk_gfpgan_gate.isChecked())
+        settings.set("ort_execution_mode", self.ort_mode.currentData())
+        settings.set("ort_intra_op_threads", int(self.ort_threads.currentData() or 0))
+        settings.set("ort_inter_op_threads", 1)
+        settings.set("ort_provider", self.ort_provider.currentData())
+        settings.set("ort_enable_mem_pattern", self.chk_mem_pattern.isChecked())
+
+        perf_monitor.enabled = bool(settings.get("perf_monitor", True))
+        self.mw.engine.monitor.enabled = perf_monitor.enabled
+        model_manager.set_runtime_config(model_manager.runtime_from_settings())
+        # 实时页已打开时立刻应用跟踪/融合开关；ONNX 会话由引擎按需重建。
+        try:
+            self.mw.page_camera._on_opt_changed()
+        except Exception:
+            pass
+        self.perf_hint.setText(
+            f"已应用：{self.ort_mode.currentText()} · {self.ort_threads.currentText()} · "
+            f"{self.ort_provider.currentText()}；下一帧/下一任务按新参数重建会话。")
+        self.mw.status_message("性能设置已应用；实时画面可能在重建模型时短暂停顿")
+
+    def _save_scheduler(self, _value: int = 0) -> None:
+        # 并发数固定为 1，不再向用户暴露；这里只保存显存预留
+        settings.set("max_concurrent", 1)
+        settings.set("vram_reserve_mb", int(self.spin_vram_reserve.value()))
+        self.mw.jobs.reconfigure()
+        self.refresh()
+
+    def _open_model_center(self) -> None:
+        from .model_center import ModelCenterDialog
+        dlg = ModelCenterDialog(self.mw, self)
+        dlg.exec()
+        self.mw.page_ai.refresh()
+        self.refresh()
+
+    # ---- Ollama 一键安装入口 ----
+    def _install_ollama(self) -> None:
+        """打开 Ollama 官方下载页面（不捆绑、不静默安装）。"""
+        QDesktopServices.openUrl(QUrl("https://ollama.com/download"))
+        self.mw.status_message("已打开 Ollama 官方下载页面，安装后回到这里点「重新检测」或「启动本机服务」")
+
+    def _start_ollama(self) -> None:
+        ok, msg = ollama_service.ensure_local_service()
+        if ok:
+            self.ollama_pill.set_kind("ok", "已运行")
+            self.ollama_hint.setText(msg)
+            self.mw.status_message("本机模型服务已启动")
+        else:
+            self.ollama_pill.set_kind("warn", "未检测到")
+            self.ollama_hint.setText(msg + "　可点「打开 Ollama 下载页」按官方提示安装。")
+            self.mw.status_message(msg)
+
+    def _check_ollama(self) -> None:
+        ready = ollama_service.is_local_service_ready()
+        if ready:
+            self.ollama_pill.set_kind("ok", "已运行")
+            self.ollama_hint.setText("本机 Ollama 服务在线，可在「模型中心」下载并选择本机模型。")
+        else:
+            exe = ollama_service._ollama_executable()
+            if exe:
+                self.ollama_pill.set_kind("warn", "已安装未启动")
+                self.ollama_hint.setText("已检测到 Ollama，点「启动本机服务」即可。")
+            else:
+                self.ollama_pill.set_kind("warn", "未安装")
+                self.ollama_hint.setText("未检测到 Ollama 运行时；点「打开 Ollama 下载页」按官方提示安装。")
+        self.mw.status_message("已重新检测 Ollama 运行状态")
+
+    def _install(self, task: str) -> None:
+        from ..core import model_install
+        if task == "repair":
+            ok = model_install.extract_emap(verbose=True)
+            # 体积不足的文件直接重下
+            from ..core import models as m
+            for item in m.MODEL_ITEMS:
+                if item.path.exists() and not m.is_installed(item):
+                    item.path.unlink(missing_ok=True)
+            self._reload_engine()
+            QMessageBox.information(self, "修复完成",
+                                    "模型已整理完毕。" if ok or self.mw.engine.status.swap_ready
+                                    else "还有模型文件不完整，请重新运行安装程序修复（无需联网下载）。")
+            return
+        if task == "restore":
+            self._start_worker("restore")
+        else:
+            self._start_worker("swap")
+
+    def _start_worker(self, task: str) -> None:
+        from PySide6.QtWidgets import QProgressDialog
+        if self._worker and self._worker.isRunning():
+            return
+        dlg = QProgressDialog("准备校验…", "取消", 0, 100, self)
+        dlg.setWindowTitle("正在校验随包模型")
+        dlg.setMinimumWidth(420)
+        dlg.setAutoClose(False)
+        dlg.setAutoReset(False)
+        self._dlg = dlg
+
+        w = _ModelWorker(task, self)
+        self._worker = w
+
+        def on_progress(label_text: str, pct: float, done: float, total: float) -> None:
+            dlg.setLabelText(f"{label_text}　{pct:.0f}%　{done:.0f}/{total:.0f} MB")
+
+        def on_done(ok: bool, msg: str) -> None:
+            # 先关掉进度窗，再弹结果；避免用户看到两个窗口叠在一起，
+            # 也避免旧进度窗只能点取消/X 才能消失。
+            if getattr(self, "_dlg", None) is dlg:
+                self._dlg = None
+                dlg.reset()
+                dlg.close()
+                dlg.deleteLater()
+            self._worker = None
+            self._reload_engine()
+            self.refresh()
+            if ok:
+                QMessageBox.information(self, "校验完成", msg)
+            else:
+                QMessageBox.warning(self, "校验未通过", display_text(msg))
+
+        w.progress.connect(on_progress)
+        w.done.connect(on_done)
+        dlg.canceled.connect(w.cancel)
+        w.start()
+        dlg.show()
+
+    # ------------------------------------------------------------------
+    def run_check(self) -> None:
+        from ..core import envcheck
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            checks = envcheck.collect()
+        finally:
+            QApplication.restoreOverrideCursor()
+        path = envcheck.write_report(checks)
+        for c in checks:
+            if c.title == "摄像头":
+                self._cam_cache = c.value
+        dlg = _CheckDialog(checks, path, self)
+        dlg.exec()
+        self.refresh()
+
+    # ------------------------------------------------------------------
+    def refresh(self) -> None:
+        clear_layout(self.status_body)
+        st = self.mw.engine.status
+        # 人脸合成工具状态（独立入口卡片）
+        try:
+            if st.swap_ready:
+                self.face_tool_pill.set_kind("ok", "已安装可用")
+                self.btn_face_install.setEnabled(False)
+                self.btn_face_install.setText("已安装")
+                self.face_tool_hint.setText(
+                    f"人脸合成引擎已就绪（{st.backend}）。AI 换脸 / AR 手动合成 / 虚拟摄像头可直接使用。")
+            else:
+                self.face_tool_pill.set_kind("warn", "未安装 / 不完整")
+                self.btn_face_install.setEnabled(True)
+                self.btn_face_install.setText("检查随包模型")
+                self.face_tool_hint.setText(
+                    (st.detail or st.reason or "缺少换脸模型") +
+                    "　点「检查随包模型」重新校验；仍缺失请重新运行安装程序修复。")
+            self.face_tool_hint.setStyleSheet(
+                "color:#F0A33A;" if not st.swap_ready else "color:#8B99AC;")
+        except Exception:
+            pass
+        self._row(self.status_body, "人脸合成引擎",
+                  f"{st.label} · {st.backend}", "ok" if st.swap_ready else "danger")
+        self._row(self.status_body, "换脸功能", "可用" if st.swap_ready else "暂不可用",
+                  "ok" if st.swap_ready else "warn")
+        # Ollama 运行时轻量状态（仅查文件，不发网络请求；详细状态用「重新检测」）
+        try:
+            exe = ollama_service._ollama_executable()
+            if exe:
+                self.ollama_pill.set_kind("warn", "已安装未启动")
+                self.ollama_hint.setText("已检测到 Ollama；点「启动本机服务」或「重新检测」确认在线状态。")
+            else:
+                self.ollama_pill.set_kind("muted", "未安装")
+                self.ollama_hint.setText("未检测到 Ollama；点「打开 Ollama 下载页」按官方提示安装。")
+        except Exception:
+            pass
+        if not st.swap_ready:
+            hint = label(display_text(st.detail or st.reason or "请在下方检查随包模型"), "Muted2", wrap=True)
+            self.status_body.addWidget(hint)
+        self._row(self.status_body, "运算方式",
+                  "显卡加速（速度更快）" if "CUDA" in st.provider else "CPU 软件运算（可用，速度较慢）")
+
+        # 模型清单
+        from ..core import models as m
+        clear_layout(self.model_body)
+        rows = m.inventory()
+        for row in rows:
+            h = QHBoxLayout()
+            h.setSpacing(8)
+            name = label(f"{row['name']}", "Muted")
+            name.setFixedWidth(78)
+            h.addWidget(name)
+            desc = label(row["desc"], "Muted2")
+            h.addWidget(desc, 1)
+            if row["ready"]:
+                size = "0.2 MB" if row["size_mb"] < 1 else f"{row['size_mb']:.0f} MB"
+                h.addWidget(Pill(f"已安装 {size}", "ok"))
+            else:
+                need = "必需" if row["required"] else "可选"
+                h.addWidget(Pill(f"未安装 · {need}", "warn" if row["required"] else "muted"))
+            h.addWidget(Pill(str(row.get("version") or "v1"), "muted"))
+            self.model_body.addLayout(h)
+        self._refresh_version_table(rows)
+
+        ready = m.swap_stack_ready()
+        missing = m.missing_required()
+        restore_ready = m.is_installed(m.item_by_key("gfpgan"))
+        self.btn_install.setEnabled(not ready)
+        self.btn_install.setText("换脸模型已就绪" if ready else
+                                 f"检查随包模型（缺失 {len(missing)} 项）")
+        self.btn_install.setToolTip(
+            "随包模型已内置；这里只校验完整性。缺失时请重新运行安装程序修复，无需联网下载。")
+        self.btn_restore.setEnabled(not restore_ready)
+        self.btn_restore.setText("人脸修复已就绪" if restore_ready else "检查人脸修复")
+        self.btn_restore.setToolTip(
+            "人脸修复模型随安装包内置；缺失时请重新运行安装程序修复。")
+        self.model_hint.setText(
+            "换脸需要“人脸定位 / 人脸特征 / 换脸推理”三件套；人脸修复用于让合成后的五官更清晰，可选。"
+            "模型随安装包内置，不需要首次下载。"
+            if not ready else
+            "换脸所需模型已齐全，可以直接在合成工作区生成预览。")
+
+        # 电脑能力（全部走非阻塞快照：gpu.probe() 首次会跑子进程，切页会卡住）
+        clear_layout(self.device_body)
+        info = gpu.snapshot()
+        if info.get("gpu_name") == "检测中…":
+            self._row(self.device_body, "显卡", "正在检测…（完成后自动刷新，不影响使用）")
+        else:
+            self._row(self.device_body, "显卡",
+                      info.get("gpu_name") or "未检测到独立显卡（不影响使用）")
+        if info.get("vram_gb"):
+            self._row(self.device_body, "显存", f"{info['vram_gb']} GB")
+        # hardware.detect() 内部会调 gpu.probe()（跑子进程）：设备未探测完成时
+        # 先不调，避免切到设置页时卡住，改为稍后自动补刷。
+        rec = None
+        if gpu.ready():
+            try:
+                rec = hardware.recommendation(bool(settings.get("ai_api_key", "")))
+            except Exception:
+                rec = None
+        raw_provider = str(settings.get("ai_provider", "auto")).lower()
+        if rec is not None:
+            if raw_provider == "auto":
+                used = f"自动 → {rec.provider_label}"
+                if rec.needs_cloud_key:
+                    used += "（未配置 API Key，暂用本机）"
+            else:
+                used = "手动 → " + ("云端 API" if raw_provider == "cloud" else "本机模型")
+            self._row(self.device_body, "AI 方案", f"{rec.title} · {rec.profile.tier_label}配置")
+            self._row(self.device_body, "当前使用", used)
+            self._row(self.device_body, "硬件依据", rec.profile.summary)
+        else:
+            self._row(self.device_body, "AI 方案", "正在检测硬件…（完成后自动刷新）")
+        self._row(self.device_body, "系统", f"Windows · Python {__import__('sys').version.split()[0]}")
+        self._row(self.device_body, "音轨保留",
+                  "支持（已检测到 ffmpeg）" if info.get("ffmpeg") else
+                  "暂不支持：未安装 ffmpeg，导出视频为无声")
+        self._row(self.device_body, "摄像头", self._camera_hint())
+
+        jobs = self.mw.jobs.health()
+        self._row(self.device_body, "任务执行",
+                  f"严格单任务 · 运行 {jobs['active']}/1 · 排队 {jobs['queued']}"
+                  + (" · 显存紧张，暂停启动" if jobs.get("pressure") else ""))
+        mon = jobs.get("monitor") or {}
+        if mon.get("available"):
+            self._row(self.device_body, "显存监控",
+                      f"空闲 {float(mon.get('free_mb') or 0):.0f} / "
+                      f"总 {float(mon.get('total_mb') or 0):.0f} MB · 峰值已用 "
+                      f"{float(mon.get('peak_used_mb') or 0):.0f} MB")
+        else:
+            self._row(self.device_body, "显存监控", "CPU 模式，不监控显存")
+        self.spin_vram_reserve.blockSignals(True)
+        self.spin_vram_reserve.setValue(int(settings.get("vram_reserve_mb", 512)))
+        self.spin_vram_reserve.blockSignals(False)
+        # 设备探测在后台进行：未就绪时补刷一次（最多 3 次），避免用户看到“检测中”
+        if not gpu.ready() and getattr(self, "_gpu_refresh_tries", 0) < 3:
+            self._gpu_refresh_tries = getattr(self, "_gpu_refresh_tries", 0) + 1
+            QTimer.singleShot(1500, self.refresh)
+        self._refresh_health()
+
+        # 目录
+        clear_layout(self.path_body)
+        for key, path in (("项目文件", str(self.mw.project.root) if self.mw.project else "还没有打开项目"),
+                          ("模型文件夹", str(MODELS_DIR)),
+                          ("输出文件夹", str(settings.get("output_dir", OUTPUTS_DIR))),
+                          ("日志文件夹", str(LOGS_DIR))):
+            h = self._row(self.path_body, key, path)
+            btn = QPushButton("打开")
+            btn.setFixedWidth(64)
+            btn.clicked.connect(lambda _=False, p=path: self.mw.open_path(p))
+            h.addWidget(btn)
+
+        # 缓存（页面级 TTL，避免切页时重复遍历目录）
+        from ..core import cache
+        now = time.monotonic()
+        cached = getattr(self, "_cache_info", None)
+        if cached is not None and now - float(getattr(self, "_cache_at", 0.0)) < 15.0:
+            info_cache = cached
+        else:
+            info_cache = cache.scan()
+            self._cache_info = info_cache
+            self._cache_at = now
+        self.cache_hint.setText(f"临时文件 {info_cache.get('files', 0)} 个，"
+                                f"共 {float(info_cache.get('mb', 0)):.1f} MB；"
+                                "超过 30 天的会在启动时自动清理（示例素材不会删）")
+        # 中间产物开关回填（blockSignals 防止回填触发保存）
+        self.chk_artifacts_clean.blockSignals(True)
+        self.chk_artifacts_clean.setChecked(bool(settings.get("artifacts_clean", True)))
+        self.chk_artifacts_clean.blockSignals(False)
+        self.chk_artifacts_clean_on_exit.blockSignals(True)
+        self.chk_artifacts_clean_on_exit.setChecked(
+            bool(settings.get("artifacts_clean_on_exit", True)))
+        self.chk_artifacts_clean_on_exit.blockSignals(False)
+
+        # 技术支持
+        clear_layout(self.debug_body)
+        self._row(self.debug_body, "引擎代号", st.backend, width=80)
+        self._row(self.debug_body, "运算组件", st.provider or "不可用", width=80)
+        self._row(self.debug_body, "检测后端", self.mw.detector.backend, width=80)
+        try:
+            from ..core import model_manager as mm
+            fb = mm.last_provider_fallback
+            if fb:
+                actual = "、".join(fb.get("actual") or []) or "未知"
+                self._row(self.debug_body, "推理降级",
+                          f"{actual} · {fb.get('reason', '')}", width=80, kind="warn")
+        except Exception:
+            pass
+        if st.detail:
+            self._row(self.debug_body, "附加说明", st.detail, width=80)
+
+    def _camera_hint(self) -> str:
+        cached = getattr(self, "_cam_cache", None)
+        if cached:
+            return cached
+        return "点右上“运行环境自检”查看摄像头状态"
+
+    # ------------------------------------------------------------------
+    def _refresh_version_table(self, rows: list[dict]) -> None:
+        from ..core import model_manager
+        clear_layout(self.version_grid)
+        self.version_combos = {}
+        self.version_buttons = {}
+        heads = ("模型", "当前", "SHA256", "热更换", "切换到", "")
+        for col, text in enumerate(heads):
+            self.version_grid.addWidget(label(text, "Muted2"), 0, col)
+        for r, row in enumerate(rows, start=1):
+            key = row["key"]
+            self.version_grid.addWidget(label(row["name"], "Muted"), r, 0)
+            self.version_grid.addWidget(Pill(str(row.get("version") or "v1"), "ok"), r, 1)
+            sha = str(row.get("sha256_short") or "未记录")
+            lab = label(sha, "Muted2")
+            lab.setToolTip(str(row.get("sha256") or "清单未记录 SHA256"))
+            self.version_grid.addWidget(lab, r, 2)
+            self.version_grid.addWidget(
+                Pill("可热更换" if row.get("hot_swap") else "固定",
+                     "ok" if row.get("hot_swap") else "muted"), r, 3)
+            combo = QComboBox()
+            combo.setFixedWidth(110)
+            for v in row.get("versions") or []:
+                combo.addItem(str(v.get("version")), str(v.get("version")))
+            idx = combo.findData(str(row.get("version") or "v1"))
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+            combo.setEnabled(not row.get("blocked"))
+            if row.get("blocked"):
+                combo.setToolTip(str(row.get("block_reason") or "许可限制"))
+            self.version_combos[key] = combo
+            self.version_grid.addWidget(combo, r, 4)
+            btn = QPushButton("热更换")
+            btn.setFixedWidth(82)
+            can_swap = bool(row.get("hot_swap") and combo.count() > 1
+                            and not row.get("blocked"))
+            btn.setEnabled(can_swap)
+            btn.setToolTip(str(row.get("block_reason")) if row.get("blocked") else
+                           ("只切换该模型，不重启程序；失败会自动回滚"
+                            if can_swap else "当前只有一个版本，或该模型不支持热更换"))
+            btn.clicked.connect(lambda _=False, k=key: self._swap_version(k))
+            self.version_buttons[key] = btn
+            self.version_grid.addWidget(btn, r, 5)
+        self.version_grid.setColumnStretch(2, 1)
+        hist = model_manager.manager.history(1)
+        if self._version_worker and self._version_worker.isRunning():
+            self.version_status.setText("正在热更换模型，请稍候…界面不会重启。")
+        elif hist:
+            last = hist[-1]
+            self.version_status.setText(
+                f"最近事件：{last.get('time', '')} {last.get('status', '')} "
+                f"{last.get('model', '')} {last.get('from', '')}→{last.get('to', '')}；"
+                f"{last.get('message', '')}")
+        else:
+            self.version_status.setText(
+                "尚无热更换事件。选择版本后点“热更换”，当前可用版本与 SHA256 如上。")
+        self._set_version_busy(bool(self._version_worker and self._version_worker.isRunning()))
+
+    def _set_version_busy(self, busy: bool) -> None:
+        for combo in self.version_combos.values():
+            combo.setEnabled(not busy)
+        for key, btn in self.version_buttons.items():
+            if busy:
+                btn.setEnabled(False)
+            else:
+                row = next((x for x in models.inventory() if x["key"] == key), None)
+                btn.setEnabled(bool(row and row.get("hot_swap") and not row.get("blocked")
+                                    and (self.version_combos.get(key).count() > 1
+                                         if self.version_combos.get(key) else False)))
+                combo = self.version_combos.get(key)
+                if combo:
+                    combo.setEnabled(bool(row and not row.get("blocked")))
+
+    def _swap_version(self, key: str) -> None:
+        if self._version_worker and self._version_worker.isRunning():
+            return
+        combo = self.version_combos.get(key)
+        if combo is None:
+            return
+        version = str(combo.currentData() or combo.currentText())
+        self._set_version_busy(True)
+        self.version_status.setText(f"正在热更换 {key} → {version}…加载完成后自动刷新。")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        w = _VersionWorker(self.mw.engine, key, version, self)
+        self._version_worker = w
+
+        def on_done(res: dict) -> None:
+            # done 是排队信号：旧线程的回调可能晚于新任务启动才送达。
+            # 旧回调不得清掉新 worker、提前解除忙碌或覆盖新一轮状态。
+            if self._version_worker is not w:
+                return
+            QApplication.restoreOverrideCursor()
+            self._version_worker = None
+            self._set_version_busy(False)
+            self.refresh()
+            self.mw._update_engine_pills()
+            if res.get("ok"):
+                self.mw.status_message(str(res.get("message") or "模型版本已切换"))
+                QMessageBox.information(self, "模型版本", str(res.get("message") or "已切换"))
+            else:
+                self.mw.status_message("模型热更换失败，已回滚")
+                QMessageBox.warning(
+                    self, "模型版本",
+                    "热更换失败，已回滚。\n\n" + str(res.get("message") or res.get("error") or ""))
+
+        w.done.connect(on_done)
+        w.start()
+
+    def _open_version_log(self) -> None:
+        from ..core.paths import LOGS_DIR
+        path = LOGS_DIR / "model_versions.log"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch(exist_ok=True)
+        self.mw.open_path(str(path))
+
+    # ------------------------------------------------------------------
+    def _import_model(self) -> None:
+        """导入本地 ONNX：识别模型族 → 后台登记+校验 → 成功后切换版本。"""
+        from ..core import restore_models, swap_models
+        path, _ = QFileDialog.getOpenFileName(
+            self, "导入 ONNX 模型", str(MODELS_DIR), "ONNX 模型 (*.onnx)")
+        if not path:
+            return
+        name = Path(path).name
+        swap_spec = swap_models.spec_for(name)
+        restore_spec = restore_models.spec_for(name)
+        key = "inswapper"
+        if restore_spec and not swap_spec:
+            key = "gfpgan"
+        elif swap_spec and not restore_spec:
+            key = "inswapper"
+        else:
+            box = QMessageBox(self)
+            box.setWindowTitle("导入模型")
+            box.setText(f"要登记成哪类模型？\n\n{name}\n\n"
+                        "换脸模型：把来源脸换到目标脸；修复模型：提升人脸清晰度。")
+            b_swap = box.addButton("换脸模型", QMessageBox.ButtonRole.AcceptRole)
+            b_restore = box.addButton("修复模型", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is b_restore:
+                key = "gfpgan"
+            elif box.clickedButton() is not b_swap:
+                return
+        if self._import_worker and self._import_worker.isRunning():
+            QMessageBox.information(self, "导入模型", "上一个导入还在进行中，请稍候。")
+            return
+        self.btn_import.setEnabled(False)
+        self.btn_import.setText("导入中…")
+        self.model_hint.setText(f"正在导入 {name}：计算哈希、登记版本并校验会话…")
+        w = _ImportWorker(self.mw.engine, path, key, self)
+        self._import_worker = w
+
+        def on_done(res: dict) -> None:
+            self.btn_import.setEnabled(True)
+            self.btn_import.setText("导入模型…")
+            self._import_worker = None
+            self.refresh()
+            self.mw._update_engine_pills()
+            if not res.get("ok"):
+                QMessageBox.warning(self, "导入失败",
+                                    str(res.get("message") or "未知错误"))
+                return
+            msg = str(res.get("message") or "已导入")
+            if res.get("warning"):
+                msg += "\n\n注意：" + str(res["warning"])
+            if res.get("active"):
+                msg += f"\n\n已切换为当前版本：{res['active']}（失败会自动回滚）"
+            else:
+                msg += "\n\n可在「模型版本」里手动热更换。"
+            QMessageBox.information(self, "导入模型", msg)
+
+        w.done.connect(on_done)
+        w.start()
+
+
+class _CacheScanWorker(QThread):
+    """后台统计缓存占用：``cache.scan()`` 要遍历目录，不能跑在界面线程。"""
+
+    done = Signal(dict)
+
+    def run(self) -> None:
+        try:
+            info = cache.scan()
+        except Exception:
+            info = {}
+        self.done.emit(dict(info or {}))
+
+
+class _ModelWorker(QThread):
+    """后台校验随包模型，避免界面卡住；该线程不会发起任何网络请求。"""
+    progress = Signal(str, float, float, float)
+    done = Signal(bool, str)
+
+    def __init__(self, task: str, parent=None) -> None:
+        super().__init__(parent)
+        self.task = task
+        self._cancel = False
+
+    def cancel(self) -> None:
+        self._cancel = True
+
+    def run(self) -> None:
+        from ..core import model_install, models
+        try:
+            if self.task == "restore":
+                ok = model_install.verify_bundled_restore(self.progress.emit)
+                msg = ("人脸修复模型已就绪。" if ok else
+                       "随包人脸修复模型缺失或不完整，请重新运行安装程序修复（无需联网下载）。")
+                self.done.emit(bool(ok), msg)
+                return
+            if self._cancel:
+                self.done.emit(False, "已取消校验。")
+                return
+            failed = model_install.verify_bundled_swap(self.progress.emit)
+            model_install.extract_emap()
+            if failed:
+                self.done.emit(False, "以下随包模型缺失或不完整：" + "、".join(failed) +
+                               "。请重新运行安装程序修复（无需联网下载）。")
+            elif models.swap_stack_ready():
+                self.done.emit(True, "随包换脸模型校验通过，现在可以生成换脸预览了。")
+            else:
+                self.done.emit(False, "模型文件仍不完整，请重新运行安装程序修复。")
+        except Exception as exc:
+            self.done.emit(False, f"安装出现问题：{exc}")
+
+
+class _VersionWorker(QThread):
+    """后台热更换模型，避免加载 500MB 会话时冻结设置页。"""
+    done = Signal(dict)
+
+    def __init__(self, engine, key: str, version: str, parent=None) -> None:
+        super().__init__(parent)
+        self.engine = engine
+        self.key = key
+        self.version = version
+
+    def run(self) -> None:
+        try:
+            res = self.engine.swap_model(self.key, self.version)
+        except Exception as exc:
+            res = {"ok": False, "rolled_back": True, "active": "",
+                   "message": f"热更换失败，已回滚：{exc}", "error": str(exc)}
+        self.done.emit(res)
+
+
+class _ImportWorker(QThread):
+    """后台导入本地 ONNX：算哈希 → 登记版本 → 会话校验 → 尝试切换。"""
+
+    done = Signal(dict)
+
+    def __init__(self, engine, path: str, key: str, parent=None) -> None:
+        super().__init__(parent)
+        self.engine = engine
+        self.path = path
+        self.key = key
+
+    def run(self) -> None:
+        from ..core import model_install
+        try:
+            res = model_install.register_local_model(self.path, self.key)
+        except Exception as exc:
+            res = {"ok": False, "message": f"导入失败：{exc}"}
+        if res.get("ok"):
+            try:
+                swap = self.engine.swap_model(self.key, str(res.get("version")))
+                if swap.get("ok"):
+                    res["active"] = swap.get("active")
+                else:
+                    res["warning"] = (str(res.get("warning") or "")
+                                      + f" 切换失败：{swap.get('message')}").strip()
+            except Exception as exc:
+                res["warning"] = (str(res.get("warning") or "")
+                                  + f" 切换失败：{exc}").strip()
+        self.done.emit(res)
+
+
+class _CheckDialog(QDialog):
+    """环境自检结果：逐条中文结论，可一键保存报告。"""
+
+    def __init__(self, checks, report_path, parent=None) -> None:
+        super().__init__(parent)
+        from ..core import envcheck
+        self.setWindowTitle("环境自检结果")
+        self.resize(720, 560)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(16, 14, 16, 12)
+        lay.setSpacing(10)
+        lay.addWidget(label(envcheck.summary_line(checks), "CardTitle", wrap=True))
+
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        body = QWidget()
+        bl = QVBoxLayout(body)
+        bl.setSpacing(8)
+        for c in checks:
+            row = QFrame()
+            row.setObjectName("Card")
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(10, 8, 10, 8)
+            tag = {"ok": ("正常", "ok"), "warn": ("注意", "warn"), "err": ("需处理", "err")}[c.level]
+            rl.addWidget(Pill(tag[0], tag[1]))
+            text = QVBoxLayout()
+            text.setSpacing(2)
+            text.addWidget(label(f"{c.title}：{c.value}", "Muted", wrap=True))
+            if c.advice:
+                text.addWidget(label(c.advice, "Muted2", wrap=True))
+            rl.addLayout(text, 1)
+            bl.addWidget(row)
+        bl.addStretch(1)
+        area.setWidget(body)
+        lay.addWidget(area, 1)
+
+        btns = QHBoxLayout()
+        btns.addWidget(label(f"报告已保存：{report_path}", "Muted2"))
+        btns.addStretch(1)
+        copy = QPushButton("复制结论")
+        copy.clicked.connect(lambda: QApplication.clipboard().setText(
+            "\n".join(f"{c.title}：{c.value}" + (f"（{c.advice}）" if c.advice else "") for c in checks)))
+        open_btn = QPushButton("打开报告")
+        open_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(report_path))))
+        close = QPushButton("知道了")
+        close.clicked.connect(self.accept)
+        for b in (copy, open_btn, close):
+            btns.addWidget(b)
+        lay.addLayout(btns)

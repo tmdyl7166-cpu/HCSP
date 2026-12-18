@@ -1,0 +1,275 @@
+"""主程序启动授权窗口：永久激活码或 TOTP 临时进入。"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QSizePolicy, QVBoxLayout, QWidget,
+)
+
+from ..core import branding, help_doc, licensing
+from ..core.paths import APP_NAME, APP_VERSION, resource_path
+
+
+# 失败次数与锁定时间由 licensing 统一维护（跨进程持久化），这里只做界面提示。
+_ACTIVATION_PROMPTED = False
+
+
+def format_lock(left: int) -> str:
+    """把剩余锁定秒数写成人话（不足 1 分钟按 1 分钟显示）。"""
+    return f"{max(1, (int(left) + 59) // 60)} 分钟"
+
+
+class ActivationDialog(QDialog):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.mode = ""
+        self.setWindowTitle(f"授权激活 · {APP_NAME}")
+        self.setMinimumSize(820, 560)
+        self.resize(860, 590)
+        self._build()
+        self._apply_lock()
+        icon = resource_path("icon.png")
+        if icon.exists():
+            self.setWindowIcon(QIcon(str(icon)))
+
+    def _build(self) -> None:
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        brand = QFrame()
+        brand.setObjectName("AuthBrand")
+        brand.setFixedWidth(330)
+        left = QVBoxLayout(brand)
+        left.setContentsMargins(28, 28, 28, 24)
+        left.setSpacing(10)
+
+        logo_path = resource_path("icon.png")
+        logo = QLabel()
+        logo.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        if logo_path.exists():
+            pix = QPixmap(str(logo_path)).scaled(
+                112, 112, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation)
+            logo.setPixmap(pix)
+        left.addWidget(logo)
+
+        title = QLabel(APP_NAME)
+        title.setObjectName("AuthTitle")
+        title.setWordWrap(True)
+        left.addWidget(title)
+
+        version = QLabel(f"v{APP_VERSION} · Windows 离线授权版")
+        version.setObjectName("AuthMuted")
+        left.addWidget(version)
+
+        left.addSpacing(18)
+        dev = QLabel("开发人员：<b>夜灵</b>")
+        dev.setObjectName("AuthDev")
+        left.addWidget(dev)
+
+        biz = QLabel("业务包含")
+        biz.setObjectName("AuthSection")
+        left.addWidget(biz)
+        for item in branding.SERVICES:
+            line = QLabel(f"·  {item}")
+            line.setObjectName("AuthService")
+            line.setWordWrap(True)
+            left.addWidget(line)
+
+        left.addStretch(1)
+        tg = QLabel(
+            f'联系方式 TG：<a href="{branding.TELEGRAM_URL}">{branding.TELEGRAM_LABEL}</a>')
+        tg.setObjectName("AuthLink")
+        tg.setTextFormat(Qt.TextFormat.RichText)
+        tg.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        tg.setOpenExternalLinks(True)
+        tg.setWordWrap(True)
+        left.addWidget(tg)
+        root.addWidget(brand)
+
+        body = QWidget()
+        body.setObjectName("AuthBody")
+        right = QVBoxLayout(body)
+        right.setContentsMargins(36, 30, 36, 26)
+        right.setSpacing(12)
+
+        heading = QLabel("激活本机")
+        heading.setObjectName("AuthHeading")
+        right.addWidget(heading)
+        sub = QLabel("输入固定激活码后，本机永久激活；也可以先用 Google 验证码临时进入。")
+        sub.setObjectName("AuthSub")
+        sub.setWordWrap(True)
+        right.addWidget(sub)
+
+        card = QFrame()
+        card.setObjectName("AuthCard")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(22, 18, 22, 18)
+        card_layout.setSpacing(8)
+        code_title = QLabel("固定激活码")
+        code_title.setObjectName("AuthSection")
+        card_layout.addWidget(code_title)
+        self.code_edit = QLineEdit()
+        self.code_edit.setObjectName("AuthCode")
+        self.code_edit.setPlaceholderText("XXXX-XXXX-XXXX-XXXX-XXXX")
+        self.code_edit.setMaxLength(29)
+        self.code_edit.setClearButtonEnabled(True)
+        self.code_edit.setMinimumHeight(48)
+        self.code_edit.returnPressed.connect(self._activate)
+        card_layout.addWidget(self.code_edit)
+        hint = QLabel("20 位十六进制，可带连字符，不区分大小写")
+        hint.setObjectName("AuthMuted")
+        card_layout.addWidget(hint)
+        self.activate_btn = QPushButton("永久激活当前电脑")
+        self.activate_btn.setObjectName("PrimaryButton")
+        self.activate_btn.setMinimumHeight(42)
+        self.activate_btn.clicked.connect(self._activate)
+        card_layout.addWidget(self.activate_btn)
+        right.addWidget(card)
+
+        temp_title = QLabel("没有激活码？用 Google 验证码临时进入")
+        temp_title.setObjectName("AuthSection")
+        right.addWidget(temp_title)
+        temp_row = QHBoxLayout()
+        temp_row.setSpacing(8)
+        self.totp_edit = QLineEdit()
+        self.totp_edit.setObjectName("AuthTotp")
+        self.totp_edit.setPlaceholderText("6 位动态验证码")
+        self.totp_edit.setMaxLength(6)
+        self.totp_edit.setMinimumHeight(38)
+        self.totp_edit.returnPressed.connect(self._temporary)
+        temp_row.addWidget(self.totp_edit, 1)
+        self.temp_btn = QPushButton("临时进入")
+        self.temp_btn.setMinimumHeight(38)
+        self.temp_btn.clicked.connect(self._temporary)
+        temp_row.addWidget(self.temp_btn)
+        right.addLayout(temp_row)
+        temp_hint = QLabel("临时进入不会写入授权文件，下次启动仍需验证码；永久激活后启动不再弹出此页。")
+        temp_hint.setObjectName("AuthMuted")
+        temp_hint.setWordWrap(True)
+        right.addWidget(temp_hint)
+
+        self.totp_countdown = QLabel("")
+        self.totp_countdown.setObjectName("AuthMuted")
+        right.addWidget(self.totp_countdown)
+        self._totp_timer = QTimer(self)
+        self._totp_timer.setInterval(250)
+        self._totp_timer.timeout.connect(self._tick_totp)
+        self._totp_timer.start()
+        self._tick_totp()
+
+        self.status = QLabel("")
+        self.status.setObjectName("AuthStatus")
+        self.status.setWordWrap(True)
+        self.status.setMinimumHeight(40)
+        right.addWidget(self.status)
+        right.addStretch(1)
+
+        bottom = QHBoxLayout()
+        self.help_btn = QPushButton("功能说明书")
+        self.help_btn.setObjectName("GhostButton")
+        self.help_btn.setToolTip("打开本机离线 HTML 功能说明书")
+        self.help_btn.clicked.connect(self._open_manual)
+        bottom.addWidget(self.help_btn)
+        bottom.addStretch(1)
+        quit_btn = QPushButton("退出")
+        quit_btn.setObjectName("GhostButton")
+        quit_btn.clicked.connect(self.reject)
+        bottom.addWidget(quit_btn)
+        right.addLayout(bottom)
+
+        root.addWidget(body, 1)
+
+    def _tick_totp(self) -> None:
+        """实时显示当前 30 秒窗口剩余时间；不展示动态码本身。"""
+        left = licensing.totp_seconds_left()
+        self.totp_countdown.setText(f"动态码每 30 秒刷新：剩余 {left} 秒")
+        self.totp_countdown.setStyleSheet("color:#e5534b;" if left <= 5 else "")
+
+    def _fail(self, message: str) -> None:
+        """记录一次失败（跨进程累计）；达到上限后锁定 5 分钟并禁用输入。"""
+        locked, note = licensing.record_failure()
+        self._apply_lock()
+        if locked:
+            self.status.setText(note)
+            return
+        self.status.setText(f"{message}；{note}。")
+
+    def _apply_lock(self) -> None:
+        """按当前锁定状态启用/禁用按钮；锁定时显示剩余时间。"""
+        left = licensing.locked_seconds()
+        blocked = left > 0
+        for widget in (self.activate_btn, self.temp_btn, self.code_edit, self.totp_edit):
+            widget.setEnabled(not blocked)
+        if blocked:
+            self.status.setText(f"验证失败次数过多，请等待 {format_lock(left)} 后再试。")
+
+    def _activate(self) -> None:
+        if licensing.locked_seconds():
+            self._apply_lock()
+            return
+        code = self.code_edit.text()
+        if not code.strip():
+            self.status.setText("请先输入固定激活码。")
+            self.code_edit.setFocus()
+            return
+        ok, msg = licensing.activate(code)
+        if not ok:
+            self._fail(msg)
+            return
+        licensing.clear_failures()
+        self.mode = "permanent"
+        self.status.setText(f"✓ {msg}")
+        self.accept()
+
+    def _temporary(self) -> None:
+        if licensing.locked_seconds():
+            self._apply_lock()
+            return
+        code = self.totp_edit.text()
+        if not licensing.verify_totp(code):
+            self._fail("Google 验证码不正确或已过期")
+            self.totp_edit.clear()
+            self.totp_edit.setFocus()
+            return
+        licensing.clear_failures()
+        self.mode = "totp"
+        self.status.setText("✓ 验证通过，本次运行已放行。")
+        self.accept()
+
+    def _open_manual(self) -> None:
+        if help_doc.open_manual():
+            self.status.setText("已在浏览器打开《夜灵 AI Face Studio 功能说明书》。")
+        else:
+            self.status.setText("功能说明书未找到，请检查安装包资源是否完整。")
+
+
+def ensure_licensed(parent: QWidget | None = None) -> bool:
+    """启动门禁：已永久激活直接进入；安装后首次启动消费一次性通行证进入。
+
+    未激活且没有通行证时只弹一次授权窗口；关闭窗口返回 False。
+    通过验证（通行证或窗口确认）后写入进程级会话标记，主界面不再重复显示
+    顶部激活条，保证一次启动最多只有一个验证界面。
+    """
+    global _ACTIVATION_PROMPTED
+    ok, _ = licensing.license_status()
+    if ok:
+        licensing.mark_session_verified()
+        return True
+    if licensing.consume_first_run_pass():
+        # 安装器已经完成一次 Google 验证；首次启动直接进主界面，
+        # 不再叠加第二个授权弹窗或顶部激活条。
+        licensing.mark_session_verified()
+        return True
+    if _ACTIVATION_PROMPTED:
+        # 同一进程内不重复创建授权窗口；正常启动只会调用一次。
+        return False
+    _ACTIVATION_PROMPTED = True
+    dlg = ActivationDialog(parent)
+    accepted = dlg.exec() == QDialog.DialogCode.Accepted
+    if accepted:
+        licensing.mark_session_verified()
+    return accepted

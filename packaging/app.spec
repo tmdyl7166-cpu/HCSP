@@ -1,0 +1,67 @@
+# -*- mode: python ; coding: utf-8 -*-
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
+ROOT = Path(SPECPATH).parent
+APP = ROOT / "app"
+RES = APP / "resources"
+PACKAGING = ROOT / "packaging"
+
+datas = [
+    (str(RES / "icon.png"), "app/resources"),
+    (str(RES / "icon_256.png"), "app/resources"),
+    (str(RES / "icon_64.png"), "app/resources"),
+    (str(RES / "功能说明书.html"), "app/resources"),
+    (str(RES / "licenses"), "app/resources/licenses"),
+    (str(ROOT / "assets"), "assets"),
+    (str(ROOT / "vendor" / "obs-virtualcam"), "vendor/obs-virtualcam"),
+]
+datas += collect_data_files("imageio_ffmpeg")
+
+hiddenimports = collect_submodules("app") + [
+    "pygrabber",
+    "pygrabber.dshow_graph",
+    "comtypes",
+    "comtypes.stream",
+]
+excludes = [
+    "tkinter", "PIL", "torch", "mediapipe", "insightface", "matplotlib",
+    "pandas", "scipy", "pytest", "IPython", "pyvirtualcam",
+]
+
+a = Analysis(
+    [str(APP / "main.py")],
+    pathex=[str(ROOT)],
+    binaries=[],
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=excludes,
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name="夜灵 AI Face Studio",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    runtime_tmpdir=None,
+    console=False,
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+    icon=str(PACKAGING / "yl.ico"),
+    version=str(PACKAGING / "version_app.txt"),
+)

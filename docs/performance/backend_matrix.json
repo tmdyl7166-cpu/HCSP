@@ -1,0 +1,96 @@
+{
+  "status": "PASS",
+  "created_at": "2026-12-11T08:49:36",
+  "model": "arcface_w600k_r50.onnx",
+  "rows": [
+    {
+      "label": "CUDA",
+      "requested_provider": "CUDAExecutionProvider",
+      "available_providers": [
+        "AzureExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "status": "BLOCKED",
+      "init_ms": null,
+      "first_inference_ms": null,
+      "p50_ms": null,
+      "actual_providers": [],
+      "fallback_to_cpu": false,
+      "node_count": 0,
+      "node_provider_counts": {},
+      "node_assignment_verified": false,
+      "fully_on_requested_provider": null,
+      "gpu_memory_mb_before": null,
+      "gpu_memory_mb_after": null,
+      "error": "CUDAExecutionProvider 不在 ORT 可用后端列表，本机无法验证"
+    },
+    {
+      "label": "TensorRT",
+      "requested_provider": "TensorrtExecutionProvider",
+      "available_providers": [
+        "AzureExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "status": "BLOCKED",
+      "init_ms": null,
+      "first_inference_ms": null,
+      "p50_ms": null,
+      "actual_providers": [],
+      "fallback_to_cpu": false,
+      "node_count": 0,
+      "node_provider_counts": {},
+      "node_assignment_verified": false,
+      "fully_on_requested_provider": null,
+      "gpu_memory_mb_before": null,
+      "gpu_memory_mb_after": null,
+      "error": "TensorrtExecutionProvider 不在 ORT 可用后端列表，本机无法验证"
+    },
+    {
+      "label": "DML",
+      "requested_provider": "DmlExecutionProvider",
+      "available_providers": [
+        "AzureExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "status": "BLOCKED",
+      "init_ms": null,
+      "first_inference_ms": null,
+      "p50_ms": null,
+      "actual_providers": [],
+      "fallback_to_cpu": false,
+      "node_count": 0,
+      "node_provider_counts": {},
+      "node_assignment_verified": false,
+      "fully_on_requested_provider": null,
+      "gpu_memory_mb_before": null,
+      "gpu_memory_mb_after": null,
+      "error": "DmlExecutionProvider 不在 ORT 可用后端列表，本机无法验证"
+    },
+    {
+      "label": "CPU",
+      "requested_provider": "CPUExecutionProvider",
+      "available_providers": [
+        "AzureExecutionProvider",
+        "CPUExecutionProvider"
+      ],
+      "status": "PASS",
+      "init_ms": 1096.7,
+      "first_inference_ms": 77.84,
+      "p50_ms": 73.94,
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "fallback_to_cpu": false,
+      "node_count": 204,
+      "node_provider_counts": {
+        "CPUExecutionProvider": 204
+      },
+      "node_assignment_verified": true,
+      "fully_on_requested_provider": true,
+      "gpu_memory_mb_before": null,
+      "gpu_memory_mb_after": null,
+      "error": ""
+    }
+  ],
+  "note": "GPU 后端只有在对应硬件/运行库存在时才执行；BLOCKED/NOT RUN 不代表失败。"
+}

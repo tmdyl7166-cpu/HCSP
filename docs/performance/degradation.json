@@ -1,0 +1,68 @@
+{
+  "created_at": "2026-12-11T08:49:24",
+  "status": "PASS",
+  "passed": 12,
+  "total": 12,
+  "tests": [
+    {
+      "name": "TensorRT→CUDA→CPU 候选链正确",
+      "status": "PASS",
+      "detail": "[['TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionProvider'], ['CUDAExecutionProvider', 'CPUExecutionProvider'], ['CPUExecutionProvider']]"
+    },
+    {
+      "name": "CUDA 初始化失败回退 CPU",
+      "status": "PASS",
+      "detail": "cuda_calls=1 cpu_calls=1 actual=['CPUExecutionProvider'] event=CUDAExecutionProvider 创建失败，已降级"
+    },
+    {
+      "name": "回退事件被记录",
+      "status": "PASS",
+      "detail": "{'requested': ['CUDAExecutionProvider', 'CPUExecutionProvider'], 'actual': ['CPUExecutionProvider'], 'reason': 'CUDAExecutionProvider 创建失败，已降级', 'time': '2026-12-11T08:49:24'}"
+    },
+    {
+      "name": "GFPGAN 失败保住换脸结果",
+      "status": "PASS",
+      "detail": "done=1 restore_failed=1 error=RuntimeError: 模拟 GFPGAN 显存不足"
+    },
+    {
+      "name": "融合正常时不平白回退",
+      "status": "PASS",
+      "detail": "fused=1 fallbacks=0"
+    },
+    {
+      "name": "融合质量超限回退旧帧",
+      "status": "PASS",
+      "detail": "fused=1 fallbacks=1"
+    },
+    {
+      "name": "关闭质量门禁后不强行回退",
+      "status": "PASS",
+      "detail": "gate=False fallbacks=0"
+    },
+    {
+      "name": "key_every 固定全图回退生效",
+      "status": "PASS",
+      "detail": "adaptive_full=1 fixed_full=3"
+    },
+    {
+      "name": "关闭时域融合设置生效",
+      "status": "PASS",
+      "detail": "temporal=False"
+    },
+    {
+      "name": "开启时域融合设置生效",
+      "status": "PASS",
+      "detail": "temporal=True"
+    },
+    {
+      "name": "关闭监控后不写日志",
+      "status": "PASS",
+      "detail": "path=None files=0"
+    },
+    {
+      "name": "设置页 ORT 参数映射正确",
+      "status": "PASS",
+      "detail": "RuntimeConfig(execution_mode='parallel', intra_op_threads=4, inter_op_threads=1, enable_mem_pattern=True, providers=('TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionProvider'))"
+    }
+  ]
+}

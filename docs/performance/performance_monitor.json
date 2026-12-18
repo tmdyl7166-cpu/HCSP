@@ -1,0 +1,48 @@
+{
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "环形缓存不超过 max_samples",
+      "ok": true,
+      "detail": "8"
+    },
+    {
+      "name": "缓存溢出淘汰最旧样本",
+      "ok": true,
+      "detail": "oldest_frame=92"
+    },
+    {
+      "name": "手动 flush 写盘成功",
+      "ok": true,
+      "detail": "D:\\HC\\HCSP\\Cache\\selftest_perf\\perf_ring_20261211_085212_487888.json"
+    },
+    {
+      "name": "摘要包含全部阶段字段",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "后台 Writer 自动落盘",
+      "ok": true,
+      "detail": "1 files"
+    },
+    {
+      "name": "64 次 record 不阻塞",
+      "ok": true,
+      "detail": "1.3ms"
+    },
+    {
+      "name": "监控单帧开销 ≤5%",
+      "ok": true,
+      "detail": "4.57%"
+    },
+    {
+      "name": "单次 record < 100µs",
+      "ok": true,
+      "detail": "6.4µs"
+    }
+  ],
+  "cache": "D:/HC/HCSP/Cache/selftest_perf",
+  "overhead_percent": 4.567,
+  "record_cost_us": 6.39
+}

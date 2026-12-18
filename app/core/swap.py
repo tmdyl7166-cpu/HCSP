@@ -1,0 +1,1100 @@
+"""换脸推理引擎：人脸对齐 → 特征提取 → 换脸 → 融合贴回 → 可选修复。
+
+实现依据（均已在本机实测验证）：
+- 人脸定位：YuNet（5 点关键点，顺序与 ArcFace 模板一致）
+- 人脸特征：arcface_w600k_r50，输入 112×112 RGB，按 (x/127.5-1) 归一化，输出 512 维后做 L2 归一化
+- 换脸：inswapper_128，输入 target 128×128 RGB(0..1) 与 source 512 维；
+  关键点必须先用模型内置的 emap 矩阵（最后一个 initializer，512×512）投影并重新归一化，
+  否则身份几乎不生效（实测：不投影时余弦相似度≈0，投影后可用）
+- 修复：gfpgan_1.4，输入 512×512 RGB(-1..1)，输出同量纲，需 *0.5+0.5 还原
+
+画质升级（v4.6）：
+- 像素增强（pixel boost）：把脸裁到 ``swap_pixel_boost`` 指定边长，再按模型原生尺寸
+  切块分别推理并拼回。inswapper 128 切成 2×2/4×4 后细节显著提升；
+- 模型族适配：``app/core/swap_models.py`` 描述 inswapper / hyperswap / alphaface 的
+  模板、归一化与 source 输入形式，换 256 模型不需要改算法；
+- 修复默认值：离线链路可按 ``swap_restore_strength`` 真正启用 GFPGAN。
+"""
+from __future__ import annotations
+
+import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from threading import Lock, RLock
+from time import perf_counter
+
+import numpy as np
+
+from . import models, model_specs, occlusion, restore_models, swap_models
+from .model_manager import _ensure_ort, manager as model_manager
+from .paths import MODELS_DIR
+from .performance_monitor import FrameMetric, ProcessingMode, monitor as perf_monitor
+from .settings import settings
+
+# ArcFace 标准 5 点模板（112 版）；128 裁剪时按 128/112 缩放并整体右移 8px（insightface 约定）
+_ARCFACE_DST = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366],
+                         [41.5493, 92.3655], [70.7299, 92.2041]], np.float32)
+# FFHQ 512 模板（GFPGAN 使用）
+_FFHQ_DST = np.array([[0.37691676, 0.46864664], [0.62285697, 0.46912813],
+                      [0.50123859, 0.61331904], [0.39308822, 0.72541100],
+                      [0.61150205, 0.72490465]], np.float32)
+
+EMAP_PATH = MODELS_DIR / "inswapper_emap.npy"
+
+
+def _ensure_runtime() -> None:
+    """部分 Windows 环境缺少 VC++ 运行库，先加载 Qt 自带的运行库再导入 onnxruntime。"""
+    try:
+        import PySide6.QtCore  # noqa: F401
+    except Exception:
+        pass
+
+
+def _template_points(template: str, size: int) -> np.ndarray:
+    """按模板名返回目标对齐点（单位：像素）。
+
+    - ``arcface_128``：ArcFace 112 模板按 128 的比例缩放并整体右移 8px；
+      与本工程既有的 inswapper 对齐方式完全一致（已在 v4.4 基线实测）；
+    - ``ffhq_512``：FFHQ 归一化模板 × 边长（GFPGAN / UniFace 使用）。
+    """
+    if template == swap_models.TEMPLATE_FFHQ_512:
+        return _FFHQ_DST * float(size)
+    return _dst_points(size)
+
+
+def _dst_points(size: int) -> np.ndarray:
+    if size % 128 == 0:
+        ratio = size / 128.0
+        d = _ARCFACE_DST * ratio
+        d[:, 0] += 8.0 * ratio
+        return d
+    return _ARCFACE_DST * (size / 112.0)
+
+
+def _pixel_boost(spec: swap_models.SwapModelSpec, mode: "ProcessingMode | str | None" = None) -> int:
+    """决定像素增强边长：实时不增强（保帧率），离线按设置/设备能力自动。
+
+    返回值一定是模型尺寸的整数倍；``0`` 表示只用模型原生分辨率。
+
+    优先级：用户显式设置 > 实时（原生尺寸）> ``swap_boost_auto`` 设备建议
+    > 模型默认档。CPU 机器上 ``get_recommended_boost()`` 会给 256 上限，
+    避免 512/768 把单帧耗时翻倍（这是“执行中卡顿”的主要来源之一）。
+    """
+    selected = ProcessingMode.normalize(mode or ProcessingMode.OFFLINE)
+    # 画质设置统一由 settings.get_effective_boost() 提供，避免多处读键不一致
+    raw = settings.get_effective_boost(selected.value)
+    if raw > 0:
+        boost = raw
+    elif selected is ProcessingMode.REALTIME:
+        boost = spec.size
+    elif bool(settings.get("swap_boost_auto", True)):
+        boost = max(spec.size, settings.get_recommended_boost())
+    else:
+        boost = spec.default_boost or spec.size
+    if boost < spec.size:
+        boost = spec.size
+    blocks = max(1, boost // spec.size)
+    # 单脸最多 4×4 块：再多在 CPU 上只会把任务拖慢，画质收益递减。
+    blocks = min(blocks, 4)
+    return blocks * spec.size
+
+
+def _implode_tiles(crop: np.ndarray, size: int) -> list[np.ndarray]:
+    """把对齐后的脸做 pixel-unshuffle，拆成 ``size`` 见方的子图列表。
+
+    与 FaceFusion ``implode_pixel_boost`` 完全一致（numpy 同构）：
+    裁切图按 (size, n, size, n, 3) 重排，第 (a,b) 张子图是**隔行隔列**采样出的
+    整张脸（相位不同），而不是把脸切成象限——这一点直接决定身份是否保住。
+    """
+    h, w = crop.shape[:2]
+    n = max(1, min(h // size, w // size))
+    if n == 1:
+        return [crop]
+    tiles = crop.reshape(size, n, size, n, 3)
+    tiles = tiles.transpose(1, 3, 0, 2, 4).reshape(n * n, size, size, 3)
+    return list(tiles)
+
+
+def _explode_tiles(tiles: list[np.ndarray], size: int) -> np.ndarray:
+    """pixel-shuffle 还原：把 n×n 张子图拼回 (size*n)² 的高分辨率脸。"""
+    n = max(1, int(round(len(tiles) ** 0.5)))
+    if n == 1:
+        return tiles[0]
+    stacked = np.stack(tiles).reshape(n, n, size, size, 3)
+    return stacked.transpose(2, 0, 3, 1, 4).reshape(size * n, size * n, 3)
+
+
+def _postprocess_restore(out: np.ndarray, spec: "restore_models.RestoreModelSpec") -> np.ndarray:
+    """修复模型输出 CHW（-1..1 量纲）→ BGR uint8。"""
+    x = out.transpose(1, 2, 0).astype(np.float32)
+    mean = np.asarray(spec.mean, np.float32)
+    std = np.asarray(spec.std, np.float32)
+    x = np.clip(x * std + mean, 0.0, 1.0)
+    return (x[:, :, ::-1] * 255.0).astype(np.uint8)
+
+
+def _prepare_tile(tile: np.ndarray, spec: swap_models.SwapModelSpec) -> np.ndarray:
+    """BGR uint8 → RGB float32 NCHW，并按模型 mean/std 归一化。"""
+    import cv2
+    x = cv2.cvtColor(tile, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+    mean = np.asarray(spec.mean, np.float32)
+    std = np.asarray(spec.std, np.float32)
+    x = (x - mean) / std
+    return x.transpose(2, 0, 1)[None]
+
+
+def _postprocess_tile(out: np.ndarray, spec: swap_models.SwapModelSpec) -> np.ndarray:
+    """模型输出 CHW → BGR uint8（hyperswap 需要 *std+mean 还原）。"""
+    x = out.transpose(1, 2, 0).astype(np.float32)
+    mean = np.asarray(spec.mean, np.float32)
+    std = np.asarray(spec.std, np.float32)
+    x = np.clip(x * std + mean, 0.0, 1.0)
+    return (x[:, :, ::-1] * 255.0).astype(np.uint8)
+
+
+@dataclass
+class EngineStatus:
+    backend: str = "none"        # inswapper | passthrough | none
+    swap_ready: bool = False
+    device: str = "CPU"
+    provider: str = ""
+    reason: str = ""
+    detail: str = ""
+
+    @property
+    def label(self) -> str:
+        if self.swap_ready:
+            return f"换脸引擎就绪 · {self.device}"
+        return "换脸暂不可用"
+
+
+@dataclass
+class DetectedFace:
+    box: tuple[float, float, float, float]     # x, y, w, h
+    landmark: np.ndarray                       # 5×2
+    score: float = 0.0
+
+    @property
+    def area(self) -> float:
+        return self.box[2] * self.box[3]
+
+    @property
+    def center(self) -> tuple[float, float]:
+        return self.box[0] + self.box[2] / 2, self.box[1] + self.box[3] / 2
+
+
+@dataclass
+class SourceFace:
+    latent: np.ndarray            # 已做 emap 投影并归一化的 512 维（inswapper 用）
+    box: tuple[float, float, float, float] = (0, 0, 0, 0)
+    preview: np.ndarray | None = field(default=None, repr=False)
+    raw: np.ndarray | None = field(default=None, repr=False)     # 未归一化 ArcFace（alphaface 用）
+    normed: np.ndarray | None = field(default=None, repr=False)   # L2 归一化 ArcFace（hyperswap 用）
+
+    def embedding_for(self, kind: str) -> np.ndarray:
+        """按模型族返回 512 维 source 输入。"""
+        if kind == "emap":
+            return self.latent
+        if kind == "normed":
+            return self.normed if self.normed is not None else self.latent
+        if kind == "raw":
+            return self.raw if self.raw is not None else self.latent
+        raise ValueError(f"不支持的 source 形式：{kind}")
+
+
+class SwapEngine:
+    """真实换脸引擎。首次调用时才加载模型，界面启动不受影响。"""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._run_lock = RLock()      # 保护 inswapper/arcface 推理（可写共享状态）
+        self._detect_lock = Lock()    # 保护 YuNet 检测（只读，与推理分离，避免实时/离线互相阻塞）
+        self._det = None
+        self._sessions: dict[str, object] = {}
+        self._emap: np.ndarray | None = None
+        self._source_cache: dict[str, SourceFace] = {}
+        self._last_error = ""
+        self._manager_generation = -1
+        self._io_cache: dict[int, list[str]] = {}
+        self._frame_counter = 0
+        self.monitor = perf_monitor
+        self.monitor.enabled = bool(settings.get("perf_monitor", True))
+        self.mode = ProcessingMode.OFFLINE
+        self.last_swap_info: dict = {}
+        self._last_restore_error = ""
+        self.status: EngineStatus = self._probe()
+        self._occlusion_gate_enabled = bool(settings.get("occlusion_gate_enabled", True))
+        self._occlusion_threshold = float(settings.get("occlusion_threshold", 0.45))
+        self._occlusion_skip_count = 0
+        self._identity_guard_enabled = bool(settings.get("identity_guard_enabled", True))
+        self._identity_fallback_enabled = bool(settings.get("identity_fallback_enabled", False))
+        self._identity_sim_threshold = float(settings.get("identity_sim_threshold", 0.55))
+        self._identity_fallback_count = 0
+        self._identity_sim_mean = 1.0
+
+    def set_occlusion_gate(self, enabled: bool = True, threshold: float = 0.45) -> None:
+        """开关与阈值：遮挡严重时跳过换脸，避免口罩/手/头发被贴上换脸贴图。"""
+        self._occlusion_gate_enabled = bool(enabled)
+        self._occlusion_threshold = max(0.0, min(1.0, float(threshold)))
+
+    @property
+    def occlusion_skip_count(self) -> int:
+        return self._occlusion_skip_count
+
+    @property
+    def identity_fallback_count(self) -> int:
+        return self._identity_fallback_count
+
+    @property
+    def identity_sim_mean(self) -> float:
+        return round(self._identity_sim_mean, 4)
+
+    def set_identity_guard(self, enabled: bool = True, fallback: bool = False,
+                           threshold: float = 0.55) -> None:
+        """身份一致性校验开关：低于阈值且无遮挡时标记疑似身份丢失。"""
+        self._identity_guard_enabled = bool(enabled)
+        self._identity_fallback_enabled = bool(fallback)
+        self._identity_sim_threshold = max(0.0, min(1.0, float(threshold)))
+
+    def _identity_guard(self, output_frame: np.ndarray, lm: np.ndarray,
+                        source_latent: np.ndarray,
+                        occlusion_score: float = 0.0) -> dict:
+        """多因子身份一致性判定。
+
+        不使用固定阈值一票否决：结合相似度、对齐是否成功、遮挡分、关键点置信度。
+        返回 {"similarity": float, "passed": bool, "reason": str}
+        """
+        result = {"similarity": 1.0, "passed": True, "reason": "identity_ok"}
+        if not self._identity_guard_enabled:
+            return result
+        import cv2
+        try:
+            # 对输出帧中的人脸区域再次对齐到 112×112，提取 ArcFace embedding
+            crop112, mat = self._align(output_frame, lm, 112)
+            if crop112 is None or mat is None:
+                return {"similarity": 0.0, "passed": False,
+                        "reason": "align_failed"}
+            emb = self._embedding(crop112)
+            # 余弦相似度
+            sim = float(np.dot(emb, source_latent.reshape(-1)) /
+                        (np.linalg.norm(emb) * np.linalg.norm(source_latent) + 1e-9))
+            sim = max(0.0, min(1.0, (sim + 1.0) / 2.0))  # 归一化到 0-1
+
+            # 多因子判定：相似度低 + 无严重遮挡 + 对齐成功 → 疑似身份丢失
+            passed = True
+            reasons = []
+            if sim < self._identity_sim_threshold:
+                if occlusion_score < 0.30:  # 无严重遮挡，低相似度更可疑
+                    passed = False
+                    reasons.append(f"sim={sim:.2f}<{self._identity_sim_threshold}")
+                else:
+                    reasons.append(f"sim={sim:.2f}低但有遮挡(抑制误报)")
+
+            if passed:
+                result["similarity"] = sim
+                result["passed"] = True
+                result["reason"] = "; ".join(reasons) if reasons else "identity_ok"
+            else:
+                result["similarity"] = sim
+                result["passed"] = False
+                result["reason"] = "; ".join(reasons)
+        except Exception as exc:
+            result = {"similarity": 0.0, "passed": False,
+                      "reason": f"guard_error:{type(exc).__name__}"}
+        return result
+
+    # ---------- 状态 ----------
+    def active_spec(self) -> swap_models.SwapModelSpec | None:
+        """当前换脸模型族的推理规格；判断不出来时返回 None。"""
+        return model_specs.active_swap_spec()
+
+    def _probe(self) -> EngineStatus:
+        st = EngineStatus()
+        _ensure_runtime()
+        try:
+            ort = _ensure_ort()
+        except Exception as exc:
+            st.backend = "passthrough"
+            st.reason = "AI 运算组件无法加载"
+            detail = str(exc).strip().splitlines()
+            st.detail = (f"{detail[-1] if detail else ''}。"
+                         "请在「设置」里点“修复安装”，通常缺 VC++ 运行库。")
+            return st
+
+        providers = list(ort.get_available_providers())
+        st.provider = ",".join(providers)
+        st.device = "显卡加速" if "CUDAExecutionProvider" in providers else "CPU"
+        missing = models.missing_required()
+        if missing:
+            st.backend = "passthrough"
+            st.reason = "换脸模型未安装"
+            st.detail = ("缺少：" + "、".join(m.name for m in missing) +
+                         f"（约 {models.total_missing_mb():.0f} MB）。"
+                         "到「设置 → 模型管理」点“检查随包模型”；仍缺失请重新运行安装程序修复。")
+            return st
+        spec = self.active_spec()
+        if spec is None:
+            st.backend = "passthrough"
+            st.reason = "换脸模型无法识别"
+            st.detail = ("当前换脸模型文件不在已适配的模型族里。已支持："
+                         + "、".join(swap_models.supported_keys())
+                         + "。请在「设置 → 模型管理」里切回官方模型，"
+                           "或在该版本的 versions.json 条目里补 \"family\" 字段。")
+            return st
+        if not spec.supported:
+            st.backend = "passthrough"
+            st.reason = "换脸模型类型暂不支持"
+            st.detail = f"{spec.display}：{spec.reason}"
+            return st
+        if spec.source_kind == "emap" and not EMAP_PATH.exists():
+            st.backend = "passthrough"
+            st.reason = "模型需要重新整理"
+            st.detail = "缺少特征映射文件。请到「设置 → 模型管理」点“修复模型”。"
+            return st
+
+        st.backend = "inswapper"
+        st.swap_ready = True
+        st.reason = "换脸已就绪"
+        try:
+            sw_ver = model_manager.current("inswapper") or "v1"
+        except Exception:
+            sw_ver = "v1"
+        boost = _pixel_boost(spec, ProcessingMode.OFFLINE)
+        st.detail = (f"使用 {spec.display}（{spec.size}px，离线像素增强 {boost}px），"
+                     f"版本 {sw_ver}，运算设备：{st.device}。")
+        return st
+
+    def refresh(self) -> EngineStatus:
+        self.status = self._probe()
+        return self.status
+
+    def swap_model(self, key: str, new_version: str) -> dict:
+        """在线热更换模型；失败保持旧版本，推理异常由 manager 自动回滚。"""
+        with self._run_lock:
+            res = model_manager.swap_model(key, new_version)
+            if res.get("ok"):
+                # 检测器、来源特征缓存都依赖具体模型版本，切换后必须失效
+                if key == "yunet":
+                    self._det = None
+                if key in ("arcface", "inswapper"):
+                    self._source_cache.clear()
+                # 热更换后清空输入名缓存并同步代数，避免旧 Session 的输入名残留
+                self._io_cache.clear()
+                self._manager_generation = model_manager.generation
+                if key in ("arcface", "inswapper", "gfpgan"):
+                    try:
+                        self._sessions[key] = model_manager.session(key)
+                    except Exception:
+                        pass
+                self.status = self._probe()
+            return res
+
+    # ---------- 加载 ----------
+    def _options(self):
+        # 保留此入口兼容旧调用；真正参数统一由 ModelManager 管理，避免两套 ORT 配置漂移。
+        return model_manager._options()
+
+    def _session(self, key: str, path: Path | None = None):
+        """会话由 ModelManager 统一缓存；path 只作旧调用点的兼容参数。
+
+        ``self._sessions`` 仅保留“哪些模型已加载”的兼容标记，不再作为独立缓存：
+        每次仍从 ModelManager 取当前 active 版本的会话。检测到代数变化时，
+        先清空输入名缓存，避免热更换后按旧 Session 的输入名喂数据。
+        """
+        if model_manager.generation != self._manager_generation:
+            self._io_cache.clear()
+            self._manager_generation = model_manager.generation
+        sess = model_manager.session(key)
+        self._sessions[key] = sess
+        return sess
+
+    def _io_names(self, sess) -> list[str]:
+        """缓存 ORT 会话的输入名。
+
+        名字在会话生命周期内固定，但 ``sess.get_inputs()`` 每次都要跨 pybind 边界，
+        逐块/逐帧调用纯属浪费；缓存按会话对象区分，热换模型后由代数变化清空。
+        """
+        cache = self._io_cache
+        key = id(sess)
+        names = cache.get(key)
+        if names is None:
+            names = [str(i.name) for i in sess.get_inputs()]
+            if len(cache) > 8:          # 热换模型会换会话，别让旧键无限堆积
+                cache.clear()
+            cache[key] = names
+        return names
+
+    @property
+    def detector(self):
+        if self._det is None:
+            import cv2
+            path = model_manager.active_path("yunet")
+            if not path or not path.exists():
+                path = MODELS_DIR / "face_detection_yunet_2023mar.onnx"
+            self._det = cv2.FaceDetectorYN.create(
+                str(path), "", (320, 320), 0.6, 0.3, 5000)
+        return self._det
+
+    def _load_emap(self) -> np.ndarray:
+        if self._emap is None:
+            self._emap = np.load(str(EMAP_PATH)).astype(np.float32)
+        return self._emap
+
+    def release_sessions(self) -> int:
+        """释放引擎持有的 Session 引用并让 ModelManager 卸载全部会话。
+
+        用途：跑完一个模型后立刻回收内存（对比测试/长任务前），
+        否则旧会话会被引擎字典和 fallback 同时引用，10 GB 机器上会换页。
+        """
+        with self._lock:
+            count = len(self._sessions)
+            self._sessions.clear()
+            self._io_cache.clear()
+        model_manager.unload_all()
+        return count
+
+    def ensure_loaded(self) -> bool:
+        """按需加载全部模型；失败时把原因写进 status.detail。"""
+        if model_manager.generation != self._manager_generation:
+            # 运行参数/缓存或 active 版本已变化：丢弃旧 Session 引用与输入名缓存，
+            # 不能只看字典非空就复用。
+            if self._sessions:
+                self._sessions.clear()
+            self._io_cache.clear()
+            self._manager_generation = model_manager.generation
+        if (self.status.swap_ready
+                and "arcface" in self._sessions and "inswapper" in self._sessions):
+            return True
+        if not self.status.swap_ready:
+            self.status = self._probe()
+            if not self.status.swap_ready:
+                return False
+        with self._lock:
+            if "arcface" in self._sessions and "inswapper" in self._sessions:
+                return True
+            try:
+                spec = self.active_spec()
+                self._session("arcface", models.item_by_key("arcface").path)
+                self._session("inswapper", models.item_by_key("inswapper").path)
+                if spec is not None and spec.source_kind == "emap":
+                    self._load_emap()
+                elif spec is not None:
+                    # 非 inswapper 模型不需要映射矩阵；保留旧缓存也不影响正确性。
+                    self._emap = None
+                self.detector  # 触发 YuNet 加载
+                self._manager_generation = model_manager.generation
+                label = spec.display if spec else "换脸模型"
+                self.status.detail = f"已加载 {label}，运算设备：{self.status.device}。"
+                return True
+            except Exception as exc:
+                self._last_error = str(exc)
+                self.status.swap_ready = False
+                self.status.backend = "passthrough"
+                self.status.reason = "换脸模型加载失败"
+                self.status.detail = f"{exc}。可到「设置 → 模型管理」点“修复模型”后重试。"
+                return False
+
+    def prewarm(self, include_restore: bool = False) -> bool:
+        """实时线程启动前一次性预热；帧循环里不再触发 Session 创建。
+
+        GFPGAN 默认不预热：只有用户开启修复且真正需要时才加载，避免实时链路
+        被 340MB 的修复模型拖慢启动。
+        """
+        ok = self.ensure_loaded()
+        if ok and include_restore:
+            item = models.item_by_key("gfpgan")
+            path = model_manager.active_path("gfpgan", item.path if item else None)
+            if path and path.exists():
+                self._session("gfpgan")
+        return ok
+
+    # ---------- 检测 ----------
+    def detect(self, frame: np.ndarray, max_side: int = 1280) -> list[DetectedFace]:
+        with self._detect_lock:
+            return self._detect_impl(frame, max_side)
+
+    def _detect_impl(self, frame: np.ndarray, max_side: int = 1280) -> list[DetectedFace]:
+        import cv2
+        if frame is None or frame.size == 0:
+            return []
+        h, w = frame.shape[:2]
+        scale = min(1.0, max_side / max(h, w))
+        if scale < 1:
+            small = cv2.resize(frame, (int(w * scale), int(h * scale)),
+                               interpolation=cv2.INTER_AREA)
+        else:
+            small = frame
+        sh, sw = small.shape[:2]
+        self.detector.setInputSize((sw, sh))
+        _, faces = self.detector.detect(small)
+        if faces is None:
+            return []
+        out: list[DetectedFace] = []
+        for f in faces:
+            box = (float(f[0]) / scale, float(f[1]) / scale,
+                   float(f[2]) / scale, float(f[3]) / scale)
+            lm = (f[4:14].reshape(5, 2) / scale).astype(np.float32)
+            out.append(DetectedFace(box, lm, float(f[-1])))
+        out.sort(key=lambda d: -d.area)
+        return out
+
+    # ---------- 特征 ----------
+    def _align(self, frame: np.ndarray, lm: np.ndarray, size: int, dst: np.ndarray | None = None):
+        import cv2
+        target = dst if dst is not None else _dst_points(size)
+        mat, _ = cv2.estimateAffinePartial2D(lm.astype(np.float32),
+                                             target.astype(np.float32), method=cv2.LMEDS)
+        if mat is None:
+            return None, None
+        crop = cv2.warpAffine(frame, mat, (size, size), flags=cv2.INTER_LINEAR,
+                             borderMode=cv2.BORDER_REPLICATE)
+        return crop, mat
+
+    def _embedding(self, crop112: np.ndarray, normalize: bool = True) -> np.ndarray:
+        with self._run_lock:
+            import cv2
+            blob = (cv2.cvtColor(crop112, cv2.COLOR_BGR2RGB).astype(np.float32) / 127.5 - 1.0)
+            blob = blob.transpose(2, 0, 1)[None]
+            sess = self._session("arcface")
+            emb = model_manager.run("arcface", {sess.get_inputs()[0].name: blob})[0][0] \
+                .astype(np.float32)
+            if not normalize:
+                return emb
+            return emb / (np.linalg.norm(emb) + 1e-9)
+
+    def _latent(self, normed_emb: np.ndarray) -> np.ndarray:
+        latent = normed_emb.reshape(1, -1) @ self._load_emap()
+        return latent / (np.linalg.norm(latent) + 1e-9)
+
+    def prepare_source(self, image: np.ndarray | str | Path,
+                       box: tuple[float, float, float, float] | None = None) -> SourceFace | None:
+        """从来源照片中取一张脸作为身份；box 为空时取画面中最大的脸。"""
+        key = ""
+        if isinstance(image, (str, Path)):
+            key = f"{Path(image)}|{box}"
+            if key in self._source_cache:
+                return self._source_cache[key]
+            from .media import imread_unicode
+            image = imread_unicode(str(image))
+            if image is None:
+                return None
+        if not self.ensure_loaded():
+            return None
+
+        faces = self.detect(image)
+        if not faces:
+            return None
+        picked = _pick_face(faces, box, image.shape)
+        crop112, _ = self._align(image, picked.landmark, 112)
+        if crop112 is None:
+            return None
+        raw = self._embedding(crop112, normalize=False).reshape(-1)
+        normed = raw / (np.linalg.norm(raw) + 1e-9)
+        latent = self._latent(normed) if EMAP_PATH.exists() else normed
+        face = SourceFace(latent=latent, box=picked.box, preview=crop112,
+                          raw=raw, normed=normed)
+        if key:
+            self._source_cache[key] = face
+        return face
+
+    # ---------- 换脸 ----------
+    def swap(self, frame: np.ndarray, source: SourceFace,
+             targets: list[tuple[float, float, float, float]] | None = None,
+             restore: bool = False, color: bool = True,
+             feather: float = 0.22,
+             only_largest: bool = False,
+             faces: list | None = None,
+             mode: ProcessingMode | str | None = None,
+             queue_wait_ms: float = 0.0,
+             frame_index: int | None = None,
+             detect_ms: float | None = None,
+             track_ms: float | None = None,
+             restore_strength: float = 0.0,
+             pixel_boost: int | None = None) -> tuple[np.ndarray, int]:
+        """对 frame 中的人脸换脸。targets 为空表示画面里所有可用人脸。
+
+        faces 可传入已经检测好的人脸，避免调用方为“按人物筛选”再检测一遍。
+        only_largest=True 时只换画面中最大的一张脸（实时场景更快）。
+        mode/queue_wait_ms 只用于性能监控，不改变换脸算法。
+        restore_strength: GFPGAN 修复强度，0.0=不修复，1.0=全强度。
+        pixel_boost: 像素增强边长；None=按设置/模型自动（实时模式不增强）。
+        """
+        started = perf_counter()
+        selected_mode = ProcessingMode.normalize(mode or self.mode)
+        self._frame_counter += 1
+        frame_no = self._frame_counter if frame_index is None else int(frame_index)
+        with self._run_lock:
+            try:
+                out, done = self._swap_impl(frame, source, targets, restore, color, feather,
+                                            only_largest, faces,
+                                            restore_strength=restore_strength,
+                                            pixel_boost=pixel_boost,
+                                            mode=selected_mode)
+            except Exception as exc:
+                # 实时线程不能被单帧推理异常打断；离线保持抛错，避免静默产出坏结果。
+                self._last_error = str(exc)
+                if selected_mode is ProcessingMode.REALTIME:
+                    out, done = frame, 0
+                else:
+                    raise
+            total_ms = (perf_counter() - started) * 1000.0
+            profile = getattr(self, "_last_profile", {}) or {}
+            self.last_swap_info = {
+                "mode": selected_mode.value,
+                "frame_index": frame_no,
+                "faces": int(done),
+                "restore_skipped": int(profile.get("restore_skipped", 0)),
+                "restore_failed": int(profile.get("restore_failed", 0)),
+                "occlusion_skipped": int(profile.get("occlusion_skipped", 0)),
+                "restore_error": str(getattr(self, "_last_restore_error", "")),
+                "stage_ms": {k: round(float(profile.get(k, 0.0)), 2) for k in
+                             ("detect_ms", "track_ms", "align_ms", "swap_ms",
+                              "blend_ms", "restore_ms")},
+            }
+            self.monitor.record(FrameMetric(
+                mode=selected_mode.value,
+                task_id=getattr(self.monitor, "task_id", "default"),
+                frame_index=frame_no,
+                detect_ms=float(profile.get("detect_ms", 0.0) if detect_ms is None else detect_ms),
+                track_ms=float(profile.get("track_ms", 0.0) if track_ms is None else track_ms),
+                align_ms=float(profile.get("align_ms", 0.0)),
+                swap_ms=float(profile.get("swap_ms", 0.0)),
+                blend_ms=float(profile.get("blend_ms", 0.0)),
+                restore_ms=float(profile.get("restore_ms", 0.0)),
+                total_ms=total_ms,
+                queue_wait_ms=max(0.0, float(queue_wait_ms)),
+                faces=int(done),
+                restore_skipped=int(profile.get("restore_skipped", 0)),
+                restore_failed=int(profile.get("restore_failed", 0)),
+                occlusion_skipped=int(profile.get("occlusion_skipped", 0)),
+            ))
+            return out, done
+
+    def _swap_impl(self, frame, source, targets, restore, color, feather, only_largest,
+                   faces=None, restore_strength: float = 0.0,
+                   pixel_boost: int | None = None, mode=None):
+        profile = {"detect_ms": 0.0, "align_ms": 0.0, "swap_ms": 0.0,
+                   "blend_ms": 0.0, "restore_ms": 0.0, "restore_skipped": 0,
+                   "restore_failed": 0, "occlusion_skipped": 0}
+        self._last_profile = profile
+        self._last_restore_error = ""
+        self._restore_strength = max(0.0, min(1.0, float(restore_strength)))
+        if source is None or not self.ensure_loaded():
+            return frame, 0
+        spec = self.active_spec()
+        if spec is None or not spec.supported:
+            raise RuntimeError(self.status.detail or "换脸模型不可用")
+        if pixel_boost is None:
+            boost = _pixel_boost(spec, mode)
+        else:
+            boost = max(spec.size, (int(pixel_boost) // spec.size) * spec.size)
+            boost = min(boost, spec.size * 4)
+        t = perf_counter()
+        faces = self.detect(frame) if faces is None else faces
+        profile["detect_ms"] += (perf_counter() - t) * 1000.0
+        if not faces:
+            return frame, 0
+        if only_largest and not targets:
+            faces = [max(faces, key=lambda f: f.area)]
+        chosen = [f for f in faces if _match(f.box, targets)] if targets else faces
+        chosen = [f for f in chosen if min(f.box[2], f.box[3]) >= 32]
+        if not chosen:
+            return frame, 0
+
+        out, done = frame, 0
+        fh, fw = frame.shape[:2]
+        for f in chosen:
+            # 遮挡质量门禁：遮挡严重时不贴换脸结果，保留原帧该人脸区域
+            occ_score = 0.0
+            if self._occlusion_gate_enabled:
+                occ = occlusion.analyze_face(
+                    out, list(f.box), f.landmark, float(getattr(f, "score", 0.0)))
+                occ_score = float(occ.get("score") or 0.0)
+                if occ_score >= self._occlusion_threshold:
+                    self._occlusion_skip_count += 1
+                    profile["occlusion_skipped"] = int(profile.get("occlusion_skipped", 0)) + 1
+                    continue
+            # 人脸在原图中的相对占比，用于自适应 feather
+            face_ratio = min(f.box[2], f.box[3]) / max(min(fh, fw), 1)
+            res = self._swap_one(out, f.landmark, source, spec, boost, color, feather,
+                                 face_ratio=face_ratio)
+            if res is None:
+                continue
+            out, times = res
+            done += 1
+            for k in ("align_ms", "swap_ms", "blend_ms"):
+                profile[k] += float(times.get(k, 0.0))
+            # 身份一致性校验：换脸后再次提取该人脸 embedding，与来源对比
+            guard = {"similarity": 1.0, "passed": True, "reason": "identity_guard_disabled"}
+            if self._identity_guard_enabled:
+                guard = self._identity_guard(
+                    out, f.landmark,
+                    source.normed if source.normed is not None else source.latent,
+                    occlusion_score=occ_score)
+                sim = float(guard.get("similarity", 1.0))
+                # 累加到全局均值（简单滑动）
+                self._identity_sim_mean = (self._identity_sim_mean * 0.9 + sim * 0.1)
+                if not guard["passed"] and self._identity_fallback_enabled:
+                    # 回退：用原始帧的人脸区域覆盖换脸结果，避免花脸
+                    import cv2
+                    x, y, bw, bh = [int(v) for v in f.box]
+                    x0, y0 = max(0, x), max(0, y)
+                    x1, y1 = min(out.shape[1], x + bw), min(out.shape[0], y + bh)
+                    if x1 > x0 and y1 > y0:
+                        mask = np.zeros((y1 - y0, x1 - x0), np.float32)
+                        cv2.ellipse(mask, (bw // 2, bh // 2),
+                                    (int(bw * 0.35), int(bh * 0.42)), 0, 0, 360, 1.0, -1)
+                        mask = cv2.GaussianBlur(mask, (0, 0), max(bw, bh) * 0.1)[..., None]
+                        region = out[y0:y1, x0:x1].astype(np.float32)
+                        orig = frame[y0:y1, x0:x1].astype(np.float32)
+                        out[y0:y1, x0:x1] = (region * (1 - mask) + orig * mask).astype(np.uint8)
+                        self._identity_fallback_count += 1
+            if restore:
+                # 遮挡门禁：大面积遮挡时 GFPGAN 会把遮挡物“修复”成五官，必须先跳过。
+                # perf_gfpgan_gate=False 时回到旧行为：只要请求修复就全部修复。
+                skip = False
+                if bool(settings.get("perf_gfpgan_gate", True)):
+                    occ = occlusion.analyze_face(
+                        out, list(f.box), f.landmark, float(getattr(f, "score", 0.0)))
+                    if float(occ.get("score") or 0.0) > 0.45:
+                        skip = True
+                if skip:
+                    profile["restore_skipped"] += 1
+                else:
+                    t = perf_counter()
+                    try:
+                        out = self._restore_one(out, f.landmark, strength=self._restore_strength)
+                        profile["restore_ms"] += (perf_counter() - t) * 1000.0
+                    except Exception as exc:
+                        # GFPGAN 显存不足/模型异常时保住已换脸结果，绝不让修复拖垮整帧。
+                        profile["restore_ms"] += (perf_counter() - t) * 1000.0
+                        profile["restore_failed"] += 1
+                        self._last_restore_error = f"{type(exc).__name__}: {exc}"
+        return out, done
+
+    def _run_tiles(self, tiles, spec, target_name, source_name, source_input):
+        """逐块推理换脸模型；``perf_parallel_tiles`` 开启时按 CPU 核数并行。
+
+        ONNX Runtime 的 ``Session.run`` 本身线程安全，切块之间没有共享可变状态，
+        并行只重叠各块的前处理与推理调度，拼回顺序严格按传入下标，画面结果与
+        串行实现逐像素一致。切块数 <= 1 或设置关闭时走原串行路径。
+        """
+
+        def _one(tile):
+            feed = {target_name: _prepare_tile(tile, spec), source_name: source_input}
+            return model_manager.run("inswapper", feed)[0][0]
+
+        if len(tiles) <= 1 or not bool(settings.get("perf_parallel_tiles", True)):
+            return [_one(tile) for tile in tiles]
+        workers = min(4, len(tiles), max(1, (os.cpu_count() or 4)))
+        outs: list = [None] * len(tiles)
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = {executor.submit(_one, tile): i for i, tile in enumerate(tiles)}
+            for future in as_completed(futures):
+                outs[futures[future]] = future.result()
+        return outs
+
+    def _swap_one(self, frame, lm, source, spec, boost, color, feather,
+                  face_ratio: float | None = None):
+        """单张脸：对齐到 ``boost`` → 按模型原生尺寸分块推理 → 拼回 → 羽化贴回。
+
+        分块（pixel boost）是画质的关键：128 模型只在 128 像素里生成五官，
+        切成 2×2/4×4 后每块仍以原生分辨率推理，拼回的脸细节明显更多；
+        256 模型配合 512 裁切同理。切块顺序与 FaceFusion implode_pixel_boost 一致。
+        """
+        t = perf_counter()
+        crop, mat = self._align(frame, lm, boost, _template_points(spec.template, boost))
+        align_ms = (perf_counter() - t) * 1000.0
+        if crop is None:
+            return None
+        source_input = source.embedding_for(spec.source_kind).reshape(1, 512).astype(np.float32)
+        sess = self._session("inswapper")
+        input_names = self._io_names(sess)
+        target_name = "target" if "target" in input_names else input_names[0]
+        source_name = "source" if "source" in input_names else input_names[-1]
+        tiles = _implode_tiles(crop, spec.size)
+        t = perf_counter()
+        outs = self._run_tiles(tiles, spec, target_name, source_name, source_input)
+        swap_ms = (perf_counter() - t) * 1000.0
+        merged = _explode_tiles([_postprocess_tile(o, spec) for o in outs], spec.size)
+        t = perf_counter()
+        blended = _paste_back(frame, merged, mat, boost, feather, color=color,
+                              face_ratio=face_ratio)
+        blend_ms = (perf_counter() - t) * 1000.0
+        return blended, {
+            "align_ms": align_ms, "swap_ms": swap_ms, "blend_ms": blend_ms,
+            "tiles": len(tiles), "boost": boost}
+
+    def _restore_one(self, frame, lm, strength: float = 1.0):
+        """单脸 GFPGAN 修复。
+
+        默认 1.0：调用方（``engines/registry._restore``）会再按用户强度做一次混合，
+        这里若默认 0 会让整条修复链路“调用成功但画面没变”（v4.5 之前的静默缺陷）。
+        """
+        with self._run_lock:
+            return self._restore_one_impl(frame, lm, strength=strength)
+
+    def restore_spec(self) -> restore_models.RestoreModelSpec | None:
+        """当前修复模型族（GFPGAN / CodeFormer / GPEN…）；判断不出来返回 None。"""
+        return model_specs.active_restore_spec()
+
+    def _restore_one_impl(self, frame, lm, strength: float = 0.0):
+        """人脸修复：按当前修复模型族对齐、推理、贴回，再按 strength 混合。
+
+        支持 GFPGAN / CodeFormer（额外 weight 输入）/ GPEN，规格见
+        ``app/core/restore_models.py``；三种模型共用 FFHQ-512 对齐与 (x-0.5)/0.5 归一化。
+        """
+        strength = max(0.0, min(1.0, float(strength)))
+        if strength <= 0.0:
+            return frame
+        import cv2
+        spec = self.restore_spec()
+        if spec is None:
+            self._last_restore_error = "修复模型无法识别（可在设置页导入或切回 gfpgan_1.4）"
+            return frame
+        if not spec.supported:
+            self._last_restore_error = spec.reason or "该修复模型暂不支持"
+            return frame
+        item = models.item_by_key("gfpgan")
+        path = model_manager.active_path("gfpgan", item.path if item else None)
+        if not path or not path.exists():
+            return frame
+        size = spec.size
+        template = _template_points(spec.template, size)
+        crop, mat = self._align(frame, lm, size, template)
+        if crop is None:
+            return frame
+        mean = np.asarray(spec.mean, np.float32)
+        std = np.asarray(spec.std, np.float32)
+        blob = (cv2.cvtColor(crop, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0 - mean) / std
+        blob = blob.transpose(2, 0, 1)[None]
+        sess = self._session("gfpgan")
+        names = self._io_names(sess)
+        feed = {(names[0] if names else "input"): blob}
+        if "input" in names:
+            feed = {"input": blob}
+        if spec.needs_weight and "weight" in names:
+            feed["weight"] = np.array(
+                [max(0.0, min(1.0, float(settings.get("restore_fidelity", 0.7) or 0.7)))],
+                np.float64)
+        out = model_manager.run("gfpgan", feed)[0][0]
+        fixed = _postprocess_restore(out, spec)
+        return _paste_back_restore(frame, fixed, mat, size, template, strength)
+
+    def swap_image(self, image: np.ndarray, source: SourceFace, targets: list | None = None,
+                   restore: bool | None = None, color: bool = True,
+                   feather: float = 0.22,
+                   restore_strength: float | None = None) -> tuple[np.ndarray, int]:
+        """图片换脸便捷入口。
+
+        restore_strength 未显式给出时取设置里的 ``swap_restore_strength``；
+        如果显式要求 ``restore=True`` 而设置是 0，按 0.6 执行——请求修复却什么都不做
+        比“用中等强度修一下”更容易误导用户（v4.5 之前正是这样静默失效）。
+        """
+        if restore is None:
+            restore = bool(settings.get("swap_restore", False))
+        if restore_strength is None:
+            restore_strength = float(settings.get("swap_restore_strength", 0.0) or 0.0)
+            if restore and restore_strength <= 0.0:
+                restore_strength = 0.6
+        return self.swap(image, source, targets, restore=restore, color=color, feather=feather,
+                         restore_strength=restore_strength)
+
+
+def _pick_face(faces: list[DetectedFace],
+               box: tuple[float, float, float, float] | None,
+               shape) -> DetectedFace:
+    if not box:
+        return faces[0]
+    h, w = shape[:2]
+    b = box
+    if max(b) <= 1.01:                      # 归一化坐标
+        b = (b[0] * w, b[1] * h, b[2] * w, b[3] * h)
+    cx, cy = b[0] + b[2] / 2, b[1] + b[3] / 2
+    return min(faces, key=lambda f: abs(f.center[0] - cx) + abs(f.center[1] - cy))
+
+
+def _match(box, targets: list[tuple[float, float, float, float]]) -> bool:
+    return any(_iou(box, t) > 0.25 for t in targets)
+
+
+def _iou(a, b) -> float:
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    x1, y1 = max(ax, bx), max(ay, by)
+    x2, y2 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
+    if x2 <= x1 or y2 <= y1:
+        return 0.0
+    inter = (x2 - x1) * (y2 - y1)
+    return inter / (aw * ah + bw * bh - inter + 1e-9)
+
+
+def _face_mask(size: int, feather: float, adaptive: bool = True,
+               template: np.ndarray | None = None) -> np.ndarray:
+    """对齐裁剪范围内的人脸掩膜：内切椭圆 + 自适应羽化。
+
+    adaptive=True 时，根据裁剪尺寸自动调整羽化半径：
+    - 小裁剪（如 128×128，对应原图小脸）羽化更弱，保留边缘细节；
+    - 大裁剪（如 512×512，对应原图大脸）羽化更强，边缘更自然。
+
+    掩膜只由 (尺寸, 羽化, 自适应) 决定，因此按这三项缓存；``template`` 仅为兼容
+    旧调用保留（掩膜与对齐模板无关），传了就跳过缓存以免误命中。
+    返回副本，调用方可以随意改写。
+    """
+    if template is None:
+        return _face_mask_cached(int(size), round(float(feather), 4), bool(adaptive)).copy()
+    return _face_mask_build(int(size), float(feather), bool(adaptive))
+
+
+@lru_cache(maxsize=32)
+def _face_mask_cached(size: int, feather: float, adaptive: bool) -> np.ndarray:
+    return _face_mask_build(size, feather, adaptive)
+
+
+def _face_mask_build(size: int, feather: float, adaptive: bool) -> np.ndarray:
+    import cv2
+    mask = np.zeros((size, size), np.float32)
+    cx, cy = size * 0.5, size * 0.5
+    cv2.ellipse(mask, (int(cx), int(cy)),
+                (int(size * 0.40), int(size * 0.46)), 0, 0, 360, 1.0, -1)
+    # 自适应羽化：尺寸越小，核越小；size=128 时 feather 系数约 0.35，size=512 时约 0.55
+    if adaptive:
+        scale = size / 128.0
+        feather = feather * (0.35 + 0.20 * min(scale, 1.0))
+    k = max(3, int(size * max(0.02, feather * 0.5)) | 1)
+    return cv2.GaussianBlur(mask, (k, k), 0)
+
+
+def _dest_roi(inv: np.ndarray, src_w: int, src_h: int,
+              dst_w: int, dst_h: int, margin: int = 2
+              ) -> tuple[int, int, int, int] | None:
+    """源矩形经 ``inv`` 变换后的目标 ROI（x0, y0, x1, y1），裁到帧内。
+
+    ``margin`` 给双线性插值和边界复制留余量。脸完全落在画面外时返回 None，
+    调用方据此跳过这一帧的贴回。
+    """
+    import cv2
+    corners = np.array([[0.0, 0.0], [src_w, 0.0], [src_w, src_h], [0.0, src_h]],
+                       np.float32).reshape(-1, 1, 2)
+    pts = cv2.transform(corners, np.asarray(inv, np.float64)).reshape(-1, 2)
+    x0 = max(0, int(np.floor(pts[:, 0].min())) - margin)
+    y0 = max(0, int(np.floor(pts[:, 1].min())) - margin)
+    x1 = min(int(dst_w), int(np.ceil(pts[:, 0].max())) + margin)
+    y1 = min(int(dst_h), int(np.ceil(pts[:, 1].max())) + margin)
+    if x1 - x0 < 2 or y1 - y0 < 2:
+        return None
+    return x0, y0, x1, y1
+
+
+def _shift_inv(inv: np.ndarray, dx: int, dy: int) -> np.ndarray:
+    """把 inv 的目标原点平移到 ROI 左上角，等价于只对 ROI 区域做 warpAffine。"""
+    out = np.array(inv, copy=True)
+    out[0, 2] -= dx
+    out[1, 2] -= dy
+    return out
+
+
+def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
+                feather: float, color: bool = True,
+                face_ratio: float | None = None) -> np.ndarray:
+    """把 ``size×size`` 的对齐脸图贴回 ``frame``：羽化 + 可选色彩匹配 + 混合。
+
+    只在该脸的目标 ROI 内做 warp / float32 混合 / 色彩统计。整帧做的话
+    1080p 每张脸要分配 6 次 24MB 临时数组（背景像素全部白算），ROI 一般
+    只有 256–512 见方，这部分开销能降两个数量级；掩膜外的像素本来 alpha=0，
+    结果与整帧实现逐像素一致（数值差异仅在插值边界的 ±1 LSB）。
+
+    ``face_ratio`` 给定时按人脸在画面中的占比放大羽化半径（小脸更锐利）。
+    """
+    import cv2
+    if face_ratio is not None:
+        # face_ratio ≈ 人脸边长 / 画面短边，范围约 0.05–0.4
+        feather = feather * (0.6 + 0.8 * min(face_ratio, 0.5))
+        feather = max(0.05, min(0.9, feather))
+    inv = cv2.invertAffineTransform(mat)
+    h, w = frame.shape[:2]
+    roi = _dest_roi(inv, size, size, w, h)
+    if roi is None:                     # 脸完全在画面外：返回副本，保持“总是新数组”的契约
+        return frame.copy()
+    x0, y0, x1, y1 = roi
+    rw, rh = x1 - x0, y1 - y0
+    inv_roi = _shift_inv(inv, x0, y0)
+    warped = cv2.warpAffine(face, inv_roi, (rw, rh), flags=cv2.INTER_LINEAR,
+                            borderMode=cv2.BORDER_REPLICATE)
+    alpha = np.clip(cv2.warpAffine(_face_mask(size, feather), inv_roi,
+                                   (rw, rh))[..., None], 0, 1)
+    base = frame[y0:y1, x0:x1]
+    if color:
+        # 局部色彩匹配：仅在人脸 alpha 区域内做色调对齐，背景不干扰
+        matched = _local_color_match(warped, base.astype(np.float32), alpha[..., 0])
+        warped = np.where(alpha > 0.1, matched, warped)
+    blended = base.astype(np.float32) * (1 - alpha) + warped.astype(np.float32) * alpha
+    out = frame.copy()
+    out[y0:y1, x0:x1] = blended.clip(0, 255).astype(np.uint8)
+    return out
+
+
+def _paste_back_restore(frame: np.ndarray, fixed: np.ndarray, mat: np.ndarray,
+                        size: int, template: np.ndarray | None,
+                        strength: float) -> np.ndarray:
+    """修复结果贴回：同为 ROI 运算，再按 ``strength`` 与原帧混合。"""
+    import cv2
+    inv = cv2.invertAffineTransform(mat)
+    h, w = frame.shape[:2]
+    roi = _dest_roi(inv, size, size, w, h)
+    if roi is None:
+        return frame
+    x0, y0, x1, y1 = roi
+    rw, rh = x1 - x0, y1 - y0
+    inv_roi = _shift_inv(inv, x0, y0)
+    warped = cv2.warpAffine(fixed, inv_roi, (rw, rh), flags=cv2.INTER_LINEAR,
+                            borderMode=cv2.BORDER_REPLICATE)
+    alpha = np.clip(cv2.warpAffine(_face_mask(size, 0.18, template=template),
+                                   inv_roi, (rw, rh))[..., None], 0, 1)
+    base = frame[y0:y1, x0:x1]
+    gfpgan_result = (base.astype(np.float32) * (1 - alpha)
+                     + warped.astype(np.float32) * alpha).clip(0, 255).astype(np.uint8)
+    # 按强度混合：strength=0 保留换脸结果，strength=1 完全使用修复结果
+    blended = (base.astype(np.float32) * (1.0 - strength)
+               + gfpgan_result.astype(np.float32) * strength)
+    out = frame.copy()
+    out[y0:y1, x0:x1] = blended.clip(0, 255).astype(np.uint8)
+    return out
+
+
+def _local_color_match(swapped: np.ndarray, original_crop: np.ndarray,
+                       alpha_mask: np.ndarray) -> np.ndarray:
+    """局部肤色与光照匹配：仅在 alpha_mask 覆盖的人脸区域内做色调匹配。
+
+    不匹配背景区域，避免换脸结果的背景色污染原图周边，也避免
+    原图背景色“染”进换脸的人脸内部。
+    alpha_mask: 0-1 浮点掩膜，与 swapped 同尺寸，表示人脸区域权重。
+    """
+    out = swapped.astype(np.float32)
+    src = original_crop.astype(np.float32)
+    mask = np.asarray(alpha_mask, dtype=np.float32)
+    if mask.ndim == 2:
+        mask = mask[..., None]
+    mask = np.clip(mask, 0.0, 1.0)
+
+    # 只在 mask 权重足够的区域内统计 mean/std
+    for c in range(3):
+        m = mask[..., 0] if mask.ndim == 3 else mask
+        w = m.astype(np.float32)
+        total_w = w.sum() + 1e-6
+        if total_w < 10:  # 掩膜太小，退回到全图匹配
+            ma, sa = out[..., c].mean(), out[..., c].std() + 1e-6
+            mb, sb = src[..., c].mean(), src[..., c].std() + 1e-6
+            out[..., c] = (out[..., c] - ma) * (sb / sa) + mb
+            continue
+        # 加权均值/标准差（仅在人脸区域内）
+        ma = (out[..., c] * w).sum() / total_w
+        sa = np.sqrt(((out[..., c] - ma) ** 2 * w).sum() / total_w) + 1e-6
+        mb = (src[..., c] * w).sum() / total_w
+        sb = np.sqrt(((src[..., c] - mb) ** 2 * w).sum() / total_w) + 1e-6
+        # 只在人脸区域应用变换；边缘用 alpha 混合，避免硬边界
+        matched = (out[..., c] - ma) * (sb / sa) + mb
+        out[..., c] = out[..., c] * (1.0 - w) + matched * w
+    return out.clip(0, 255).astype(np.uint8)

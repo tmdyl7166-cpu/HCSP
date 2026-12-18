@@ -1,0 +1,936 @@
+"""内置引擎插件注册表：把人脸检测、识别、合成、修复、追踪、融合、质评统一成插件。"""
+from __future__ import annotations
+
+import time
+from itertools import chain
+from typing import Iterable
+
+import numpy as np
+
+from ..core import identity, models, occlusion, quality_expression
+from ..core.swap import (EngineStatus, SourceFace, SwapEngine, _face_mask, _pick_face)
+from .base import Engine, EngineError, EngineSpec, FuncEngine
+from .external import ExternalEngine, load_external_plugins
+
+_ENGINE: SwapEngine | None = None
+
+
+def engine() -> SwapEngine:
+    global _ENGINE
+    if _ENGINE is None:
+        _ENGINE = SwapEngine()
+    return _ENGINE
+
+
+def _use_version(key: str, version: str | None) -> None:
+    """插件可选 model_version：按需热更换，失败给出明确原因。"""
+    if not version:
+        return
+    res = engine().swap_model(key, str(version))
+    if not res.get("ok"):
+        raise EngineError(key, res.get("message") or f"{key} 版本 {version} 不可用")
+
+
+# --------------------------------------------------------------------------
+# 人脸检测
+# --------------------------------------------------------------------------
+def _detect_ready() -> tuple[bool, str]:
+    item = models.item_by_key("yunet")
+    if item and models.is_installed(item):
+        return True, "人脸定位模型已就绪"
+    return False, "缺少人脸定位模型"
+
+
+def _detect(image: np.ndarray, max_side: int = 1280,
+            model_version: str | None = None) -> dict:
+    _use_version("yunet", model_version)
+    e = engine()
+    if not e.ensure_loaded():
+        raise EngineError("detect_faces", e.status.detail or "引擎未就绪")
+    faces = e.detect(image, max_side)
+    return {
+        "count": len(faces),
+        "faces": [{"box": list(map(float, f.box)), "score": float(f.score),
+                   "area": float(f.area), "landmark": f.landmark.tolist()} for f in faces],
+        "width": int(image.shape[1]), "height": int(image.shape[0]),
+    }
+
+
+# --------------------------------------------------------------------------
+# 身份特征（同时评估素材是否适合当“来源脸”）
+# --------------------------------------------------------------------------
+def _embed_ready() -> tuple[bool, str]:
+    item = models.item_by_key("arcface")
+    if item and models.is_installed(item):
+        return True, "人脸特征模型已就绪"
+    return False, "缺少人脸特征模型"
+
+
+def _embed(image: np.ndarray, box: list[float] | None = None,
+           model_version: str | None = None) -> dict:
+    _use_version("arcface", model_version)
+    import cv2
+    e = engine()
+    if not e.ensure_loaded():
+        raise EngineError("embed_identity", e.status.detail or "引擎未就绪")
+    faces = e.detect(image)
+    if not faces:
+        raise EngineError("embed_identity", "画面里没有检测到人脸")
+    picked = _pick_face(faces, tuple(box) if box else None, image.shape)
+    crop, _ = e._align(image, picked.landmark, 112)
+    if crop is None:
+        raise EngineError("embed_identity", "人脸对齐失败")
+    emb = e._embedding(crop)
+    # 素材可用性：清晰度 + 人脸占比 + 是否正脸
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    ratio = float((picked.box[2] * picked.box[3]) / (image.shape[0] * image.shape[1] + 1e-6))
+    frontal = abs(float(picked.landmark[0][0] - picked.landmark[1][0])) / max(1.0, picked.box[2])
+    tips = []
+    if sharp < 40:
+        tips.append("照片偏模糊")
+    if ratio < 0.04:
+        tips.append("人脸偏小")
+    if frontal < 0.25:
+        tips.append("脸偏侧，正脸效果更好")
+    return {"embedding": emb.astype("float32"), "box": list(map(float, picked.box)),
+            "sharpness": round(sharp, 1), "face_ratio": round(ratio, 3),
+            "frontal": round(frontal, 3), "tips": tips, "suitable": not tips}
+
+
+# --------------------------------------------------------------------------
+# 人脸合成
+# --------------------------------------------------------------------------
+def _swap_ready() -> tuple[bool, str]:
+    st = engine().status
+    return (True, "换脸模型已就绪") if st.swap_ready else (False, st.detail or st.reason)
+
+
+def _swap(frame: np.ndarray | None = None, source_path: str = "", source_box=None,
+          targets=None, restore: bool = False, color: bool = True, feather: float = 0.22,
+          only_largest: bool = False, frames: list[np.ndarray] | None = None,
+          indices: list[int] | None = None, model_version: str | None = None) -> dict:
+    """单帧换脸；传 frames + indices 时只处理指定帧，其余帧原样返回。
+
+    微片返工需要“只重跑第 145-152 帧”，批量入口避免调用方自己循环时
+    每帧重复准备来源脸。indices 是 0 基、相对 frames 的下标列表。
+    """
+    _use_version("inswapper", model_version)
+    e = engine()
+    face: SourceFace | None = e.prepare_source(source_path, source_box)
+    if face is None:
+        raise EngineError("swap_faces", "来源照片里没有找到可用的人脸")
+    if frames is not None:
+        picked = None if indices is None else {int(i) for i in indices}
+        outs, total, processed = [], 0, 0
+        t0 = time.time()
+        for i, one in enumerate(frames):
+            if picked is not None and i not in picked:
+                outs.append(one)
+                continue
+            if isinstance(targets, (list, tuple)) and len(targets) == len(frames) \
+                    and all(t is None or isinstance(t, (list, tuple)) for t in targets):
+                tgt = targets[i]
+            else:
+                tgt = targets
+            out, n = e.swap(one, face, tgt, restore=restore, color=color,
+                            feather=feather, only_largest=only_largest)
+            outs.append(out)
+            total += n
+            processed += 1
+        return {"frames": outs, "images": outs, "faces": total, "processed": processed,
+                "seconds": round(time.time() - t0, 3)}
+    t0 = time.time()
+    out, n = e.swap(frame, face, targets, restore=restore, color=color, feather=feather,
+                    only_largest=only_largest)
+    return {"image": out, "faces": n, "seconds": round(time.time() - t0, 3)}
+
+
+# --------------------------------------------------------------------------
+# 人脸修复
+# --------------------------------------------------------------------------
+def _restore_ready() -> tuple[bool, str]:
+    item = models.item_by_key("gfpgan")
+    if item and models.is_installed(item):
+        return True, "人脸修复模型已就绪"
+    # GFPGAN 缺失时插件仍可执行：降级为 USM 锐化，不能把整条任务卡死
+    return True, "GFPGAN 缺失，将自动降级为 USM 锐化"
+
+
+def _unsharp_face(image: np.ndarray, box) -> np.ndarray:
+    """GFPGAN 不可用时的兜底：对脸部区域做轻度 USM 锐化（不是生成式修复）。"""
+    import cv2
+    x, y, w, h = [int(round(v)) for v in box[:4]]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(image.shape[1], x + w), min(image.shape[0], y + h)
+    if x1 - x0 < 16 or y1 - y0 < 16:
+        return image
+    roi = image[y0:y1, x0:x1].astype(np.float32)
+    blur = cv2.GaussianBlur(roi, (0, 0), 2.0)
+    sharp = cv2.addWeighted(roi, 1.6, blur, -0.6, 0)
+    out = image.copy()
+    out[y0:y1, x0:x1] = sharp.clip(0, 255).astype(np.uint8)
+    return out
+
+
+def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
+             model_version: str | None = None) -> dict:
+    """对画面里每张脸做一次修复；strength 控制贴回比例，usm=True 强制降级。
+
+    GFPGAN 单脸失败或模型缺失时自动降级为 USM 锐化并在结果里标注 fallback，
+    不让一张脸/一个模型文件拖垮整次任务。
+    """
+    _use_version("gfpgan", model_version)
+    import cv2
+    e = engine()
+    if not e.ensure_loaded():
+        raise EngineError("restore_faces", e.status.detail or "引擎未就绪")
+    item = models.item_by_key("gfpgan")
+    missing = not (item and models.is_installed(item))
+    if not missing:
+        try:
+            e.detector  # YuNet 与许可无关，只加载检测器
+            e._session("gfpgan")
+        except Exception as exc:
+            raise EngineError("restore_faces", f"修复模型加载失败：{exc}") from exc
+    faces = e.detect(image)
+    if not faces:
+        return {"image": image, "faces": 0, "fallback": 0, "usm": bool(usm),
+                "note": "画面里没有人脸"}
+    out = image
+    done = fallback = 0
+    errors = []
+    for f in faces:
+        if usm or missing:
+            fixed = _unsharp_face(out, f.box)
+            fallback += 1
+            if missing:
+                errors.append("GFPGAN 模型缺失")
+        else:
+            try:
+                fixed = e._restore_one(out, f.landmark)
+            except Exception as exc:
+                errors.append(str(exc)[:120])
+                fixed = _unsharp_face(out, f.box)
+                fallback += 1
+        if strength >= 0.999:
+            out = fixed
+        else:
+            blend = (out.astype(np.float32) * (1 - strength) + fixed.astype(np.float32) * strength)
+            out = blend.clip(0, 255).astype(np.uint8)
+        done += 1
+    note = ""
+    if fallback:
+        note = f"{fallback}/{done} 张脸使用 USM 锐化"
+        note += "（GFPGAN 模型缺失，已降级）" if missing else "（GFPGAN 失败，已降级）"
+        if errors:
+            note += f"：{errors[0]}"
+    return {"image": out, "faces": done, "fallback": fallback, "usm": bool(usm), "note": note}
+
+
+# --------------------------------------------------------------------------
+# 画面融合（光照 / 颜色一致性）
+# --------------------------------------------------------------------------
+def _blend(before: np.ndarray | list[np.ndarray], after: np.ndarray | list[np.ndarray],
+           box: list[float] | None = None, color: bool = True, feather: float = 0.22,
+           indices: list[int] | None = None) -> dict:
+    """把换脸结果在原脸区域做一次颜色/亮度对齐，并重新羽化贴回。
+
+    before/after 传等长列表时按帧批处理；indices 只处理指定下标，
+    其余帧原样返回，供微片返工按帧号定向融合。
+    """
+    import cv2
+    e = engine()
+    if isinstance(before, (list, tuple)) or isinstance(after, (list, tuple)):
+        befores = list(before)
+        afters = list(after)
+        if len(befores) != len(afters):
+            raise EngineError("blend_fusion", "before/after 帧数不一致")
+        picked = None if indices is None else {int(i) for i in indices}
+        outs, total = [], 0
+        for i, (b, a) in enumerate(zip(befores, afters)):
+            if picked is not None and i not in picked:
+                outs.append(a)
+                continue
+            r = _blend(b, a, box=box, color=color, feather=feather)
+            outs.append(r["image"])
+            total += int(r.get("faces") or 0)
+        return {"frames": outs, "images": outs, "faces": total,
+                "processed": len(outs) if picked is None else len(picked)}
+    if box is None:
+        faces = e.detect(before)
+        if not faces:
+            return {"image": after, "faces": 0}
+        box = list(max(faces, key=lambda f: f.area).box)
+    x, y, w, h = [int(round(v)) for v in box]
+    x, y = max(0, x), max(0, y)
+    w, h = min(w, before.shape[1] - x), min(h, before.shape[0] - y)
+    if w <= 8 or h <= 8:
+        return {"image": after, "faces": 0}
+    a_crop = after[y:y + h, x:x + w].astype(np.float32)
+    b_crop = before[y:y + h, x:x + w].astype(np.float32)
+    if color:
+        for c in range(3):
+            sa = a_crop[..., c].std() + 1e-6
+            sb = b_crop[..., c].std() + 1e-6
+            a_crop[..., c] = ((a_crop[..., c] - a_crop[..., c].mean()) * (sb / sa)
+                              + b_crop[..., c].mean())
+    mask = _face_mask(max(w, h), feather)[:h, :w]
+    mask = cv2.resize(mask, (w, h), interpolation=cv2.INTER_LINEAR)[..., None]
+    blended = b_crop * (1 - mask) + a_crop.clip(0, 255) * mask
+    out = after.copy()
+    out[y:y + h, x:x + w] = blended.clip(0, 255).astype(np.uint8)
+    return {"image": out, "faces": 1, "box": [x, y, w, h]}
+
+
+# --------------------------------------------------------------------------
+# 背景处理（替换 / 虚化 / 渐变棚拍）+ 人像前景掩膜
+# --------------------------------------------------------------------------
+_PORTRAIT_SIDE = 640          # 掩膜计算分辨率上限，保证交互速度
+
+
+def _parse_color(text: str) -> tuple[int, int, int]:
+    """'#RRGGBB' → BGR；非法输入回退到中性蓝灰，绝不抛错。"""
+    raw = str(text or "").strip().lstrip("#")
+    if len(raw) == 3:
+        raw = "".join(c * 2 for c in raw)
+    if len(raw) != 6:
+        return (176, 138, 96)
+    try:
+        r, g, b = (int(raw[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return (176, 138, 96)
+    return (b, g, r)
+
+
+def _ellipse_portrait_mask(shape, box) -> np.ndarray:
+    """没有分割结果时的兜底：以人脸为中心的头肩椭圆掩膜。"""
+    import cv2
+    h, w = shape[:2]
+    mask = np.zeros((h, w), np.uint8)
+    x, y, bw, bh = [float(v) for v in box[:4]]
+    cx, cy = int(x + bw / 2), int(y + bh * 1.35)
+    cv2.ellipse(mask, (cx, cy), (max(8, int(bw * 1.25)), max(8, int(bh * 2.1))),
+                0, 0, 360, 255, -1)
+    return mask
+
+
+def _portrait_mask(image: np.ndarray, box=None) -> tuple[np.ndarray, bool]:
+    """人像前景掩膜：GrabCut 为主，椭圆兜底。返回（0~1 浮点掩膜, 是否退化为椭圆）。"""
+    import cv2
+    h, w = image.shape[:2]
+    scale = min(1.0, _PORTRAIT_SIDE / float(max(h, w)))
+    small = cv2.resize(image, (max(2, int(w * scale)), max(2, int(h * scale))),
+                       interpolation=cv2.INTER_AREA) if scale < 1.0 else image
+    sh, sw = small.shape[:2]
+    if box:
+        bx, by, bw2, bh2 = [float(v) * scale for v in box[:4]]
+    else:
+        bx, by, bw2, bh2 = sw * 0.28, sh * 0.16, sw * 0.44, sh * 0.34
+    # 头肩范围：上方留头顶、下方到胸口，两侧略宽
+    x0 = int(max(0, bx - bw2 * 0.9))
+    y0 = int(max(0, by - bh2 * 0.6))
+    x1 = int(min(sw - 1, bx + bw2 * 1.9))
+    y1 = int(min(sh - 1, by + bh2 * 3.4))
+    mask_small: np.ndarray | None = None
+    if x1 - x0 > 24 and y1 - y0 > 24:
+        try:
+            gc = np.zeros((sh, sw), np.uint8)
+            bgm, fgm = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+            cv2.grabCut(small, gc, (x0, y0, x1 - x0, y1 - y0), bgm, fgm, 3,
+                        cv2.GC_INIT_WITH_RECT)
+            mask_small = np.where((gc == cv2.GC_FGD) | (gc == cv2.GC_PR_FGD),
+                                  255, 0).astype(np.uint8)
+            if float(mask_small.mean()) < 3.0:      # 分割几乎为空，视为失败
+                mask_small = None
+        except Exception:
+            mask_small = None
+    fallback = mask_small is None
+    if mask_small is None:
+        mask_small = _ellipse_portrait_mask((sh, sw), (bx, by, bw2, bh2))
+    # 羽化边缘，避免拼接感
+    k = max(3, int(round(min(sh, sw) * 0.02)) * 2 + 1)
+    mask_small = cv2.GaussianBlur(mask_small, (k, k), 0)
+    mask = (cv2.resize(mask_small, (w, h), interpolation=cv2.INTER_LINEAR)
+            .astype(np.float32) / 255.0)
+    return mask, fallback
+
+
+def _studio_background(shape, color: tuple[int, int, int]) -> np.ndarray:
+    """竖向渐变的棚拍背景：上亮下暗，比纯色更像真实背景。"""
+    h, w = shape[:2]
+    base = np.zeros((h, w, 3), np.float32)
+    for c, value in enumerate(color):
+        ramp = np.linspace(min(255.0, value * 1.25), max(0.0, value * 0.55), h,
+                           dtype=np.float32)[:, None]
+        base[..., c] = np.repeat(ramp, w, axis=1)
+    return base
+
+
+def _background(image: np.ndarray, mode: str = "blur", strength: float = 0.7,
+                color: str = "#2B6CB0", feather: float = 0.35,
+                box: list[float] | None = None) -> dict:
+    """替换 / 虚化 / 渐变背景，只改人像以外的区域，人脸像素保持原样。
+
+    mode:
+      - blur    ：背景强虚化（模拟大光圈），strength 越大越糊；
+      - color   ：背景换成指定纯色；
+      - gradient：背景换成竖向渐变（棚拍感）。
+    box 可显式给出人脸框；不给时用引擎检测到的最大人脸。
+    """
+    import cv2
+    if image is None or getattr(image, "size", 0) == 0:
+        raise EngineError("replace_background", "没有可处理的画面")
+    box = list(box) if box else None
+    faces = 0
+    if box is None:
+        try:
+            detected = engine().detect(image)
+        except Exception:
+            detected = []
+        if detected:
+            faces = len(detected)
+            box = [float(v) for v in max(detected, key=lambda f: f.area).box]
+    mask, fallback = _portrait_mask(image, box)
+    strength = max(0.0, min(1.0, float(strength)))
+    mode = str(mode or "blur").lower()
+    if mode == "color":
+        bgr = _parse_color(color)
+        bg = np.empty_like(image)
+        bg[:, :] = bgr
+        text = f"背景已换成纯色 {color}"
+    elif mode == "gradient":
+        bg = _studio_background(image.shape, _parse_color(color))
+        text = f"背景已换成渐变棚拍（主色 {color}）"
+    else:
+        mode = "blur"
+        sigma = 3.0 + 27.0 * strength
+        bg = cv2.GaussianBlur(image, (0, 0), sigma)
+        # 轻微压暗背景，进一步突出主体
+        bg = (bg.astype(np.float32) * (1.0 - 0.12 * strength)).clip(0, 255)
+        text = f"背景已虚化（强度 {strength:.2f}）"
+    soft = max(0.0, min(0.6, float(feather)))
+    if soft > 0:
+        k = max(3, int(round(min(image.shape[:2]) * soft * 0.08)) * 2 + 1)
+        mask = cv2.GaussianBlur(mask, (k, k), 0)
+    a = mask[..., None]
+    out = (image.astype(np.float32) * a + bg.astype(np.float32) * (1.0 - a))
+    out = out.clip(0, 255).astype(np.uint8)
+    note = text + ("；人像边界无法精确分割，已用头肩范围近似" if fallback else "")
+    if not box:
+        note += "；画面里没有检测到人脸，按画面中部估算人像范围"
+    return {"image": out, "mode": mode, "faces": faces or (1 if box else 0),
+            "mask_fallback": fallback, "note": note}
+
+
+# --------------------------------------------------------------------------
+# 视频追踪（跨帧把同一张脸串起来）
+# --------------------------------------------------------------------------
+def _track(faces_per_frame: list[list[dict]], similarity=None) -> dict:
+    """输入逐帧的人脸框列表，输出带 track_id 的轨迹。
+
+    判据：与上一帧某轨迹中心距离 < 0.6×脸宽，且 IoU > 0.2 或尺寸比 > 0.6。
+    没有人脸嵌入时也能工作，适合快速统计“视频里有几个人”。
+    """
+    tracks: list[dict] = []
+    next_id = 1
+    for idx, faces in enumerate(faces_per_frame):
+        used = set()
+        for f in faces:
+            fx, fy, fw, fh = f["box"][:4]
+            cx, cy = fx + fw / 2, fy + fh / 2
+            best, best_d = None, 1e9
+            for t in tracks:
+                if t["last"] != idx - 1 or t["tid"] in used:
+                    continue
+                dx, dy = cx - t["cx"], cy - t["cy"]
+                d = (dx * dx + dy * dy) ** 0.5
+                if d < 0.6 * max(fw, t["w"]) and d < best_d:
+                    best, best_d = t, d
+            if best is None:
+                tracks.append({"tid": next_id, "first": idx, "last": idx, "count": 1,
+                               "cx": cx, "cy": cy, "w": fw, "boxes": [f["box"]]})
+                used.add(next_id)
+                next_id += 1
+            else:
+                best["last"] = idx
+                best["count"] += 1
+                best["cx"], best["cy"], best["w"] = cx, cy, fw
+                best["boxes"].append(f["box"])
+                used.add(best["tid"])
+    people = [{"track_id": t["tid"], "frames": t["count"],
+               "from": t["first"], "to": t["last"],
+               "center": [round(t["cx"], 1), round(t["cy"], 1)]} for t in tracks]
+    return {"people": people, "count": len(people)}
+
+
+# --------------------------------------------------------------------------
+# 质量评估
+# --------------------------------------------------------------------------
+def _evaluate_ready() -> tuple[bool, str]:
+    ok1, r1 = _detect_ready()
+    ok2, r2 = _embed_ready()
+    return (ok1 and ok2, "质评就绪" if ok1 and ok2 else f"{r1} {r2}")
+
+
+def _blend_edge(before: np.ndarray, after: np.ndarray, box: list[float]) -> dict:
+    """改动边界诊断：比较“换脸前/后”的差异分布，判断改动是否在框边突然截止。
+
+    - blended_ratio：框内被改动的像素占比。硬贴接近 1.0，羽化融合明显更低；
+    - edge_stop：框边缘 2px 的改动强度 ÷ 框中心改动强度。越接近 1 越像硬切。
+    这两个指标来自真实的前后帧差分，比单纯看梯度更能反映“拼接感”。
+    """
+    import cv2
+    x, y, w, h = [int(round(v)) for v in box[:4]]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(after.shape[1], x + w), min(after.shape[0], y + h)
+    if x1 - x0 < 12 or y1 - y0 < 12:
+        return {"blended_ratio": 0.0, "edge_stop": 0.0}
+    roi_b = before[y0:y1, x0:x1].astype(np.float32)
+    roi_a = after[y0:y1, x0:x1].astype(np.float32)
+    diff = np.abs(roi_a - roi_b).mean(axis=2)
+    area = diff.size
+    changed = float((diff > 12).sum()) / area
+    band = max(2, int(round(min(x1 - x0, y1 - y0) * 0.04)))
+    edge = np.concatenate([
+        diff[:band].ravel(), diff[-band:].ravel(),
+        diff[:, :band].ravel(), diff[:, -band:].ravel()])
+    cy0, cy1 = int((y1 - y0) * 0.35), int((y1 - y0) * 0.65)
+    cx0, cx1 = int((x1 - x0) * 0.35), int((x1 - x0) * 0.65)
+    center = diff[cy0:cy1, cx0:cx1].ravel()
+    stop = float(edge.mean()) / (float(center.mean()) + 1e-3) if edge.size and center.size else 0.0
+    return {"blended_ratio": round(changed, 3), "edge_stop": round(min(3.0, stop), 3)}
+
+
+def _seam(image: np.ndarray, box: list[float], band: int = 6) -> dict:
+    """边缘融合诊断：比较人脸框“外圈”和“内圈”的梯度与均值色差。
+
+    - seam_index 越大，说明框边缘越可能出现生硬的拼接台阶；
+    - color_step 是内外圈平均亮度差（0~1），用来提示光照/肤色不连续。
+    这只是可测量的诊断指标，不冒充“人眼审美”，阈值由实测标定。
+    """
+    import cv2
+    x, y, w, h = [int(round(v)) for v in box[:4]]
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(image.shape[1], x + w), min(image.shape[0], y + h)
+    if x1 - x0 < 3 * band or y1 - y0 < 3 * band:
+        return {"seam_index": 0.0, "color_step": 0.0}
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    mag = cv2.magnitude(gx, gy)
+    inner = mag[y0 + band:y1 - band, x0 + band:x1 - band]
+    ring = np.zeros_like(mag)
+    ring[y0:y1, x0:x1] = 1
+    ring[y0 + band:y1 - band, x0 + band:x1 - band] = 0
+    outer = mag[ring > 0]
+    inner_mean = float(inner.mean()) if inner.size else 0.0
+    seam = float(outer.mean()) / (inner_mean + 1e-3) if outer.size else 0.0
+    # 内外圈平均色差（只看亮度，避免肤色本身带色偏干扰）
+    b_in = gray[y0 + band:y1 - band, x0 + band:x1 - band]
+    b_out = gray[ring > 0]
+    step = abs(float(b_in.mean()) - float(b_out.mean())) / 255.0 if b_in.size and b_out.size else 0.0
+    return {"seam_index": round(seam, 2), "color_step": round(step, 3)}
+
+
+def _source_ref(e, face) -> np.ndarray:
+    """来源脸的参照向量：整个任务只算一次，避免每帧重新检测+对齐+推理。"""
+    src_faces = e.detect(face.preview)
+    if not src_faces:
+        raise EngineError("evaluate_quality", "来源裁剪里找不到人脸")
+    return e._embedding(e._align(face.preview, src_faces[0].landmark, 112)[0])
+
+
+def _landmark_array(value):
+    """把五点关键点统一成 (5,2) 数组；测试替身或坏数据返回 None，不让质评崩。"""
+    if value is None:
+        return None
+    try:
+        arr = np.asarray(value, dtype=np.float32)
+    except (TypeError, ValueError):
+        return None
+    return arr if arr.shape == (5, 2) else None
+
+
+def _evaluate(image: np.ndarray, source_path: str, source_box=None,
+              threshold: float = 0.45, before: np.ndarray | None = None,
+              face=None, ref: np.ndarray | None = None,
+              faces: list | None = None, model_version: str | None = None,
+              focus=None) -> dict:
+    """换脸后的画面与来源身份比对：相似度、清晰度、人脸尺寸、边缘融合、遮挡，给出返工建议。"""
+    _use_version("arcface", model_version)
+    import cv2
+    e = engine()
+    face = face if face is not None else e.prepare_source(source_path, source_box)
+    if face is None:
+        raise EngineError("evaluate_quality", "来源照片不可用，无法评估")
+    faces = faces if faces is not None else e.detect(image)
+    if not faces:
+        return {"identity": 0.0, "identity_best": 0.0, "identity_avg": 0.0,
+                "sharpness": 0.0, "verdict": "fail", "defect": "no_face",
+                "reason": "画面里没有检测到人脸", "faces": 0, "min_face": 0.0,
+                "seam_index": 0.0, "color_step": 0.0, "blended_ratio": 0.0,
+                "edge_stop": 0.0, "occlusion_ratio": 0.0, "occlusion_types": [],
+                "occlusion_boxes": [], "expression": {"valid": False},
+                "identity_verdict": "no_face", "identity_evidence": {}}
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    # 参照向量必须和被测向量在同一空间（原始 ArcFace 归一化向量），
+    # 不能用 emap 投影后的 latent，否则跨空间比较会得到接近 0 的无意义分数。
+    ref = ref if ref is not None else _source_ref(e, face)
+    vals, sizes = [], []
+    best_i = -1
+    for i, f in enumerate(faces):
+        crop, _ = e._align(image, f.landmark, 112)
+        if crop is None:
+            continue
+        vals.append(float(e._embedding(crop) @ ref))
+        sizes.append(float(min(f.box[2], f.box[3])))
+        if best_i < 0 or vals[-1] >= max(vals[:-1] or [-1.0]):
+            best_i = i
+    best = max(vals) if vals else 0.0
+    avg = float(sum(vals) / len(vals)) if vals else 0.0
+    min_face = min(sizes) if sizes else 0.0
+    biggest = max(faces, key=lambda f: f.area)
+    seam = _seam(image, biggest.box)
+    focus = focus if focus is not None else biggest
+    face_dicts = []
+    for f in faces:
+        lm = _landmark_array(f.landmark)
+        face_dicts.append({"box": list(map(float, f.box)),
+                           "score": float(getattr(f, "score", 0.0)),
+                           "landmark": lm.tolist() if lm is not None else []})
+    occ = occlusion.analyze_frame(image, face_dicts)
+    focus_lm = _landmark_array(focus.landmark)
+    expr = (quality_expression.metrics(image, focus.box, focus_lm) if focus_lm is not None
+            else {"valid": False})
+    edge = {"blended_ratio": 0.0, "edge_stop": 0.0}
+    if before is not None and before.shape == image.shape:
+        edge = _blend_edge(before, image, biggest.box)
+    verdict = "pass"
+    reasons = []
+    defect = ""
+    # 身份只看 ArcFace 余弦会误伤侧脸/遮挡；先汇总多因子证据，再由“强证据”决定返工。
+    best_face = faces[best_i] if 0 <= best_i < len(faces) else biggest
+    best_occ = 0.0
+    by_face = occ.get("by_face") or []
+    if 0 <= best_i < len(by_face):
+        best_occ = float(by_face[best_i].get("score") or 0.0)
+    ident = identity.assess_identity(
+        best, best_face.box, _landmark_array(best_face.landmark),
+        threshold=threshold, occlusion=best_occ,
+        face_size=float(min(best_face.box[2], best_face.box[3])))
+    if ident.verdict == "suspect_loss":
+        reasons.append("疑似身份丢失：" + "；".join(ident.reasons))
+        if ident.strong:
+            verdict = "retry"
+            defect = "identity"
+    if sharp < 25:
+        verdict = "retry"
+        defect = defect or "sharpness"
+        reasons.append("画面偏软，建议开启画质修复")
+    if (before is not None and edge["blended_ratio"] > 0.90 and edge["edge_stop"] > 0.45) \
+            or seam["color_step"] > 0.16:
+        if verdict == "pass":
+            verdict = "retry"
+        defect = defect or "seam"
+        reasons.append(f"人脸边缘可能偏生硬（改动覆盖 {edge['blended_ratio']:.0%}，"
+                       f"边缘突变 {edge['edge_stop']:.2f}，内外亮度差 {seam['color_step']:.2f}）")
+    if occ["ratio"] >= 0.30:
+        verdict = "retry"
+        defect = defect or "occlusion"
+        types = "、".join(occ["types"]) or "疑似遮挡"
+        reasons.append(f"人脸遮挡面积 {occ['ratio']:.0%}（{types}）")
+    if min_face < 48:
+        reasons.append("有偏小的人脸，细节会不足")
+    return {"identity_best": round(best, 3), "identity_avg": round(avg, 3),
+            "sharpness": round(sharp, 1), "faces": len(faces),
+            "min_face": round(min_face, 1), "verdict": verdict,
+            "defect": defect, "reason": "；".join(reasons) or "质量达标",
+            "identity_verdict": ident.verdict,
+            "identity_evidence": ident.as_dict(),
+            "seam_index": seam["seam_index"], "color_step": seam["color_step"],
+            "blended_ratio": edge["blended_ratio"], "edge_stop": edge["edge_stop"],
+            "occlusion_ratio": occ["ratio"], "occlusion_types": occ["types"],
+            "occlusion_boxes": occ["boxes"], "expression": expr,
+            "focus_box": [float(v) for v in focus.box],
+            "threshold": threshold}
+
+
+def _iou(a, b) -> float:
+    ax, ay, aw, ah = [float(v) for v in a[:4]]
+    bx, by, bw, bh = [float(v) for v in b[:4]]
+    x0, y0 = max(ax, bx), max(ay, by)
+    x1, y1 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0
+    inter = (x1 - x0) * (y1 - y0)
+    return inter / max(1.0, aw * ah + bw * bh - inter)
+
+
+def _track_face(faces: list, prev_box):
+    """在相邻抽样帧里跟住同一张脸，避免“谁最大就换谁”把两个人的表情拿来比。"""
+    if not faces:
+        return None
+    if prev_box is None:
+        return max(faces, key=lambda f: f.area)
+    best_iou = max(faces, key=lambda f: _iou(f.box, prev_box))
+    if _iou(best_iou.box, prev_box) >= 0.25:
+        return best_iou
+    # 快速平移/缩放时 IoU 可能掉下去，退化为“离上一帧中心最近且不太远”
+    px, py, pw, ph = [float(v) for v in prev_box[:4]]
+    limit = max(pw, ph) * 0.9
+    near = [f for f in faces
+            if np.hypot((f.box[0] + f.box[2] / 2) - (px + pw / 2),
+                        (f.box[1] + f.box[3] / 2) - (py + ph / 2)) <= limit]
+    return max(near, key=lambda f: _iou(f.box, prev_box)) if near else max(faces, key=lambda f: f.area)
+
+
+def evaluate_sequence(frames: Iterable[np.ndarray], source_path: str, source_box=None,
+                      threshold: float = 0.45, model_version: str | None = None) -> dict:
+    """视频时序质评：逐帧评估 + 身份稳定性/闪烁指标。
+
+    ``frames`` 既可以是列表也可以是生成器：坏分片动辄几百帧 1080p（≈1.8GB），
+    调用方按需逐帧产出即可——这里只做一遍流式遍历，不再要求整段驻留内存。
+
+    - identity_min 用最差帧把关，避免“抽到最好的一帧就宣布通过”；
+    - identity_std 反映身份在帧间的漂移；
+    - flicker 是相邻帧人脸区域的平均灰度差（0~255），越大越像“闪”。
+    """
+    _use_version("arcface", model_version)
+    import cv2
+    stream = iter(frames)
+    first = next(stream, None)
+    if first is None:
+        return {"verdict": "retry", "reason": "没有可用帧", "frames_checked": 0}
+    e = engine()
+    src_face = e.prepare_source(source_path, source_box)
+    ref = _source_ref(e, src_face) if src_face is not None else None
+    per = []
+    crops = []
+    prev_expr = None
+    expr_changes = []
+    track_box = None
+    for f in chain((first,), stream):
+        faces = e.detect(f)
+        focus = _track_face(faces, track_box)
+        q = _evaluate(f, source_path, source_box, threshold, face=src_face, ref=ref,
+                      faces=faces, focus=focus)
+        expr = q.get("expression") or {"valid": False}
+        cmp = {"parts": {}}
+        if prev_expr is not None:
+            cmp = quality_expression.compare(prev_expr, expr)
+            q["expression_change"] = cmp["change"]
+            q["expression_consistency"] = cmp["consistency"]
+            expr_changes.append(cmp["change"])
+        else:
+            q["expression_change"] = 0.0
+            q["expression_consistency"] = 1.0
+        q["expression_parts"] = cmp["parts"] if prev_expr is not None else {}
+        prev_expr = expr
+        per.append(q)
+        if focus is not None:
+            track_box = list(q.get("focus_box") or focus.box)
+            x, y, w, h = [int(round(v)) for v in track_box]
+            x, y = max(0, x), max(0, y)
+            crop = f[y:y + h, x:x + w]
+            if crop.size:
+                crops.append(cv2.resize(cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY), (64, 64)))
+    ids = [p["identity_best"] for p in per]
+    sharp = [p["sharpness"] for p in per]
+    worst = min(per, key=lambda p: p["identity_best"])
+    flicker = 0.0
+    if len(crops) > 1:
+        diffs = [float(np.mean(np.abs(crops[i].astype(np.float32) - crops[i - 1].astype(np.float32))))
+                 for i in range(1, len(crops))]
+        flicker = float(np.mean(diffs))
+    identity_std = float(np.std(ids)) if len(ids) > 1 else 0.0
+    occ_ratios = [float(p.get("occlusion_ratio") or 0.0) for p in per]
+    occ_bad = [i for i, r in enumerate(occ_ratios) if r >= 0.30]
+    occ_types = sorted({t for p in per for t in (p.get("occlusion_types") or [])})
+    expr_consistency = (round(1.0 - float(np.mean(expr_changes)), 3)
+                        if expr_changes else 1.0)
+    expr_worst = round(max(expr_changes), 3) if expr_changes else 0.0
+    expr_worst_idx = (int(np.argmax(expr_changes)) + 1) if expr_changes else 0
+    expr_jump = [i + 1 for i, c in enumerate(expr_changes) if c >= 0.45]
+    verdict = "pass" if all(p["verdict"] == "pass" for p in per) else "retry"
+    reasons = list(dict.fromkeys(p["reason"] for p in per if p["verdict"] != "pass"))
+    if flicker > 28:
+        verdict = "retry"
+        reasons.append(f"帧间闪烁偏高（{flicker:.1f}/255）")
+    if identity_std > 0.10:
+        reasons.append(f"身份在帧间有漂移（标准差 {identity_std:.3f}）")
+    if occ_bad:
+        verdict = "retry"
+        reasons.append(f"{len(occ_bad)} 个样帧遮挡面积超过 30%"
+                       + (f"（{'、'.join(occ_types)}）" if occ_types else ""))
+    if expr_worst >= 0.55:
+        verdict = "retry"
+        reasons.append(f"样帧表情突变（变化 {expr_worst:.2f}）")
+    defect = "occlusion" if occ_bad else ("expression" if expr_worst >= 0.55 else
+                                          worst.get("defect") or ("flicker" if flicker > 28 else ""))
+    per_frame = [{"identity": round(float(p["identity_best"]), 3),
+                  "verdict": p["verdict"], "defect": p.get("defect") or "",
+                  "reason": p.get("reason") or "",
+                  "sharpness": round(float(p["sharpness"]), 1),
+                  "seam_index": p.get("seam_index", 0.0),
+                  "color_step": p.get("color_step", 0.0),
+                  "blended_ratio": p.get("blended_ratio", 0.0),
+                  "occlusion_ratio": round(float(p.get("occlusion_ratio") or 0.0), 3),
+                  "occlusion_types": p.get("occlusion_types") or [],
+                  "occlusion_boxes": p.get("occlusion_boxes") or [],
+                  "expression_change": round(float(p.get("expression_change") or 0.0), 3)}
+                 for p in per]
+    return {"identity_best": round(max(ids), 3), "identity_min": round(min(ids), 3),
+            "identity_avg": round(float(np.mean(ids)), 3),
+            "identity_std": round(identity_std, 3),
+            "sharpness": round(float(np.mean(sharp)), 1),
+            "flicker": round(flicker, 2), "frames_checked": len(per),
+            "per_frame": per_frame, "worst_index": int(np.argmin(ids)),
+            "seam_index": max(p.get("seam_index", 0.0) for p in per),
+            "occlusion_ratio": round(max(occ_ratios), 3),
+            "occlusion_types": occ_types, "occlusion_frames": occ_bad,
+            "expression_consistency": expr_consistency,
+            "expression_worst_change": expr_worst,
+            "expression_worst_index": expr_worst_idx,
+            "expression_jump_frames": expr_jump,
+            "verdict": verdict, "defect": defect,
+            "reason": "；".join(reasons) or "逐帧质量达标", "threshold": threshold}
+
+
+# --------------------------------------------------------------------------
+# 注册
+# --------------------------------------------------------------------------
+_REGISTRY: dict[str, Engine] = {}
+
+
+def register(e: Engine) -> Engine:
+    _REGISTRY[e.spec.id] = e
+    return e
+
+
+register(FuncEngine(
+    EngineSpec("detect_faces", "人脸定位", "detect", "OpenCV YuNet（自研集成）",
+               "Apache-2.0", "找出画面里的人脸和五个关键点", ["画面"], ["人脸框", "关键点"], "很快",
+               version="YuNet 2023mar", model_key="yunet", hot_swap=True),
+    _detect, _detect_ready))
+register(FuncEngine(
+    EngineSpec("embed_identity", "人脸特征", "embed", "InsightFace ArcFace w600k_r50（模型非商业）",
+               "代码 MIT / 模型仅限研究", "提取身份特征，并判断照片是否适合当来源脸",
+               ["画面"], ["512 维特征", "清晰度", "可用性建议"], "快",
+               model_key="arcface", hot_swap=True),
+    _embed, _embed_ready))
+
+register(FuncEngine(
+    EngineSpec("swap_faces", "人脸合成", "swap", "FaceFusion inswapper_128（模型非商业）",
+               "AGPL-3.0 / 模型仅限研究", "把来源脸替换到目标人脸",
+               ["画面或帧列表", "来源照片", "目标人脸框", "可选帧下标"], ["换脸后的画面", "换了几个"], "CPU 上约 1 秒/脸",
+               version="inswapper_128 + emap", model_key="inswapper", hot_swap=True),
+    _swap, _swap_ready))
+
+register(FuncEngine(
+    EngineSpec("restore_faces", "人脸修复", "restore", "GFPGAN 1.4（TencentARC）",
+               "Apache-2.0", "把换脸后面部补清晰", ["画面"], ["更清晰的画面"], "CPU 上约 2 秒/脸",
+               version="GFPGAN 1.4 ONNX", fallback="GFPGAN 失败时单脸降级为 USM 锐化，并在结果里标注",
+               model_key="gfpgan", hot_swap=True),
+    _restore, _restore_ready))
+
+register(FuncEngine(
+    EngineSpec("blend_fusion", "画面融合", "blend", "自研颜色/光照匹配 + 羽化",
+               "本项目自有实现", "让换上去的脸和原画面肤色、亮度一致",
+               ["换脸前的画面或帧列表", "换脸后的画面", "人脸框", "可选帧下标"], ["融合后的画面"], "很快"),
+    _blend))
+
+
+def _background_ready() -> tuple[bool, str]:
+    return True, "背景处理就绪（本地 GrabCut 人像分割 + 羽化，不需要额外模型）"
+
+
+register(FuncEngine(
+    EngineSpec("replace_background", "背景替换", "background", "自研 GrabCut 人像分割 + 背景合成",
+               "本项目自有实现",
+               "按需求更换背景：模糊虚化 / 纯色 / 渐变棚拍，只改人像以外的区域",
+               ["画面", "模式", "颜色", "强度"], ["换好背景的画面", "处理说明"], "较快",
+               version="bg-1.0",
+               fallback="人像分割失败时用头肩椭圆近似，并在结果里标注"),
+    _background, _background_ready))
+
+register(FuncEngine(
+    EngineSpec("track_faces", "视频追踪", "track", "自研 IoU/中心距关联",
+               "本项目自有实现", "把跨帧的同一张脸串成同一个人",
+               ["逐帧人脸框"], ["人物轨迹", "人数"], "很快"),
+    _track))
+
+register(FuncEngine(
+    EngineSpec("evaluate_quality", "质量评估", "evaluate", "自研：ArcFace 相似度 + 清晰度",
+               "本项目自有实现", "判断换脸结果是否达标，不合格建议返工",
+               ["换脸后的画面", "来源照片"], ["相似度", "清晰度", "结论"], "快",
+               model_key="arcface", hot_swap=True),
+    _evaluate, _evaluate_ready))
+
+
+def register_external_plugins(path=None) -> list[str]:
+    """按配置注册外部插件；不修改核心代码，也不会覆盖同名内置插件。
+
+    配置不存在/为空时返回空列表，内置插件照常工作。
+    """
+    added = []
+    for e in load_external_plugins(path):
+        if not e.spec.id or e.spec.id in _REGISTRY:
+            continue
+        register(e)
+        added.append(e.spec.id)
+    return added
+
+
+# 启动时尝试加载 Models/external/plugins.json；默认没有启用的外部插件。
+EXTERNAL_ENGINES = register_external_plugins()
+
+
+def all_engines() -> list[Engine]:
+    return list(_REGISTRY.values())
+
+
+def get(engine_id: str) -> Engine:
+    if engine_id not in _REGISTRY:
+        raise KeyError(f"未知引擎：{engine_id}")
+    return _REGISTRY[engine_id]
+
+
+def describe_all() -> list[dict]:
+    return [e.describe() for e in all_engines()]
+
+
+def health_report() -> list[dict]:
+    """插件健康卡：可用性、版本、许可、失败备选，供界面/报告展示。"""
+    cards = []
+    for e in all_engines():
+        d = e.describe()
+        cards.append({"id": d["id"], "name": d["name"], "version": d["version"],
+                      "license": d["license"], "license_status": d.get("license_status", ""),
+                      "license_detail": d.get("license_detail", ""),
+                      "commercial_allowed": bool(d.get("commercial_allowed")),
+                      "blocked": bool(d.get("blocked")),
+                      "block_reason": d.get("block_reason", ""),
+                      "available": d["available"],
+                      "reason": d["reason"], "fallback": d["fallback"],
+                      "cost": d["cost"], "model_key": d.get("model_key", ""),
+                      "model_version": d.get("model_version", ""),
+                      "sha256": d.get("sha256", ""),
+                      "hot_swap": bool(d.get("hot_swap")),
+                      "model_versions": d.get("model_versions", [])})
+    return cards
+
+
+def catalog_text() -> str:
+    """给 AI 提示词用的能力清单，只写调度需要的信息。"""
+    lines = []
+    for e in all_engines():
+        d = e.describe()
+        mark = "" if d["available"] else f"（当前不可用：{d['reason']}）"
+        lines.append(f"- {d['id']}｜{d['name']}｜能力={d['capability']}｜"
+                     f"说明={d['desc']}｜开销={d['cost']}｜输入={','.join(d['inputs'])}"
+                     f"｜输出={','.join(d['outputs'])}{mark}")
+    return "\n".join(lines)
+
+

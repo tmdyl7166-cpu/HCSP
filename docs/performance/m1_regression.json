@@ -1,0 +1,78 @@
+{
+  "status": "FAIL",
+  "created_at": "2026-12-11T08:51:34",
+  "rows": [
+    {
+      "name": "performance_monitor",
+      "script": "tools/selftest_performance_monitor.py",
+      "returncode": 1,
+      "seconds": 5.8,
+      "status": "FAIL",
+      "tail": "PASS  手动 flush 写盘成功  [D:\\HC\\HCSP\\Cache\\selftest_perf\\perf_ring_20261211_084850_435731.json]\nPASS  摘要包含全部阶段字段  [[]]\nPASS  后台 Writer 自动落盘  [1 files]\nFAIL  64 次 record 不阻塞  [148.6ms]\nPASS  监控单帧开销 ≤5%  [0.32%]\nFAIL  单次 record < 100µs  [403.8µs]\n\n结果：6/8 通过，监控开销 0.32%",
+      "stderr_tail": ""
+    },
+    {
+      "name": "session_lifecycle",
+      "script": "tools/selftest_session_lifecycle.py",
+      "returncode": 0,
+      "seconds": 16.4,
+      "status": "PASS",
+      "tail": "PASS  参数切换推进代际  [1]\nPASS  Manager 缓存已清空  [0]\nPASS  Engine 旧引用暂存但不复用  [engine cache still points old]\nPASS  ensure_loaded 重新建会话  [old=2430225904464 new=2430225904752]\nPASS  Engine 缓存已刷新  [refreshed]\nPASS  加载失败返回原帧且不抛异常  [n=0 same=True]\n\n结果：6/6 通过",
+      "stderr_tail": "o\u0000v\u0000e\u0000d\u0000 \u0000f\u0000r\u0000o\u0000m\u0000 \u0000t\u0000h\u0000e\u0000 \u0000m\u0000o\u0000d\u0000e\u0000l\u0000.\u0000\u001b\u0000[\u0000m\u0000\n\u0000\u001b\u0000[\u00000\u0000;\u00009\u00003\u0000m\u00002\u00000\u00002\u00006\u0000-\u00001\u00002\u0000-\u00001\u00001\u0000 \u00000\u00008\u0000:\u00004\u00009\u0000:\u00001\u00000\u0000.\u00008\u00008\u00008\u00007\u00009\u00009\u00008\u0000 \u0000[\u0000W\u0000:\u0000o\u0000n\u0000n\u0000x\u0000r\u0000u\u0000n\u0000t\u0000i\u0000m\u0000e\u0000:\u0000,\u0000 \u0000g\u0000r\u0000a\u0000p\u0000h\u0000.\u0000c\u0000c\u0000:\u00004\u00002\u00008\u00005\u0000 \u0000o\u0000n\u0000n\u0000x\u0000r\u0000u\u0000n\u0000t\u0000i\u0000m\u0000e\u0000:\u0000:\u0000G\u0000r\u0000a\u0000p\u0000h\u0000:\u0000:\u0000C\u0000l\u0000e\u0000a\u0000n\u0000U\u0000n\u0000u\u0000s\u0000e\u0000d\u0000I\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000s\u0000A\u0000n\u0000d\u0000N\u0000o\u0000d\u0000e\u0000A\u0000r\u0000g\u0000s\u0000]\u0000 \u0000R\u0000e\u0000m\u0000o\u0000v\u0000i\u0000n\u0000g\u0000 \u0000i\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000 \u0000'\u0000i\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000'\u0000.\u0000 \u0000I\u0000t\u0000 \u0000i\u0000s\u0000 \u0000n\u0000o\u0000t\u0000 \u0000u\u0000s\u0000e\u0000d\u0000 \u0000b\u0000y\u0000 \u0000a\u0000n\u0000y\u0000 \u0000n\u0000o\u0000d\u0000e\u0000 \u0000a\u0000n\u0000d\u0000 \u0000s\u0000h\u0000o\u0000u\u0000l\u0000d\u0000 \u0000b\u0000e\u0000 \u0000r\u0000e\u0000m\u0000o\u0000v\u0000e\u0000d\u0000 \u0000f\u0000r\u0000o\u0000m\u0000 \u0000t\u0000h\u0000e\u0000 \u0000m\u0000o\u0000d\u0000e\u0000l\u0000.\u0000\u001b\u0000[\u0000m\u0000\n\u0000"
+    },
+    {
+      "name": "identity_multifactor",
+      "script": "tools/selftest_identity.py",
+      "returncode": 0,
+      "seconds": 0.4,
+      "status": "PASS",
+      "tail": "PASS  高余弦 -> ok  [{'cosine': 0.8, 'threshold': 0.45, 'yaw': 0.003, 'pitch': -0.005, 'roll_deg': -0.32, 'pose_score': 0.0, 'alignment_error': 0.0, 'occlusion': 0.0, 'face_size': 112.0, 'evidence_score': 0.8, 'verdict': 'ok', 'strong': False, 'reasons': []}]\nPASS  高质量 + 低余弦 -> 强证据返工  [{'cosine': 0.2, 'threshold': 0.45, 'yaw': 0.003, 'pitch': -0.005, 'roll_deg': -0.32, 'pose_score': 0.0, 'alignment_error': 0.0, 'occlusion': 0.0, 'face_size': 112.0, 'evidence_score': 0.2, 'verdict': 'suspect_loss', 'strong': True, 'reasons': ['身份相似度 0.200 低于阈值 0.45']}]\nPASS  低余弦 + 高遮挡 -> 只疑似不返工  [{'cosine': 0.2, 'threshold': 0.45, 'yaw': 0.003, 'pitch': -0.005, 'roll_deg': -0.32, 'pose_score': 0.0, 'alignment_error': 0.0, 'occlusion': 0.65, 'face_size': 112.0, 'evidence_score': 0.135, 'verdict': 'suspect_loss', 'strong': False, 'reasons': ['遮挡证据 65%', '身份相似度 0.200 低于阈值 0.45']}]\nPASS  低余弦 + 侧脸 -> 只疑似不返工  [{'cosine': 0.2, 'threshold': 0.45, 'yaw': 0.457, 'pitch': -0.005, 'roll_deg': -0.32, 'pose_score': 1.0, 'alignment_error': 0.0908, 'occlusion': 0.0, 'face_size': 112.0, 'evidence_score': 0.022, 'verdict': 'suspect_loss', 'strong': False, 'reasons': ['姿态偏转（偏航 +0.46，滚转 -0.3°）', '五点对齐残差 0.091', '身份相似度 0.200 低于阈值 0.45']}]\nPASS  低余弦 + 小脸 -> 只疑似不返工  [{'cosine': 0.2, 'threshold': 0.45, 'yaw': 0.003, 'pitch': -0.005, 'roll_deg': -0.32, 'pose_score': 0.0, 'alignment_error': 0.0, 'occlusion': 0.0, 'face_size': 32.0, 'evidence_score': 0.083, 'verdict': 'suspect_loss', 'strong': False, 'reasons': ['人脸偏小（32px）', '身份相似度 0.200 低于阈值 0.45']}]\nPASS  略低于阈值 0.01 -> 不触发返工  [{'cosine': 0.44, 'threshold': 0.45, 'yaw': 0.003, 'pitch': -0.005, 'roll_deg': -0.32, 'pose_score': 0.0, 'alignment_error': 0.0, 'occlusion': 0.0, 'face_size': 112.0, 'evidence_score': 0.44, 'verdict': 'suspect_loss', 'strong': False, 'reasons': ['身份相似度 0.440 低于阈值 0.45']}]\n\n结果：7/7 通过；输出 D:\\HC\\HCSP\\docs\\performance\\identity_multifactor.json",
+      "stderr_tail": ""
+    },
+    {
+      "name": "gfpgan_gate",
+      "script": "tools/selftest_gfpgan_gate.py",
+      "returncode": 0,
+      "seconds": 9.6,
+      "status": "PASS",
+      "tail": "PASS  遮挡样本遮挡分 >0.45  [1.00]\nPASS  遮挡时跳过修复  [{'mode': 'offline', 'frame_index': 1, 'faces': 1, 'restore_skipped': 1, 'restore_failed': 0, 'restore_error': '', 'stage_ms': {'detect_ms': 0.0, 'track_ms': 0.0, 'align_ms': 0.61, 'swap_ms': 1838.02, 'blend_ms': 188.63, 'restore_ms': 0.0}}]\nPASS  跳过修复不加载 GFPGAN  [dict_keys(['arcface', 'inswapper'])]\nPASS  未开启修复不加载 GFPGAN  [dict_keys(['arcface', 'inswapper'])]\n\n结果：4/4 通过；输出 D:\\HC\\HCSP\\docs\\performance\\gfpgan_gate.json",
+      "stderr_tail": "o\u0000v\u0000e\u0000d\u0000 \u0000f\u0000r\u0000o\u0000m\u0000 \u0000t\u0000h\u0000e\u0000 \u0000m\u0000o\u0000d\u0000e\u0000l\u0000.\u0000\u001b\u0000[\u0000m\u0000\n\u0000\u001b\u0000[\u00000\u0000;\u00009\u00003\u0000m\u00002\u00000\u00002\u00006\u0000-\u00001\u00002\u0000-\u00001\u00001\u0000 \u00000\u00008\u0000:\u00004\u00009\u0000:\u00001\u00005\u0000.\u00008\u00006\u00004\u00006\u00000\u00001\u00003\u0000 \u0000[\u0000W\u0000:\u0000o\u0000n\u0000n\u0000x\u0000r\u0000u\u0000n\u0000t\u0000i\u0000m\u0000e\u0000:\u0000,\u0000 \u0000g\u0000r\u0000a\u0000p\u0000h\u0000.\u0000c\u0000c\u0000:\u00004\u00002\u00008\u00005\u0000 \u0000o\u0000n\u0000n\u0000x\u0000r\u0000u\u0000n\u0000t\u0000i\u0000m\u0000e\u0000:\u0000:\u0000G\u0000r\u0000a\u0000p\u0000h\u0000:\u0000:\u0000C\u0000l\u0000e\u0000a\u0000n\u0000U\u0000n\u0000u\u0000s\u0000e\u0000d\u0000I\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000s\u0000A\u0000n\u0000d\u0000N\u0000o\u0000d\u0000e\u0000A\u0000r\u0000g\u0000s\u0000]\u0000 \u0000R\u0000e\u0000m\u0000o\u0000v\u0000i\u0000n\u0000g\u0000 \u0000i\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000 \u0000'\u0000i\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000'\u0000.\u0000 \u0000I\u0000t\u0000 \u0000i\u0000s\u0000 \u0000n\u0000o\u0000t\u0000 \u0000u\u0000s\u0000e\u0000d\u0000 \u0000b\u0000y\u0000 \u0000a\u0000n\u0000y\u0000 \u0000n\u0000o\u0000d\u0000e\u0000 \u0000a\u0000n\u0000d\u0000 \u0000s\u0000h\u0000o\u0000u\u0000l\u0000d\u0000 \u0000b\u0000e\u0000 \u0000r\u0000e\u0000m\u0000o\u0000v\u0000e\u0000d\u0000 \u0000f\u0000r\u0000o\u0000m\u0000 \u0000t\u0000h\u0000e\u0000 \u0000m\u0000o\u0000d\u0000e\u0000l\u0000.\u0000\u001b\u0000[\u0000m\u0000\n\u0000"
+    },
+    {
+      "name": "degradation",
+      "script": "tools/selftest_degradation.py",
+      "returncode": 0,
+      "seconds": 2.8,
+      "status": "PASS",
+      "tail": "PASS  关闭质量门禁后不强行回退  [gate=False fallbacks=0]\nPASS  key_every 固定全图回退生效  [adaptive_full=1 fixed_full=3]\nPASS  关闭时域融合设置生效  [temporal=False]\nPASS  开启时域融合设置生效  [temporal=True]\nPASS  关闭监控后不写日志  [path=None files=0]\nPASS  设置页 ORT 参数映射正确  [RuntimeConfig(execution_mode='parallel', intra_op_threads=4, inter_op_threads=1, enable_mem_pattern=True, providers=('TensorrtExecutionProvider', 'CUDAExecutionProvider', 'CPUExecutionProvider'))]\n\n结果：12/12 通过；输出 D:\\HC\\HCSP\\docs\\performance\\degradation.json",
+      "stderr_tail": ""
+    },
+    {
+      "name": "realtime_tracking",
+      "script": "tools/selftest_realtime_tracking.py",
+      "returncode": 0,
+      "seconds": 10.0,
+      "status": "PASS",
+      "tail": "PASS  身份跳变 ≤2 次  [jumps=0]\nPASS  实时链路 mode=realtime  [realtime]\nPASS  实时链路 4 帧全部产出  [4]\nPASS  实时链路无异常\nPASS  TrackedDetector 已接入实时链路  [4]\nPASS  实时模式强制关闭修复  [False]\n\n结果：12/12 通过；输出 D:\\HC\\HCSP\\docs\\performance\\realtime_tracking.json",
+      "stderr_tail": "o\u0000v\u0000e\u0000d\u0000 \u0000f\u0000r\u0000o\u0000m\u0000 \u0000t\u0000h\u0000e\u0000 \u0000m\u0000o\u0000d\u0000e\u0000l\u0000.\u0000\u001b\u0000[\u0000m\u0000\n\u0000\u001b\u0000[\u00000\u0000;\u00009\u00003\u0000m\u00002\u00000\u00002\u00006\u0000-\u00001\u00002\u0000-\u00001\u00001\u0000 \u00000\u00008\u0000:\u00004\u00009\u0000:\u00002\u00007\u0000.\u00000\u00003\u00000\u00005\u00009\u00000\u00003\u0000 \u0000[\u0000W\u0000:\u0000o\u0000n\u0000n\u0000x\u0000r\u0000u\u0000n\u0000t\u0000i\u0000m\u0000e\u0000:\u0000,\u0000 \u0000g\u0000r\u0000a\u0000p\u0000h\u0000.\u0000c\u0000c\u0000:\u00004\u00002\u00008\u00005\u0000 \u0000o\u0000n\u0000n\u0000x\u0000r\u0000u\u0000n\u0000t\u0000i\u0000m\u0000e\u0000:\u0000:\u0000G\u0000r\u0000a\u0000p\u0000h\u0000:\u0000:\u0000C\u0000l\u0000e\u0000a\u0000n\u0000U\u0000n\u0000u\u0000s\u0000e\u0000d\u0000I\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000s\u0000A\u0000n\u0000d\u0000N\u0000o\u0000d\u0000e\u0000A\u0000r\u0000g\u0000s\u0000]\u0000 \u0000R\u0000e\u0000m\u0000o\u0000v\u0000i\u0000n\u0000g\u0000 \u0000i\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000 \u0000'\u0000i\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000'\u0000.\u0000 \u0000I\u0000t\u0000 \u0000i\u0000s\u0000 \u0000n\u0000o\u0000t\u0000 \u0000u\u0000s\u0000e\u0000d\u0000 \u0000b\u0000y\u0000 \u0000a\u0000n\u0000y\u0000 \u0000n\u0000o\u0000d\u0000e\u0000 \u0000a\u0000n\u0000d\u0000 \u0000s\u0000h\u0000o\u0000u\u0000l\u0000d\u0000 \u0000b\u0000e\u0000 \u0000r\u0000e\u0000m\u0000o\u0000v\u0000e\u0000d\u0000 \u0000f\u0000r\u0000o\u0000m\u0000 \u0000t\u0000h\u0000e\u0000 \u0000m\u0000o\u0000d\u0000e\u0000l\u0000.\u0000\u001b\u0000[\u0000m\u0000\n\u0000"
+    },
+    {
+      "name": "backend_matrix",
+      "script": "tools/selftest_backend.py",
+      "returncode": 0,
+      "seconds": 3.5,
+      "status": "PASS",
+      "tail": "CUDA     BLOCKED  init=Nonems p50=Nonems actual=[] nodes={} CUDAExecutionProvider 不在 ORT 可用后端列表，本机无法验证\nTensorRT BLOCKED  init=Nonems p50=Nonems actual=[] nodes={} TensorrtExecutionProvider 不在 ORT 可用后端列表，本机无法验证\nDML      BLOCKED  init=Nonems p50=Nonems actual=[] nodes={} DmlExecutionProvider 不在 ORT 可用后端列表，本机无法验证\nCPU      PASS     init=1096.7ms p50=73.94ms actual=['CPUExecutionProvider'] nodes={'CPUExecutionProvider': 204} \n\n总状态：PASS；输出 D:\\HC\\HCSP\\docs\\performance\\backend_matrix.json",
+      "stderr_tail": ""
+    },
+    {
+      "name": "ort_baseline",
+      "script": "tools/selftest_ort_perf.py",
+      "returncode": 1,
+      "seconds": 144.8,
+      "status": "FAIL",
+      "tail": "  TAIL_NOISE {'label': 'parallel_intra4', 'old_p95': 67.4, 'new_p95': 78.72, 'p95_delta_percent': 16.8, 'p50_delta_percent': -1.87}\n  TAIL_NOISE {'label': 'parallel_intra8', 'old_p95': 52.91, 'new_p95': 148.38, 'p95_delta_percent': 180.44, 'p50_delta_percent': -9.97}\n  MEM arcface pattern=False create=11044.4ms p50=44.39ms status=PASS \n  MEM arcface pattern=True create=650.6ms p50=46.06ms status=PASS \n  MEM inswapper pattern=False create=1980.9ms p50=626.8ms status=PASS \n  MEM inswapper pattern=True create=3032.4ms p50=580.38ms status=PASS \n  MEM gfpgan pattern=False create=2227.6ms p50=Nonems status=SESSION_ONLY 只验证会话创建，不做推理（GFPGAN 512 CPU 单帧约 86 秒）\n  MEM gfpgan pattern=True create=794.0ms p50=Nonems status=SESSION_ONLY 只验证会话创建，不做推理（GFPGAN 512 CPU 单帧约 86 秒）",
+      "stderr_tail": "o\u0000v\u0000e\u0000d\u0000 \u0000f\u0000r\u0000o\u0000m\u0000 \u0000t\u0000h\u0000e\u0000 \u0000m\u0000o\u0000d\u0000e\u0000l\u0000.\u0000\u001b\u0000[\u0000m\u0000\n\u0000\u001b\u0000[\u00000\u0000;\u00009\u00003\u0000m\u00002\u00000\u00002\u00006\u0000-\u00001\u00002\u0000-\u00001\u00001\u0000 \u00000\u00008\u0000:\u00005\u00001\u0000:\u00002\u00008\u0000.\u00003\u00007\u00004\u00008\u00002\u00004\u00002\u0000 \u0000[\u0000W\u0000:\u0000o\u0000n\u0000n\u0000x\u0000r\u0000u\u0000n\u0000t\u0000i\u0000m\u0000e\u0000:\u0000,\u0000 \u0000g\u0000r\u0000a\u0000p\u0000h\u0000.\u0000c\u0000c\u0000:\u00004\u00002\u00008\u00005\u0000 \u0000o\u0000n\u0000n\u0000x\u0000r\u0000u\u0000n\u0000t\u0000i\u0000m\u0000e\u0000:\u0000:\u0000G\u0000r\u0000a\u0000p\u0000h\u0000:\u0000:\u0000C\u0000l\u0000e\u0000a\u0000n\u0000U\u0000n\u0000u\u0000s\u0000e\u0000d\u0000I\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000s\u0000A\u0000n\u0000d\u0000N\u0000o\u0000d\u0000e\u0000A\u0000r\u0000g\u0000s\u0000]\u0000 \u0000R\u0000e\u0000m\u0000o\u0000v\u0000i\u0000n\u0000g\u0000 \u0000i\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000 \u0000'\u0000i\u0000n\u0000i\u0000t\u0000i\u0000a\u0000l\u0000i\u0000z\u0000e\u0000r\u0000'\u0000.\u0000 \u0000I\u0000t\u0000 \u0000i\u0000s\u0000 \u0000n\u0000o\u0000t\u0000 \u0000u\u0000s\u0000e\u0000d\u0000 \u0000b\u0000y\u0000 \u0000a\u0000n\u0000y\u0000 \u0000n\u0000o\u0000d\u0000e\u0000 \u0000a\u0000n\u0000d\u0000 \u0000s\u0000h\u0000o\u0000u\u0000l\u0000d\u0000 \u0000b\u0000e\u0000 \u0000r\u0000e\u0000m\u0000o\u0000v\u0000e\u0000d\u0000 \u0000f\u0000r\u0000o\u0000m\u0000 \u0000t\u0000h\u0000e\u0000 \u0000m\u0000o\u0000d\u0000e\u0000l\u0000.\u0000\u001b\u0000[\u0000m\u0000\n\u0000"
+    }
+  ]
+}

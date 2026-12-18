@@ -1,0 +1,178 @@
+"""发布前自检：确认“除 Ollama 与 Ollama 大模型外，全部随包内置”。
+
+检查项：
+1. 8 个随包模型/清单文件齐全，``versions.json`` 的 SHA256 与体积一致；
+2. ``inswapper_emap.npy`` 与 OpenCV 人脸检测文件齐全；
+3. 随包静态 ffmpeg 可执行，且优先于系统 PATH；
+4. OBS 虚拟摄像头 DLL、功能说明书、许可清单齐全；
+5. 主程序/安装器 spec 仍会收集 imageio-ffmpeg、vendor 与 Models；
+6. 运行时模型安装入口不包含 download/urlopen 调用（不会偷偷联网）。
+
+用法：
+    .\\.venv\\Scripts\\python.exe -m tools.verify_bundled_assets
+    .\\.venv\\Scripts\\python.exe -m tools.verify_bundled_assets --json
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.stamp_model_hashes import MANIFEST, MODELS, resolve, sha256_file  # noqa: E402
+
+EXPECTED_MODELS = (
+    "face_detection_yunet_2023mar.onnx",
+    "insightface/arcface_w600k_r50.onnx",
+    "inswapper_128.onnx",
+    "gfpgan_1.4.onnx",
+)
+EXPECTED_EXTRA = (
+    "inswapper_emap.npy",
+    "opencv_faces/deploy.prototxt",
+    "opencv_faces/res10_300x300_ssd_iter_140000.caffemodel",
+)
+
+results: list[dict] = []
+
+
+def check(ok: bool, name: str, detail: str) -> None:
+    results.append({"ok": bool(ok), "name": name, "detail": str(detail)})
+    print(("  PASS  " if ok else "  FAIL  ") + f"{name}：{detail}")
+
+
+def _sha(path: Path) -> str:
+    try:
+        return sha256_file(path)
+    except Exception as exc:
+        return f"读取失败：{exc}"
+
+
+def check_models() -> None:
+    data = json.loads(MANIFEST.read_text("utf-8"))
+    entries = {}
+    for key, block in sorted((data.get("models") or {}).items()):
+        for ver in block.get("versions") or []:
+            entries[key] = ver
+    for rel in EXPECTED_MODELS:
+        key = next((k for k, v in entries.items() if str(v.get("path", "")).endswith(rel)),
+                   "")
+        if not key:
+            check(False, f"模型清单 {rel}", "versions.json 未登记")
+            continue
+        ver = entries[key]
+        path = resolve(str(ver.get("path") or ""))
+        if not path.is_file():
+            check(False, f"随包模型 {key}", f"文件缺失：{path}")
+            continue
+        digest = _sha(path)
+        size = path.stat().st_size
+        expected = str(ver.get("sha256") or "")
+        expected_size = int(ver.get("size") or 0)
+        check(bool(expected), f"SHA256 {key}",
+              "已回填" if expected else "为空，请运行 tools.stamp_model_hashes")
+        check(expected.lower() == digest.lower(), f"哈希一致 {key}",
+              "一致" if expected.lower() == digest.lower()
+              else f"清单 {expected[:12]}… / 实际 {digest[:12]}…")
+        check(expected_size == size, f"体积一致 {key}",
+              f"{size / 1048576:.1f} MB" if expected_size == size
+              else f"清单 {expected_size} / 实际 {size}")
+
+    for rel in EXPECTED_EXTRA:
+        path = MODELS / rel
+        if not path.is_file():
+            check(False, f"随包资源 {rel}", "文件缺失")
+            continue
+        check(path.stat().st_size > 1024, f"随包资源 {rel}",
+              f"{path.stat().st_size / 1048576:.1f} MB")
+
+
+def check_tools() -> None:
+    from app.core import audio
+    exe = audio.ffmpeg_exe()
+    path = Path(exe) if exe else None
+    check(bool(path and path.is_file()), "静态 ffmpeg", exe or "未找到")
+    bundled = bool(path and "imageio_ffmpeg" in str(path).lower())
+    check(bundled, "ffmpeg 优先随包",
+          "imageio-ffmpeg" if bundled else f"落到系统路径：{exe}")
+    if path and path.is_file():
+        try:
+            p = subprocess.run([str(path), "-version"], capture_output=True, text=True,
+                               timeout=15)
+            first = (p.stdout or p.stderr or "").splitlines()[:1]
+            check(p.returncode == 0 and bool(first), "ffmpeg 可执行",
+                  first[0] if first else f"返回码 {p.returncode}")
+        except Exception as exc:
+            check(False, "ffmpeg 可执行", f"调用失败：{exc}")
+
+    dll = ROOT / "vendor" / "obs-virtualcam" / "obs-virtualcam-module64.dll"
+    check(dll.is_file() and dll.stat().st_size > 0, "OBS 虚拟摄像头 DLL",
+          f"{dll.stat().st_size} 字节" if dll.is_file() else "文件缺失")
+    for rel in ("app/resources/功能说明书.html", "app/resources/licenses/manifest.json"):
+        path = ROOT / rel
+        check(path.is_file(), f"内置资源 {rel}", "存在" if path.is_file() else "文件缺失")
+
+
+def check_packaging() -> None:
+    app_spec = (ROOT / "packaging" / "app.spec").read_text("utf-8")
+    check('collect_data_files("imageio_ffmpeg")' in app_spec,
+          "app.spec 收集 imageio-ffmpeg", "已配置")
+    check('"vendor" / "obs-virtualcam"' in app_spec, "app.spec 收集虚拟摄像头", "已配置")
+    installer_spec = (ROOT / "packaging" / "installer.spec").read_text("utf-8")
+    check('PAYLOAD / "Models"' in installer_spec, "installer.spec 收集 Models", "已配置")
+
+    ns = runpy.run_path(str(ROOT / "packaging" / "build_release.py"))
+    bundled = set(ns.get("MODEL_BUNDLE_FILES") or ())
+    expected = {"Models/versions.json", "Models/inswapper_emap.npy"}
+    expected |= {f"Models/{rel}" for rel in EXPECTED_MODELS}
+    expected |= {f"Models/{rel}" for rel in EXPECTED_EXTRA if rel.startswith("opencv_faces/")}
+    missing = sorted(expected - bundled)
+    check(not missing, "build_release 随包清单",
+          "齐全" if not missing else "缺少：" + "、".join(missing))
+
+
+def check_runtime_policy() -> None:
+    from app.core import model_install
+    check(model_install.RUNTIME_DOWNLOADS is False, "运行时下载开关", "已关闭")
+    for fn in (model_install.install_swap, model_install.install_restore,
+               model_install.install_detection):
+        names = set(fn.__code__.co_names)
+        bad = names & {"download", "urlopen", "urlretrieve", "Request"}
+        check(not bad, f"{fn.__name__} 不联网",
+              "未引用下载函数" if not bad else f"仍引用：{bad}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="校验随包资源与离线策略")
+    parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    args = parser.parse_args()
+
+    print(f"随包资源自检：{ROOT}")
+    check_models()
+    check_tools()
+    check_packaging()
+    check_runtime_policy()
+
+    failed = [r for r in results if not r["ok"]]
+    if args.json:
+        print(json.dumps({"ok": not failed, "total": len(results),
+                          "failed": failed, "results": results},
+                         ensure_ascii=False, indent=2))
+    print(f"\n结果：{len(results) - len(failed)}/{len(results)} 通过")
+    if failed:
+        print("未通过项：")
+        for row in failed:
+            print(f"  - {row['name']}：{row['detail']}")
+        return 1
+    print("结论：除 Ollama 与 Ollama 大模型外，随包资源齐全，运行时不下载。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,246 @@
+"""跨设备硬件画像与 AI 使用方式推荐。
+
+只回答两个问题：
+1. 这台电脑的内存、CPU、显卡处于什么档位；
+2. 语言模型更适合放在本机，还是走云端 API。
+
+注意：这里推荐的是“语言模型/需求理解”的放置方式。换脸、修复等图像处理
+必须在本机运行，云端 API 不能替代，推荐文案里必须说明这一点。
+"""
+from __future__ import annotations
+
+import os
+import platform
+import subprocess
+from dataclasses import dataclass
+from functools import lru_cache
+
+from .gpu import probe as gpu_probe
+
+_CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+TIER_LABELS = {
+    "high": "高性能",
+    "low": "轻量",
+    "unknown": "未识别",
+}
+
+
+def total_memory_gb() -> float:
+    """读取物理内存，Windows/Linux/macOS 都可回退，不依赖第三方库。"""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            st = MEMORYSTATUSEX()
+            st.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
+                return round(st.ullTotalPhys / 1073741824, 1)
+        except Exception:
+            pass
+    if sys_platform() == "linux":
+        try:
+            for line in open("/proc/meminfo", "r", encoding="utf-8"):
+                if line.startswith("MemTotal:"):
+                    return round(int(line.split()[1]) / 1048576, 1)
+        except Exception:
+            pass
+    if sys_platform() == "darwin":
+        try:
+            out = subprocess.run(
+                ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True,
+                timeout=2, creationflags=_CREATE_NO_WINDOW)
+            return round(int((out.stdout or "0").strip()) / 1073741824, 1)
+        except Exception:
+            pass
+    return 0.0
+
+
+def sys_platform() -> str:
+    return "windows" if os.name == "nt" else ("macos" if platform.system() == "Darwin"
+                                               else "linux")
+
+
+def _cpu_name() -> str:
+    text = (platform.processor() or platform.machine() or "").strip()
+    return text[:80]
+
+
+@dataclass(frozen=True)
+class HardwareProfile:
+    ram_gb: float
+    cpu_cores: int
+    cpu_name: str
+    gpu_name: str
+    vram_gb: float
+    cuda: bool
+    os_name: str
+    tier: str
+
+    @property
+    def tier_label(self) -> str:
+        return TIER_LABELS.get(self.tier, "未识别")
+
+    @property
+    def summary(self) -> str:
+        parts: list[str] = []
+        if self.ram_gb:
+            parts.append(f"{self.ram_gb:.1f} GB 内存")
+        else:
+            parts.append("内存大小未知")
+        if self.cpu_cores:
+            parts.append(f"{self.cpu_cores} 核 CPU")
+        if self.cuda:
+            gpu = self.gpu_name or "NVIDIA 显卡"
+            vram = f"{self.vram_gb:.1f} GB 显存" if self.vram_gb else "显存未知"
+            parts.append(f"{gpu} · {vram} · 显卡加速")
+        elif self.gpu_name and self.gpu_name != "未知显卡":
+            parts.append(f"{self.gpu_name} · 处理器模式")
+        else:
+            parts.append("未检测到显卡信息 · 处理器模式")
+        return " · ".join(parts)
+
+    @property
+    def cpu_text(self) -> str:
+        return f"{self.cpu_cores} 核" + (f" · {self.cpu_name}" if self.cpu_name else "")
+
+
+def classify(ram_gb: float, cpu_cores: int, vram_gb: float = 0.0,
+             cuda: bool = False) -> str:
+    """纯函数：按“能否舒服地在本机跑语言模型”分档。
+
+    high：16 GB 内存 + 8 核以上；或 12 GB 内存 + 6 核以上 + 6 GB 以上 NVIDIA 显存。
+    low：其余可识别配置。无法读取内存或 CPU 时返回 unknown，不做武断推荐。
+    """
+    try:
+        ram = float(ram_gb or 0)
+        cores = int(cpu_cores or 0)
+        vram = float(vram_gb or 0)
+    except (TypeError, ValueError):
+        return "unknown"
+    if ram <= 0 or cores <= 0:
+        return "unknown"
+    if ram >= 16 and cores >= 8:
+        return "high"
+    if ram >= 12 and cores >= 6 and (vram >= 8 or (cuda and vram >= 6)):
+        return "high"
+    return "low"
+
+
+@lru_cache(maxsize=1)
+def detect() -> HardwareProfile:
+    """探测当前电脑；结果缓存，换电脑或换显卡后重启程序即可重新识别。"""
+    info = gpu_probe()
+    try:
+        vram = float(info.get("vram_gb") or 0)
+    except (TypeError, ValueError):
+        vram = 0.0
+    cuda = str(info.get("device") or "").upper() == "CUDA"
+    ram = total_memory_gb()
+    cores = int(os.cpu_count() or 0)
+    return HardwareProfile(
+        ram_gb=ram,
+        cpu_cores=cores,
+        cpu_name=_cpu_name(),
+        gpu_name=str(info.get("gpu_name") or ""),
+        vram_gb=vram,
+        cuda=cuda,
+        os_name=platform.platform(terse=True),
+        tier=classify(ram, cores, vram, cuda),
+    )
+
+
+def refresh() -> HardwareProfile:
+    """显式重新探测（例如插上外置显卡后）。"""
+    detect.cache_clear()
+    gpu_probe.cache_clear()
+    return detect()
+
+
+@dataclass(frozen=True)
+class Recommendation:
+    profile: HardwareProfile
+    provider: str          # 实际可用的 provider：local / cloud
+    preferred: str         # 这台电脑更适合：local / cloud
+    title: str
+    detail: str
+    needs_cloud_key: bool  # 推荐云端但还没配置 Key；此时自动模式会回退本机
+
+    @property
+    def using_cloud(self) -> bool:
+        return self.provider == "cloud"
+
+    @property
+    def provider_label(self) -> str:
+        return "云端 API" if self.using_cloud else "本机模型"
+
+
+def recommendation(has_cloud_key: bool) -> Recommendation:
+    """给“自动模式”和模型中心用的推荐结论。"""
+    p = detect()
+
+    if p.tier == "high":
+        return Recommendation(
+            profile=p,
+            provider="local",
+            preferred="local",
+            title="建议使用本机模型",
+            detail=(f"{p.summary}。这台电脑可以舒服地在本机运行语言模型，"
+                    "需求理解和方案生成不依赖网络，素材也不出电脑。"
+                    "换脸和修复仍在本机运行；如果同时处理视频觉得显卡吃紧，"
+                    "可以临时切到云端，把显存让给图像处理。"),
+            needs_cloud_key=False,
+        )
+
+    if p.tier == "low":
+        if has_cloud_key:
+            return Recommendation(
+                profile=p,
+                provider="cloud",
+                preferred="cloud",
+                title="建议使用云端 API",
+                detail=(f"{p.summary}。这台电脑更适合把需求理解、方案生成和结果检查"
+                        "交给云端，减少内存占用。换脸和修复仍在本机运行，"
+                        "处理速度取决于本机 CPU/显卡。已检测到 API Key，"
+                        "自动模式会使用云端。"),
+                needs_cloud_key=False,
+            )
+        return Recommendation(
+            profile=p,
+            provider="local",
+            preferred="cloud",
+            title="建议使用云端 API（待配置）",
+            detail=(f"{p.summary}。这台电脑更适合把需求理解、方案生成和结果检查"
+                    "交给云端，减少内存占用。换脸和修复仍在本机运行。"
+                    "目前还没有配置 API Key，自动模式会先临时使用本机模型；"
+                    "配置好云端后会自动切过去。"),
+            needs_cloud_key=True,
+        )
+
+    return Recommendation(
+        profile=p,
+        provider="local",
+        preferred="local",
+        title="暂时保持本机模式",
+        detail=("没有读到完整的内存或 CPU 信息，先保持本机模式，不影响已有功能。"
+                "可以在模型中心手动选择使用方式。"),
+        needs_cloud_key=False,
+    )
+
+
+def short_line(has_cloud_key: bool) -> str:
+    rec = recommendation(has_cloud_key)
+    return f"{rec.title} · {rec.profile.tier_label}配置"

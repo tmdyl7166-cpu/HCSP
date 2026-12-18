@@ -1,0 +1,177 @@
+"""全局路径与版本定义。
+
+约定：
+- 源码运行时：项目根目录 = 本文件向上两级。
+- 打包运行时：只读资源在 PyInstaller 临时解包目录，可写数据在 EXE 所在目录。
+- 所有业务目录都由 ``APP_ROOT`` 相对派生，源码与脚本中不再写死盘符。
+"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+
+APP_NAME = "夜灵 AI Face Studio"
+APP_SUBTITLE = "Local AI Media Workspace"
+APP_VERSION = "5.2.1"
+APP_BUILD_DATE = "2026-12-13"
+APP_ORGANIZATION = "NightSpirit Studio"
+
+
+def _source_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def _frozen_root() -> Path:
+    # sys.executable 指向安装后的 EXE，而不是 onefile 的临时解包目录。
+    return Path(sys.executable).resolve().parent
+
+
+def _resolve_app_root() -> Path:
+    override = os.environ.get("HCSP_HOME", "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    return _frozen_root() if getattr(sys, "frozen", False) else _source_root()
+
+
+APP_ROOT = _resolve_app_root()
+
+# 只读资源根：源码时为项目根目录；onefile 时为临时解包目录。
+# 注意：HCSP_HOME 只改变可写数据目录（APP_ROOT），不能改变只读资源位置，
+# 否则源码模式下设置 HCSP_HOME 会让 assets/app/resources 全部找不到。
+BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", _source_root())).resolve()
+
+RESOURCES_DIR = BUNDLE_ROOT / "app" / "resources"
+ASSETS_DIR = BUNDLE_ROOT / "assets"
+VENDOR_DIR = APP_ROOT / "vendor"
+
+PROJECTS_DIR = APP_ROOT / "Projects"
+MODELS_DIR = APP_ROOT / "Models"
+CACHE_DIR = APP_ROOT / "Cache"
+SETTINGS_DIR = APP_ROOT / "Settings"
+BACKUPS_DIR = APP_ROOT / "Backups"
+LOGS_DIR = APP_ROOT / "Logs"
+OUTPUTS_DIR = APP_ROOT / "Outputs"
+TEMP_DIR = CACHE_DIR / "tmp"
+
+SETTINGS_FILE = SETTINGS_DIR / "app.json"
+TASK_STATE_FILE = SETTINGS_DIR / "task_state.json"
+HEALTH_LOG = LOGS_DIR / "health.log"
+LICENSE_FILE = SETTINGS_DIR / "license.dat"
+
+
+def resource_path(*parts: str) -> Path:
+    """返回只读资源路径，例如 ``resource_path("icon.png")``。"""
+    return RESOURCES_DIR.joinpath(*parts)
+
+
+def display_text(text: object) -> str:
+    """把界面/错误里出现的本机绝对路径压成相对路径，避免换机后误读。"""
+    value = str(text or "")
+    for name, folder in (("Models", MODELS_DIR), ("Outputs", OUTPUTS_DIR),
+                         ("Projects", PROJECTS_DIR), ("Settings", SETTINGS_DIR),
+                         ("Logs", LOGS_DIR), ("Cache", CACHE_DIR)):
+        value = value.replace(str(folder), name)
+        value = value.replace(str(folder).replace("\\", "/"), name + "/")
+    value = value.replace(str(APP_ROOT), "项目根目录")
+    value = re.sub(
+        r"[A-Za-z]:[\\/](?:[^\\/\r\n]+[\\/])*?(Models|Outputs|Projects|Settings|Logs|Cache)[\\/]",
+        r"\1/", value)
+    return value
+
+
+def ensure_dirs() -> None:
+    for d in (PROJECTS_DIR, MODELS_DIR, CACHE_DIR, SETTINGS_DIR, BACKUPS_DIR,
+              LOGS_DIR, OUTPUTS_DIR, TEMP_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+VENDOR_MODULE_DIR = "obs-virtualcam"
+VENDOR_MODULE_DLL = "obs-virtualcam-module64.dll"
+VENDOR_HASH_FILE = "sha256.txt"
+
+
+def sha256_file(path: Path, chunk: int = 1048576) -> str:
+    """分块计算 SHA256；模型/DLL 可能上百 MB，不能整块读入内存。"""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            buf = f.read(chunk)
+            if not buf:
+                break
+            h.update(buf)
+    return h.hexdigest()
+
+
+def _vendor_hash_map(directory: Path) -> dict[str, str]:
+    """读取 ``sha256.txt``（每行 ``<sha256>  <文件名>``），返回文件名 → 哈希。"""
+    out: dict[str, str] = {}
+    try:
+        for line in (directory / VENDOR_HASH_FILE).read_text("utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split()
+            if len(parts) >= 2:
+                out[parts[-1].lstrip("*")] = parts[0].lower()
+    except Exception:
+        pass
+    return out
+
+
+def expected_vendor_hash(name: str = VENDOR_MODULE_DLL) -> str:
+    """随包声明的虚拟摄像头 DLL SHA256；源码目录优先，其次安装目录。"""
+    for directory in (BUNDLE_ROOT / "vendor" / VENDOR_MODULE_DIR,
+                      VENDOR_DIR / VENDOR_MODULE_DIR):
+        digest = _vendor_hash_map(directory).get(name, "")
+        if digest:
+            return digest
+    return ""
+
+
+def verify_vendor_assets(name: str = VENDOR_MODULE_DLL) -> tuple[bool, str]:
+    """校验已落地的虚拟摄像头模块哈希（P1-5）。
+
+    返回（通过, 中文说明）。未提供哈希清单时按失败处理：发布包必须随带
+    ``vendor/obs-virtualcam/sha256.txt``，避免“用户可写目录被替换 DLL”后仍被注册。
+    """
+    dll = VENDOR_DIR / VENDOR_MODULE_DIR / name
+    if not dll.exists():
+        return False, f"缺少内置虚拟摄像头模块：{dll}"
+    expected = expected_vendor_hash(name)
+    if not expected:
+        return False, "缺少随包哈希清单（vendor/obs-virtualcam/sha256.txt），拒绝注册虚拟摄像头"
+    try:
+        actual = sha256_file(dll)
+    except OSError as exc:
+        return False, f"读取虚拟摄像头模块失败：{exc}"
+    if actual.lower() != expected:
+        return False, (f"虚拟摄像头模块哈希不一致（清单 {expected[:12]}…，"
+                       f"当前 {actual[:12]}…），已拒绝注册；请重新安装程序修复")
+    return True, "虚拟摄像头模块完整性校验通过"
+
+
+def ensure_vendor_assets() -> Path:
+    """把打包内的虚拟摄像头 DLL 复制到安装目录，并校验完整性。
+
+    注册表路径长期指向 ``APP_ROOT/vendor/...``，所以即使源码运行也要保证该目录
+    存在。复制完成后立即比对随包 SHA256；不一致时不覆盖已存在的旧文件并抛错，
+    由调用方记录日志（见 ``main._stage_vendor_assets``）。
+    """
+    target = VENDOR_DIR / VENDOR_MODULE_DIR
+    source = BUNDLE_ROOT / "vendor" / VENDOR_MODULE_DIR
+    if source.exists() and source.resolve() != target.resolve():
+        import shutil
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # 升级时也覆盖旧 DLL，避免注册表仍指向旧版本；被占用时保留旧文件并继续启动。
+        try:
+            shutil.copytree(source, target, dirs_exist_ok=True)
+        except OSError:
+            pass
+    ok, message = verify_vendor_assets()
+    if not ok:
+        raise RuntimeError(message)
+    return target

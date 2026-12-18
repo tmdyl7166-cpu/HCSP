@@ -1,0 +1,305 @@
+"""程序入口：夜灵 AI Face Studio。"""
+from __future__ import annotations
+
+import ctypes
+import os
+import sys
+import threading
+import time
+
+os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication
+
+from app.core.paths import APP_NAME, APP_ROOT, APP_VERSION, ensure_dirs, ensure_vendor_assets, resource_path
+from app.core.settings import settings
+from app.core.support import install_excepthook, log
+from app.ui.main_window import MainWindow
+from app.ui.theme import apply_theme
+
+try:
+    import cv2
+    cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_SILENT)
+except Exception:
+    pass
+
+_SINGLE_INSTANCE_KEY = "NightSpiritAIFaceStudio.App.1"
+_single_instance_server: QLocalServer | None = None
+# `--shot` 是自动化截图旁路。源码运行始终允许；打包发布版必须显式设置
+# 该环境变量才生效，避免普通用户仅凭一个参数就绕过授权窗口。
+SHOT_ENV = "HCSP_ALLOW_UNLICENSED_SHOT"
+
+
+def shot_mode_enabled(argv: list[str] | None = None) -> bool:
+    args = sys.argv if argv is None else argv
+    if "--shot" not in args:
+        return False
+    if not getattr(sys, "frozen", False):
+        return True
+    return os.environ.get(SHOT_ENV, "").strip() == "1"
+
+
+def _activate_main_window() -> bool:
+    """把已经运行的主窗口恢复到前台。"""
+    for widget in QApplication.topLevelWidgets():
+        if not isinstance(widget, MainWindow) or not widget.isVisible():
+            continue
+        if widget.isMinimized():
+            widget.showNormal()
+        widget.show()
+        widget.raise_()
+        widget.activateWindow()
+        if sys.platform == "win32":
+            try:
+                hwnd = int(widget.winId())
+                user32 = ctypes.WinDLL("user32", use_last_error=True)
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                user32.SetForegroundWindow(hwnd)
+            except Exception:
+                pass
+        return True
+    return False
+
+
+def _handle_instance_socket(sock: QLocalSocket) -> None:
+    try:
+        if sock.bytesAvailable():
+            sock.readAll()
+    except Exception:
+        pass
+    _activate_main_window()
+    sock.disconnectFromServer()
+
+
+def _serve_single_instance() -> bool:
+    """第一个实例创建本地服务端；后续实例用客户端消息唤醒它。"""
+    global _single_instance_server
+    server = QLocalServer()
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+    if not server.listen(_SINGLE_INSTANCE_KEY):
+        return False
+
+    def new_connection() -> None:
+        while server.hasPendingConnections():
+            sock = server.nextPendingConnection()
+            sock.readyRead.connect(lambda s=sock: _handle_instance_socket(s))
+            sock.disconnected.connect(sock.deleteLater)
+
+    server.newConnection.connect(new_connection)
+    _single_instance_server = server
+    return True
+
+
+def _notify_existing_instance(timeout_ms: int = 400) -> bool:
+    sock = QLocalSocket()
+    sock.connectToServer(_SINGLE_INSTANCE_KEY)
+    if not sock.waitForConnected(timeout_ms):
+        sock.abort()
+        return False
+    sock.write(b"activate")
+    sock.flush()
+    sock.waitForBytesWritten(timeout_ms)
+    sock.disconnectFromServer()
+    sock.waitForDisconnected(200)
+    sock.abort()
+    return True
+
+
+def _acquire_single_instance() -> bool:
+    """同一用户会话只允许一个主程序；重复启动只聚焦旧窗口。"""
+    if _notify_existing_instance():
+        return False
+    # 程序崩溃退出可能留下未释放的命名管道：最多重试 3 次，清理僵尸服务后重建
+    for attempt in range(3):
+        if _serve_single_instance():
+            return True
+        if _notify_existing_instance(400):
+            return False
+        try:
+            QLocalServer.removeServer(_SINGLE_INSTANCE_KEY)
+        except Exception:
+            pass
+        if attempt < 2:
+            time.sleep(0.1)
+    return False
+
+
+def _release_single_instance() -> None:
+    """释放单实例服务端并移除命名管道，避免崩溃残留阻塞下次启动。"""
+    global _single_instance_server
+    if _single_instance_server is None:
+        return
+    try:
+        _single_instance_server.close()
+    except Exception:
+        pass
+    try:
+        QLocalServer.removeServer(_SINGLE_INSTANCE_KEY)
+    except Exception:
+        pass
+    _single_instance_server = None
+
+
+def main() -> int:
+    ensure_dirs()
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName("NightSpirit Studio")
+    # 主程序单实例：重复启动只唤醒已运行窗口，避免安装器/快捷方式重复点开多个程序。
+    if "--shot" not in sys.argv and not _acquire_single_instance():
+        log("检测到主程序已运行，已聚焦现有窗口并退出本次启动。")
+        return 0
+    icon_path = resource_path("icon.png")
+    if icon_path.exists():
+        app.setWindowIcon(QIcon(str(icon_path)))
+    apply_theme(app)
+    install_excepthook(app)
+    log(f"启动 {APP_NAME} v{APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform}")
+
+    # 显卡探测要跑 nvidia-smi / powershell / 导入 onnxruntime，首次 1~8 秒；
+    # 放到后台线程预热，界面用 gpu.snapshot() 非阻塞读取，避免启动假死。
+    try:
+        from app.core import gpu
+        gpu.warm_async()
+    except Exception as exc:
+        log(f"显卡信息预热失败：{exc}")
+
+    from app.core import licensing
+    ok, reason = licensing.license_status()
+    log(f"授权状态：{reason}")
+    shot_mode = shot_mode_enabled()
+    if "--shot" in sys.argv and not shot_mode:
+        log(f"忽略 --shot：打包版需设置 {SHOT_ENV}=1 才允许未授权截图旁路。")
+    # 启动门禁：
+    # - 已永久激活：直接进入；
+    # - 安装器刚写完一次性通行证：首次启动直接进入，不弹第二个授权窗口；
+    # - 已关闭软件后再次启动且未永久激活：只弹一次授权窗口，输入 TOTP 或固定激活码后进入。
+    # 开发截图模式（--shot）不参与门禁，避免自动化截图被授权窗口阻塞。
+    if not shot_mode:
+        from app.ui.activation_dialog import ensure_licensed
+        if not ensure_licensed():
+            log("授权验证未通过，退出本次启动。")
+            # 已获取单实例服务端时须显式移除，否则残留命名管道/套接字文件会阻塞下次启动
+            _release_single_instance()
+            return 0
+
+    win = MainWindow()
+
+    shot = None
+    if shot_mode:
+        for i, a in enumerate(sys.argv):
+            if a == "--shot" and i + 1 < len(sys.argv):
+                shot = sys.argv[i + 1]
+            if a == "--nav" and i + 1 < len(sys.argv):
+                QTimer.singleShot(600, lambda key=sys.argv[i + 1]: win.navigate(key))
+    if "--size" in sys.argv:
+        try:
+            idx = sys.argv.index("--size")
+            w, h = sys.argv[idx + 1].lower().split("x")
+            # 放到 show() 之后执行：窗口几何恢复在 showEvent 里完成，这里再覆盖为指定尺寸
+            QTimer.singleShot(0, lambda w=int(w), h=int(h): win.resize(w, h))
+        except Exception:
+            pass
+
+    win.show()
+
+    # ---- 启动后分阶段执行重操作（窗口已可见，首屏不再假死） ----
+    # 0ms：复制虚拟摄像头 DLL（vcam 注册依赖它，必须排在前面）
+    # 400ms：注册虚拟摄像头（写 HKCU，属必然阻塞的注册表操作）
+    # 5s：清理 30 天前临时文件（纯磁盘扫描，最怕和首屏抢 IO）
+    def _stage_vendor_assets() -> None:
+        try:
+            ensure_vendor_assets()
+        except Exception as exc:
+            log(f"虚拟摄像头资源复制失败：{exc}")
+
+    def _stage_vcam() -> None:
+        if "--shot" in sys.argv:
+            return
+        try:
+            from app.core import vcam
+            ok, msg = vcam.ensure_registered()
+            log(f"内置虚拟摄像头：{msg}")
+        except Exception as exc:
+            log(f"内置虚拟摄像头初始化失败：{exc}")
+
+    def _stage_cache_clean() -> None:
+        if shot_mode:
+            return
+
+        # 全盘扫描 Cache 同样是磁盘密集操作，放后台线程，避免切页前卡一下。
+        def work() -> None:
+            try:
+                from app.core import cache
+                res = cache.auto_clean()
+                if res.get("removed_files"):
+                    log(f"缓存清理：{res['removed_files']} 个文件，释放 {res['removed_mb']} MB")
+            except Exception:
+                pass
+
+        threading.Thread(target=work, name="cache-clean", daemon=True).start()
+
+    QTimer.singleShot(0, _stage_vendor_assets)
+    QTimer.singleShot(400, _stage_vcam)
+    QTimer.singleShot(5000, _stage_cache_clean)
+
+    # 8s：清理已完成任务的中间产物（artifacts_* / 已完成的 resume_*.json），
+    # 与首屏 IO 错开，避免启动瞬间抢占磁盘。
+    # 清理可能遍历数千个分片文件（实测 2000 文件约 1.3–3.4 s），放到后台线程，
+    # 避免窗口在启动 8 秒时被同步磁盘操作卡住。
+    def _stage_artifacts_clean() -> None:
+        if shot_mode:
+            return
+
+        def work() -> None:
+            try:
+                from app.core import cache
+                res = cache.clean_artifacts(
+                    days=int(settings.get("artifacts_clean_days", 7) or 7),
+                    min_free_gb=float(settings.get("artifacts_min_free_gb", 2.0) or 0.0))
+                if res.get("removed_files"):
+                    suffix = "（磁盘空间不足，已强制清理）" if res.get("forced_clean") else ""
+                    log(f"中间产物清理：{res['removed_files']} 个文件，"
+                        f"释放 {res['removed_mb']} MB{suffix}")
+            except Exception as exc:
+                log(f"中间产物清理失败：{exc}")
+
+        threading.Thread(target=work, name="artifacts-clean", daemon=True).start()
+
+    QTimer.singleShot(8000, _stage_artifacts_clean)
+
+    # 模型预热由主窗口负责（QTimer 6s 后后台执行并在状态栏反馈），
+    # 这里不再重复启动第二个预热线程，避免同一批 Session 被并发加载两遍。
+
+    if shot:
+        def grab() -> None:
+            win.grab().save(shot)
+            print(f"screenshot saved: {shot}")
+            app.quit()
+        QTimer.singleShot(2200, grab)
+    try:
+        return app.exec()
+    finally:
+        # 退出清理：先释放单实例命名管道，再清理中间产物，最后强制冲刷设置
+        _release_single_instance()
+        try:
+            if settings.get("artifacts_clean_on_exit", True) and not shot_mode:
+                from app.core import cache
+                # 退出清理用 days=0：立即释放已完成任务的 artifacts，
+                # 仍可续跑的任务与最终 result_*/report_* 不受影响。
+                cache.clean_artifacts(days=0)
+        except Exception:
+            pass
+        try:
+            settings.shutdown()
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())
