@@ -343,7 +343,22 @@ class JobScheduler(QObject):
         took = time.time() - self._t0.pop(job.id, time.time())
         self._durations.setdefault(self._need(job)["kind"], []).append(took)
         self._active.pop(job.id, None)
-        self._workers.pop(job.id, None)
+        worker = self._workers.pop(job.id, None)
+        if worker is not None:
+            # 先请求线程退出，再等待结束，最后删除对象，避免
+            # “QThread: Destroyed while thread is still running”（0xC0000409）。
+            try:
+                worker.quit()
+            except Exception:
+                pass
+            try:
+                worker.wait(3000)
+            except Exception:
+                pass
+            try:
+                worker.deleteLater()
+            except Exception:
+                pass
         # 完成任务不再需要执行器与参数引用，立即释放，避免长会话内存累积；
         # 失败/取消/中断保留 launcher + opts，供 retry() 重新走同一队列
         # （AI 任务依赖 launcher 重建 worker，提前释放会导致重试走错执行器）。

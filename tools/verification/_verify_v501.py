@@ -27,12 +27,12 @@ def check(name: str, fn) -> None:
 
 def check_version() -> str:
     from app.core.paths import APP_VERSION
-    assert APP_VERSION == "5.0.1", APP_VERSION
+    assert APP_VERSION == "5.2.2", APP_VERSION
     for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
         text = (ROOT / "packaging" / name).read_text("utf-8")
-        assert "(5, 0, 1, 0)" in text, name
-        assert "'5.0.1.0'" in text, name
-    return "APP_VERSION=5.0.1；3 个版本资源均为 5.0.1.0"
+        assert "(5, 2, 2, 0)" in text, name
+        assert "'5.2.2.0'" in text, name
+    return "APP_VERSION=5.2.2；3 个版本资源均为 5.2.2.0"
 
 
 def check_settings() -> str:

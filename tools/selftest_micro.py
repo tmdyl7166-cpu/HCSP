@@ -104,13 +104,17 @@ def main() -> int:
           str(bad))
     micro = state.get("micro_history") or []
     first = micro[0] if micro else {}
+    start = first.get("start")
+    end = first.get("end")
+    window_frames = first.get("window_frames")
     check("连续帧落在 10 帧微片窗口内",
-          first.get("start") <= 90 and first.get("end") >= 95
-          and int(first.get("window_frames") or 0) == 10,
+          isinstance(start, int) and isinstance(end, int)
+          and start <= 90 and end >= 95
+          and int(window_frames or 0) == 10,
           json.dumps(first, ensure_ascii=False))
     check("窗口覆盖 5 个不合格帧",
           int(first.get("frames") or 0) == 5
-          and int(first.get("window_frames") or 0) == 10,
+          and int(window_frames or 0) == 10,
           str(first.get("frames")))
     det = state.get("detection") or {}
     check("视频处理启用关键帧检测+跟踪",

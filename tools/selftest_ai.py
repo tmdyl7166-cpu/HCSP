@@ -41,6 +41,11 @@ def main() -> int:
     print(f"次数：{res['attempts']}，耗时：{res['seconds']}s（总 {time.time() - t0:.1f}s）")
     print("\n--- 计划 ---")
     print(res["plan"])
+    # 汇总行
+    q = res.get("quality", {}) or {}
+    verdict = q.get("verdict", "未知")
+    sim = q.get("identity_best", q.get("identity", "—"))
+    print(f"\n=== selftest_ai 汇总：1 项任务，质量结论={verdict}，身份相似度={sim} ===")
     return 0
 
 

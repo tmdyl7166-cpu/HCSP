@@ -1664,6 +1664,35 @@ class MainWindow(QMainWindow):
             "或重新运行安装程序修复。")
 
     # ------------------------------------------------------------------
+    def _stop_ar_workers(self) -> None:
+        """关窗前停止并等待 AR 页的全部后台 worker，避免 QThread 被销毁
+        而仍在运行导致 0xC0000409。"""
+        try:
+            page = getattr(self, "page_ar", None)
+        except Exception:
+            page = None
+        if page is None:
+            return
+        workers = []
+        for attr in ("_runner", "_opt_worker", "_analyzer"):
+            w = getattr(page, attr, None)
+            if w is not None:
+                workers.append((attr, w))
+                setattr(page, attr, None)
+        if not workers:
+            return
+        for attr, w in workers:
+            try:
+                w.quit()
+            except Exception:
+                pass
+        for attr, w in workers:
+            try:
+                w.wait(5000)
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
     def closeEvent(self, event) -> None:  # noqa: N802
         if self.project and self.project.dirty:
             ans = QMessageBox.question(
@@ -1675,6 +1704,7 @@ class MainWindow(QMainWindow):
             elif ans == QMessageBox.StandardButton.Cancel:
                 event.ignore()
                 return
+        self._stop_ar_workers()
         self._save_geometry()
         self.preview.stop()
         self.page_camera.stop()

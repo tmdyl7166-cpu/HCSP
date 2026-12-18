@@ -81,6 +81,29 @@ def main() -> int:
     print(f"\n{total}/{len(RESULTS)} 项通过")
     (ROOT / "Cache" / "_verify_ar_manual.json").write_text(
         json.dumps(RESULTS, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 关窗前：清脏（避免模态框挂起）并等待 AR 页 worker 结束（避免 0xC0000409）。
+    try:
+        if getattr(win, "project", None) is not None:
+            win.project.dirty = False
+    except Exception:
+        pass
+    try:
+        page = getattr(win, "page_ar", None)
+        if page is not None:
+            for attr in ("_runner", "_opt_worker", "_analyzer"):
+                w = getattr(page, attr, None)
+                if w is not None:
+                    try:
+                        w.quit()
+                    except Exception:
+                        pass
+                    try:
+                        w.wait(5000)
+                    except Exception:
+                        pass
+                    setattr(page, attr, None)
+    except Exception:
+        pass
     try:
         win.close()
     except Exception:
