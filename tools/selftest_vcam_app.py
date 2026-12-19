@@ -29,6 +29,9 @@ def main() -> int:
     if DEVICE_NAME not in names:
         print(f"[失败] 桌面应用枚举不到 {DEVICE_NAME}")
         return 6
+    # 不能硬编码 0：机器上可能还有物理/虚拟摄像头排在前面，必须按设备名定位索引
+    cam_index = names.index(DEVICE_NAME)
+    print(f"[设备索引] {DEVICE_NAME} → {cam_index}")
     cam = VirtualCamera()
     ok, msg = cam.available()
     print(f"[可用性] {msg}")
@@ -54,9 +57,9 @@ def main() -> int:
     th.start()
     time.sleep(1.2)
 
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = cv2.VideoCapture(cam_index, cv2.CAP_DSHOW)
     if not cap.isOpened():
-        print("[失败] 打不开 0 号摄像头")
+        print(f"[失败] 打不开 {DEVICE_NAME}（索引 {cam_index}）")
         stop = True
         cam.stop()
         return 3

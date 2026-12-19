@@ -25,6 +25,9 @@ def main() -> int:
     if DEVICE_NAME not in names:
         print(f"[失败] 桌面应用枚举不到 {DEVICE_NAME}（当前 {names}）")
         return 5
+    # 不能硬编码 0：机器上可能还有物理/虚拟摄像头排在前面，必须按设备名定位索引
+    cam_index = names.index(DEVICE_NAME)
+    print(f"[设备索引] {DEVICE_NAME} → {cam_index}")
 
     W, H, FPS = 1280, 720, 30
     cam = ObsSharedCam(W, H, FPS)
@@ -41,9 +44,9 @@ def main() -> int:
         cam.push(frame)
         time.sleep(1 / FPS)
 
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = cv2.VideoCapture(cam_index, cv2.CAP_DSHOW)
     if not cap.isOpened():
-        print("[失败] DirectShow 打不开 0 号摄像头")
+        print(f"[失败] DirectShow 打不开 {DEVICE_NAME}（索引 {cam_index}）")
         cam.close()
         return 2
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, W)
