@@ -199,6 +199,7 @@ class ObsSharedCam:
                 next_at = time.perf_counter()
 
     def _write(self, bgr: np.ndarray, timestamp: int, seq: int | None = None) -> None:
+    assert self._buf is not None, "virtual cam not open"
         if self._buf is None:
             return
         # 生产者没 push 新帧时（滤镜要求 30fps 持续写），直接复用上一次的 NV12，
