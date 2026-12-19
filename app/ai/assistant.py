@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from ..core import audio, models, motion_blur, occlusion, resources, video_write
+from ..core.atomic import replace_with_retry
 from ..core.faces import TrackedDetector
 from ..core.settings import settings
 from ..core.swap import SwapEngine
@@ -1183,7 +1184,7 @@ def _save_state(path: str, state: dict) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    replace_with_retry(tmp, path)
 
 
 def _plan_doc(res: dict | None, fallback: dict | None = None) -> dict:
@@ -1893,7 +1894,7 @@ def _rework_micro(target_path: str, out_path: str, segments: list[dict], meta: d
                 if os.path.exists(tmp):
                     os.remove(tmp)
                 raise RuntimeError(f"微片返工分片 {seg['index']} 只读到 {got}/{end - start} 帧")
-            os.replace(tmp, seg["path"])
+            replace_with_retry(tmp, seg["path"])
             done.append(seg["index"])
             runs = _micro_runs(frame_map, segments=[seg], span=span)
             micros.extend([{"segment": seg["index"], "start": r["start"], "end": r["end"],
@@ -1989,7 +1990,7 @@ def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
                     os.remove(tmp)
                 raise RuntimeError(f"返工分片 {seg['index']} 只读到 {got}/{end - start} 帧，"
                                    "已放弃局部返工，原分片未改动")
-            os.replace(tmp, seg["path"])
+            replace_with_retry(tmp, seg["path"])
             done.append(seg["index"])
             progress(82, note + f"：第 {seg['index']} 片完成")
     finally:

@@ -69,6 +69,11 @@ PAGE_ROUTE = {
 }
 
 
+# 关窗时若后台 QThread 仍未结束，脱离父对象后在这里保活，
+# 避免 QThread 随窗口销毁时仍在运行导致 qFatal（0xC0000409）。
+_KEEP_ALIVE_THREADS: list = []
+
+
 class _HealthWorker(QThread):
     """健康巡检后台线程：cache 扫描/磁盘查询/模型清单不再阻塞 UI 线程。"""
 
@@ -1664,6 +1669,60 @@ class MainWindow(QMainWindow):
             "或重新运行安装程序修复。")
 
     # ------------------------------------------------------------------
+    def _stop_bg_workers(self) -> None:
+        """关窗前停止定时器并等待窗口/页面级后台 QThread 退出。
+
+        `_HealthWorker`（每 8s 巡检）、`_PrewarmWorker`（启动 6s 后预热）以及 AI / 摄像头页
+        的 worker 都是窗口或页面的子对象；关闭时若仍在运行，Qt 随窗口销毁 QThread 会
+        qFatal（0xC0000409，stderr：QThread: Destroyed while thread is still running）。
+        """
+        for name in ("_health_timer", "_prewarm_timer", "_qt_critical_timer"):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                try:
+                    timer.stop()
+                except Exception:
+                    pass
+        workers = []
+        for name in ("_health_worker", "_prewarm_worker"):
+            w = getattr(self, name, None)
+            if w is not None:
+                workers.append(w)
+                setattr(self, name, None)
+        for page_attr, names in (
+            ("page_ai", ("_worker", "_preview_worker", "_resume_worker", "_opt")),
+            ("page_ar", ("_runner", "_opt_worker", "_analyzer")),
+            ("page_camera", ("_loader", "_scan_worker", "_ai_worker")),
+            ("page_outputs", ("_cache_worker",)),
+            ("page_settings", ("_worker", "_version_worker", "_import_worker")),
+        ):
+            page = getattr(self, page_attr, None)
+            if page is None:
+                continue
+            for name in names:
+                w = getattr(page, name, None)
+                if w is not None:
+                    workers.append(getattr(w, "inner", w))
+        for w in workers:
+            try:
+                if hasattr(w, "cancel"):
+                    w.cancel()
+            except Exception:
+                pass
+        for w in workers:
+            try:
+                w.quit()
+            except Exception:
+                pass
+        for w in workers:
+            try:
+                if not w.wait(15000):
+                    w.setParent(None)
+                    _KEEP_ALIVE_THREADS.append(w)
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
     def _stop_ar_workers(self) -> None:
         """关窗前停止并等待 AR 页的全部后台 worker，避免 QThread 被销毁
         而仍在运行导致 0xC0000409。"""
@@ -1705,6 +1764,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self._stop_ar_workers()
+        self._stop_bg_workers()
         self._save_geometry()
         self.preview.stop()
         self.page_camera.stop()

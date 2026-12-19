@@ -11,6 +11,8 @@ import os
 import shutil
 import subprocess
 
+from .atomic import replace_with_retry
+
 _CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 _cache: dict[str, str] = {}
 
@@ -102,7 +104,7 @@ def concat_videos(paths: list[str], out_path: str, timeout: int = 600) -> tuple[
         if os.path.exists(tmp):
             os.remove(tmp)
         return False, "拼接失败" + (f"：{detail[-1]}" if detail else "")
-    os.replace(tmp, out_path)
+    replace_with_retry(tmp, out_path)
     if not probe(out_path)["video"]:
         return False, "拼接后无法读出画面"
     return True, "ffmpeg 无损拼接"
@@ -141,7 +143,7 @@ def mux_audio(video_path: str, source_path: str, out_path: str,
         if os.path.exists(tmp):
             os.remove(tmp)
         return False, "音频合并失败" + (f"：{detail[-1]}" if detail else "")
-    os.replace(tmp, out_path)
+    replace_with_retry(tmp, out_path)
     got = probe(out_path)
     if not got["audio"]:
         return False, "合并后仍未检测到音轨"

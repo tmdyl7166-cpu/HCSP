@@ -90,8 +90,11 @@ def main() -> int:
     # 1. 帧级质量图 + 5% 不合格帧的微片区间
     run_dir = os.path.join(OUT, "run")
     t0 = time.time()
+    # 本自检只验证“单次视频任务内”的帧级质量图与微片返工；黑帧是故意不可修复的，
+    # 外层自动重规划会把同样的 100 帧再跑 2 轮（约 3 倍耗时），这里关闭以聚焦被测分支。
     res = assistant.run_video(SRC_FACE, clip_audio, "自然真实", run_dir, use_ai=False,
-                              max_frames=100, threshold_override=0.45, quality_mode="full")
+                              max_frames=100, threshold_override=0.45, quality_mode="full",
+                              force_restore=False, max_replans=0)
     elapsed = time.time() - t0
     q = res["quality"]
     check("全帧质评覆盖 100 帧", q.get("frames_checked") == 100, str(q.get("frames_checked")))
@@ -180,6 +183,8 @@ def main() -> int:
     check("10 帧窗口返工帧数=10", r_sha["frames"] == 10, str(r_sha["frames"]))
 
     base = os.path.join(OUT, "base_segment.mp4")
+    # 夹具：以本次端到端成片作为“已处理分片”，供微片/整片返工耗时对照
+    shutil.copyfile(res["output"], base)
     seg_micro = [{"path": base + ".micro.mp4", "start": 0, "end": 100, "index": 0,
                   "frames": 100}]
     shutil.copyfile(base, seg_micro[0]["path"])

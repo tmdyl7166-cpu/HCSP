@@ -17,6 +17,7 @@ from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
+from .atomic import replace_with_retry
 from .jobs import Job, JobOptions
 from .paths import TASK_STATE_FILE
 
@@ -96,7 +97,7 @@ class JobStateStore:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
-            os.replace(tmp, self.path)
+            replace_with_retry(str(tmp), str(self.path))
             return True
         except Exception:
             return False

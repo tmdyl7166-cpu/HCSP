@@ -480,3 +480,22 @@ class JobScheduler(QObject):
     def shutdown(self) -> None:
         self._persist(force=True)
         self._monitor.stop()
+        # 关窗/退出时仍在运行的 worker 先请求取消再等待结束，避免 QThread
+        # 在仍运行时被销毁（QThread: Destroyed while thread is still running）。
+        workers = list(self._workers.values())
+        for w in workers:
+            try:
+                if hasattr(w, "cancel"):
+                    w.cancel()
+            except Exception:
+                pass
+        for w in workers:
+            try:
+                w.quit()
+            except Exception:
+                pass
+        for w in workers:
+            try:
+                w.wait(3000)
+            except Exception:
+                pass

@@ -12,6 +12,8 @@ import os
 import time
 from datetime import datetime
 
+from ..core.atomic import replace_with_retry
+
 
 class Ledger:
     def __init__(self, path: str, task: str = "") -> None:
@@ -72,7 +74,7 @@ class Ledger:
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, self.path)
+        replace_with_retry(tmp, self.path)
 
     def summary(self) -> dict:
         return {"path": self.path,

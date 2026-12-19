@@ -70,8 +70,15 @@ def test_quality_dims(src: str, tgt: str) -> None:
     f = max(faces, key=lambda x: x["area"])
     x, y, w, h = [int(round(v)) for v in f["box"]]
     sf = cv2.imdecode(np.fromfile(src, np.uint8), cv2.IMREAD_COLOR)
+    # 硬贴夹具：把来源人脸框裁剪直接贴进目标最大脸框（不做羽化/色彩匹配），
+    # 并模拟来源光线更亮（+25），使框内改动覆盖与边缘突变都达到产品硬贴判据。
+    sbox = max(registry.get("detect_faces").run(image=sf)["faces"],
+               key=lambda z: z["area"])["box"]
+    sx, sy, sw, sh = [int(round(v)) for v in sbox]
+    crop = cv2.resize(sf[sy:sy + sh, sx:sx + sw], (w, h))
+    crop = np.clip(crop.astype(np.float32) + 25.0, 0, 255).astype(np.uint8)
     bad = before.copy()
-    bad[y:y + h, x:x + w] = cv2.resize(sf, (w, h))
+    bad[y:y + h, x:x + w] = crop
     q_bad = registry.get("evaluate_quality").run(
         image=bad, source_path=src, before=before, threshold=0.3)
 
@@ -79,7 +86,7 @@ def test_quality_dims(src: str, tgt: str) -> None:
           "blended_ratio" in q_good and q_good["blended_ratio"] is not None,
           str(q_good.get("blended_ratio")))
     check("硬贴会被边缘指标识别",
-          q_bad.get("blended_ratio", 0) > 0.5 and q_bad.get("edge_stop", 0) > 0.1,
+          q_bad.get("blended_ratio", 0) > 0.90 and q_bad.get("edge_stop", 0) > 0.45,
           f"ratio={q_bad.get('blended_ratio')}, stop={q_bad.get('edge_stop')}")
     check("硬贴被判为需要返工", q_bad["verdict"] != "pass", q_bad["reason"])
 
@@ -112,7 +119,22 @@ def test_pipeline_and_targeted_retry(src: str, tgt: str) -> None:
     check("报告写明权限边界", "权限边界" in md)
     check("报告包含流水线", "流水线" in md and "swap" in md)
 
-    forced = assistant.run_image(src, tgt, "换脸", out, use_ai=False, threshold_override=0.95)
+    # 强制不达标：身份判定现为多因子证据，单纯抬高阈值不再触发返工；
+    # 这里让质评引擎返回“身份疑似丢失”，专门验证定向返工只重跑对应步骤、结论如实保留。
+    q_eng = registry.get("evaluate_quality")
+    orig_run = q_eng.run
+
+    def _forced_fail(**kwargs):
+        res = dict(orig_run(**kwargs))
+        res.update({"verdict": "retry", "defect": "identity",
+                    "reason": "自检强制注入的身份不达标"})
+        return res
+
+    q_eng.run = _forced_fail
+    try:
+        forced = assistant.run_image(src, tgt, "换脸", out, use_ai=False, max_replans=0)
+    finally:
+        q_eng.run = orig_run
     retry_stages = [s for s in forced["stages"] if s["stage"].startswith("retry_")]
     base_stages = [s for s in forced["stages"] if not s["stage"].startswith("retry_")]
     check("强制不达标会触发定向返工", len(retry_stages) == 1, str(retry_stages))
