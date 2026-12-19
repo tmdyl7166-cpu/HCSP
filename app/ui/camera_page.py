@@ -27,6 +27,18 @@ from .studio import StagePanel, StudioActionBar, StudioShell, rail_host
 from ..core.support import button_guard, require_model_ready
 
 
+def _is_solid_placeholder(frame) -> bool:
+    """输入画面是否整帧近乎纯色（虚拟机无物理摄像头时，VirtualBox Webcam 等会输出纯蓝占位）。"""
+    try:
+        if frame is None or getattr(frame, "size", 0) == 0:
+            return False
+        small = frame[::16, ::16]
+        _mean, std = cv2.meanStdDev(small)
+        return float(max(float(v[0]) for v in std)) < 3.0
+    except Exception:
+        return False
+
+
 class _SourceLoader(QThread):
     """后台把来源照片变成“身份”，期间界面不卡。"""
 
@@ -129,6 +141,7 @@ class CameraPage(BasePage):
         self._optimizer = LiveOptimizer(interval_s=float(settings.get("ai_live_analyze_s", 6.0) or 6.0))
         self._tuning: dict = {"feather": 0.22, "color": True, "only_largest": True}
         self._ai_worker: _LiveAdviceWorker | None = None
+        self._placeholder_warned = False
 
         head = page_header(
             "虚拟摄像头",
@@ -268,8 +281,9 @@ class CameraPage(BasePage):
         vh.addWidget(self.vcam_hint, 1)
         self.out_card.box.addLayout(vh)
         self.vcam_note = label(
-            "输出规格固定为统一画框（默认 720×1080）；桌面版 Telegram / WhatsApp / "
-            "Chrome / Zoom / Teams 可直接选择该虚拟摄像头。",
+            "输出规格固定为统一画框（默认 720×1080）；输出内容跟随所选目标（实时摄像头或视频文件）。"
+            "虚拟机/没有物理摄像头时，实时摄像头可能只有纯色占位画面，请把左栏「目标类型」改为「视频文件」；"
+            "桌面版 Telegram / WhatsApp / Chrome / Zoom / Teams 可直接选择 OBS Virtual Camera。",
             "Muted2", wrap=True)
         self.out_card.box.addWidget(self.vcam_note)
         # 控制信息放左栏（内部滚动），主舞台只保留画面，避免信息卡挤压画框
@@ -726,6 +740,20 @@ class CameraPage(BasePage):
                 return
         self._frame_no += 1
         self._stats.tick()
+        if not self._video_mode and _is_solid_placeholder(frame):
+            if not self._placeholder_warned:
+                self._placeholder_warned = True
+                self.ai_hint.setText(
+                    "输入摄像头当前是纯色占位画面（虚拟机/无物理摄像头时常见，例如 VirtualBox Webcam）。"
+                    "请把左栏「目标类型」改为「视频文件」并选择一段视频，或连接真实摄像头后重新开播；"
+                    "虚拟摄像头会原样输出输入画面。")
+                self.mw.status_message("输入摄像头只有纯色占位画面：请改用「视频文件」目标或连接真实摄像头")
+        elif self._placeholder_warned:
+            self._placeholder_warned = False
+            if self.ai_check.isChecked():
+                self.ai_hint.setText("AI 自动调参已开启：正在按画面优化参数…")
+            else:
+                self.ai_hint.setText("AI 会在开播后按画面自动优化参数")
         # 本地摄像头内容显示在目标窗口（每 3 帧更新一次，降低开销）
         if self._frame_no % 3 == 1:
             self._show_local_preview(frame)
@@ -920,6 +948,15 @@ class CameraPage(BasePage):
             self.vcam.stop()
             self.vcam_btn.setText("启动输出")
             self.mw.status_message("已停止虚拟摄像头输出")
+            self.refresh()
+            return
+        # 输入只有纯色占位画面时不要推给虚拟摄像头，避免对端只看到蓝屏/灰屏
+        if not self._video_mode and _is_solid_placeholder(self._last_frame):
+            self.mw.status_message("输入摄像头只有纯色占位画面：请把「目标类型」改为「视频文件」，或连接真实摄像头")
+            self.ai_hint.setText(
+                "无法启动输出：输入摄像头当前输出纯色占位画面（虚拟机/无物理摄像头时常见）。"
+                "请把左栏「目标类型」改为「视频文件」并选择一段视频，或连接真实摄像头后重新开播。")
+            self.vcam_btn.setText("启动输出")
             self.refresh()
             return
         # 输出规格固定为统一画框（默认 720×1080），消费端看到的尺寸始终一致
