@@ -727,13 +727,13 @@ class InstallerUI:
                 self._gate_failed("永久激活码无效或格式不正确。")
                 return
             if install_code and not licensing.verify_totp(install_code):
-                self._gate_failed("安装授权验证码错误或已过期。")
+                self._gate_failed("安装授权验证码错误或已过期；请确认系统时间正确（动态码每 30 秒刷新）。")
                 return
             self.gate_code = permanent
             self.gate_mode = "permanent"
         else:
             if not licensing.verify_totp(install_code):
-                self._gate_failed("安装授权验证码错误或已过期。")
+                self._gate_failed("安装授权验证码错误或已过期；请确认系统时间正确（动态码每 30 秒刷新）。")
                 return
             self.gate_code = install_code
             self.gate_mode = "totp"

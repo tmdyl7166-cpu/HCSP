@@ -231,7 +231,7 @@ class ActivationDialog(QDialog):
             return
         code = self.totp_edit.text()
         if not licensing.verify_totp(code):
-            self._fail("Google 验证码不正确或已过期")
+            self._fail("Google 验证码不正确或已过期；请确认系统时间正确（动态码每 30 秒刷新）")
             self.totp_edit.clear()
             self.totp_edit.setFocus()
             return

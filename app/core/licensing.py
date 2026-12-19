@@ -31,7 +31,7 @@ PRODUCT_ID = "nightspirit-ai-face-studio"
 LICENSE_VERSION = 1
 TOTP_DIGITS = 6
 TOTP_PERIOD = 30
-TOTP_WINDOW = 1
+TOTP_WINDOW = 2  # 允许前后各 2 个 30 秒窗口（±60 秒时钟偏差）
 
 # 进程级“本次启动已通过验证”标记。
 # 安装器写的一次性通行证、启动授权窗口里输入的 TOTP/固定码都只放行当前进程；
@@ -87,7 +87,7 @@ def normalize_totp(code: str) -> Optional[str]:
 
 
 def verify_totp(code: str, at_time: Optional[float] = None) -> bool:
-    """校验 Google Authenticator 兼容的 6 位 TOTP（允许前后各 30 秒）。"""
+    """校验 Google Authenticator 兼容的 6 位 TOTP（允许前后各 60 秒时钟偏差）。"""
     text = normalize_totp(code)
     if not text:
         return False

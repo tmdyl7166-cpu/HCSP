@@ -1,9 +1,8 @@
-<<<<<<< HEAD
 # 夜灵 AI Face Studio v5.2.2 · 本地运行优化最终状态报告
 
-> 验证日期：2026-12-20 01:48–02:06；重打包与文档同步：2026-12-20 02:14–02:50（本机实测）
+> 验证日期：2026-12-20 01:48–02:06；重打包与文档同步：2026-12-20 02:14–02:50；M44 TOTP 调整与第 8 次构建：2026-12-20 03:43–03:58（本机实测）
 > 验证机器：Windows 10 x64（19045）、4 核 / 8 GB、CPU-only（无 NVIDIA GPU、Ollama 无响应）、显示 1280×720、D: 可用约 5.4 GB、Python 3.12.10（`.venv`）
-> 验证原则：**只跑、只记录，不改产品代码**；全部使用源码环境与最终已安装 v5.2.2 包实测。
+> 验证原则：优化复验阶段**只跑、只记录，不改产品代码**；M44 按修复计划修正版仅调整 TOTP 容差与失败时间提示（见 §11）；全部使用源码环境与最终包实测。
 > 证据目录：`Cache/verify/20261220_optimization_verify/`
 
 ## 0. 关于原引用文件 `docs/optimization_suggestions.md`
@@ -23,8 +22,8 @@
 
 - **优化条目 22 项**（M35 14 项 + M36 8 项）：**21 项本机直接 PASS**；**1 项（安装器 150% DPI）** 受本机 1280×720 屏幕高度限制，100%/125% 实测 PASS，150% 按 `_fit_gate_window` 在 1080p 屏幕的 976px 高度模拟验证 PASS，并标注环境限制。
 - **原有验证脚本**：多数直接通过；3 个旧脚本（`_verify_v501_fixes.py` FIX-7、`_verify_w1_layout.py` W1-1/W1-2、`_verify_v501_win.py` W4B-4）因未跟上 M39 新增的卸载安全校验出现**测试断言过期**，不是产品回归；对应行为已由本次专项脚本复验通过（见 §5、§6）。
-- **最终发布包（2026-12-20 02:23:53 第 7 次构建 / M43）**：`dist/夜灵 AI Face Studio 安装程序.exe` **1,191,292,857 字节（1136.1 MB）**，SHA256 `e05092aae290e1f2a86076215f31ab0ea4300f480704b6fd12de8896b85d43d6`，`_verify_w3_release.py` **5/5 PASS**；冻结包冒烟（临时目录 CLI 安装 → 首启 `--shot`）**exit 0 / 安装 32.3 s / 出图 1200×680 / 84,652 字节**。上一版 2026-12-19 15:48:37 包（1,191,291,478 B / `d5bf8762…`）已被取代。
-- **新增/修改**：新增本报告与 `Cache/verify/20261220_optimization_verify/` 下的验证脚本/日志，并同步全部文档后重新打包（M43）；未修改 `app/`、`installer/`、`packaging/` 产品代码。
+- **最终发布包（2026-12-20 03:49:11 第 8 次构建 / M44）**：`dist/夜灵 AI Face Studio 安装程序.exe` **1,191,293,750 字节（1136.1 MB）**，SHA256 `53f9488869c0b503253db6b3ddb1a23a7598d2f690e3b18e8cf240b001368bf5`，`_verify_w3_release.py` **5/5 PASS**；冻结包冒烟：永久码安装 exit 0（34.8 s）→ 首启 `--shot` exit 0（18.6 s，1200×680 / 84,169 B）；TOTP 动态码安装 exit 0（25.9 s，`first_run.pass` 666 B）→ 首启消费后 `--shot` exit 0（14.9 s，1200×680 / 84,654 B）。上一版 M43 包（2026-12-20 02:23:53，1,191,292,857 B / `e05092aa…`）与更早包均已被取代。
+- **新增/修改**：新增本报告与 `Cache/verify/20261220_optimization_verify/`、`Cache/verify/20261220_fixplan_review/` 下的验证脚本/日志；M43 为文档同步与重打包（未改产品代码），M44 仅改 `app/core/licensing.py` 的 `TOTP_WINDOW=2`（±60 秒）与授权/安装器失败提示；`first_run.pass` 与 AI 按钮流转未改。
 
 ---
 
@@ -150,11 +149,13 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 
 | 检查 | 结果 | 证据 |
 |---|---|---|
-| 最终安装包（M43） | `dist/夜灵 AI Face Studio 安装程序.exe` **1,191,292,857 B**，2026-12-20 02:23:53，SHA256 `e05092aae290e1f2a86076215f31ab0ea4300f480704b6fd12de8896b85d43d6`（与 `dist/SHA256.txt` 一致） | `w3_7.log`（W3 5/5）、`_final_state_m43.txt` |
-| 文件版本 | 主程序 5.2.2.0 / 安装器 5.2.2.0；安装器归档 969 项、主程序归档 318 项，含 ffmpeg/OBS DLL/Qt/OpenCV/ORT/说明书/Models(8 文件)，无 ollama/.gguf | `w3_7.log` |
-| 构建中间产物 | 主程序 167,923,525 B；卸载器 10,922,474 B；模型暂存 1031.8 MB；构建后已清理 `build/` 与 `build_payload/`，保留 `dist/` | `build_release7_work.log`、`_final_state_m43.txt` |
-| 冻结包冒烟（M43 新包） | 安装程序 `--code <永久码> --target %TEMP%\hcsp_e2e_20261220_022615 --no-shortcuts --no-registry` exit 0（32.3 s）；`install.json` = 2026-12-20T02:26:47 / 5.2.2 / onefile / models_bundled=true；`license.dat` 666 B；`Models/` 8 文件；主程序 `HCSP_ALLOW_UNLICENSED_SHOT=1 --shot` exit 0（14.2 s），出图 **1200×680 / 84,652 字节** | `smoke7_run.log`、`smoke7/shot_first_run.png` |
-| 上一版安装包（历史） | 2026-12-19 15:48:37 包：1,191,291,478 B / SHA256 `d5bf8762c6768c701785e17354997251973aabac662a5f85bc1636bd8298b2cb`；已被 M43 取代 | `Cache/verify/20261219_0645/_final_state.txt` |
+| 最终安装包（M44） | `dist/夜灵 AI Face Studio 安装程序.exe` **1,191,293,750 B**，2026-12-20 03:49:11，SHA256 `53f9488869c0b503253db6b3ddb1a23a7598d2f690e3b18e8cf240b001368bf5`（与 `dist/SHA256.txt` 一致） | `w3_8.log`（W3 5/5）、`_final_state_m44.txt` |
+| 文件版本 | 主程序 5.2.2.0 / 安装器 5.2.2.0；安装器归档 969 项、主程序归档 318 项，含 ffmpeg/OBS DLL/Qt/OpenCV/ORT/说明书/Models(8 文件)，无 ollama/.gguf | `w3_8.log` |
+| 构建中间产物 | 主程序 167,922,647 B；卸载器 10,922,347 B；模型暂存 1031.8 MB；构建后已清理 `build/` 与 `build_payload/`，保留 `dist/` | `build_release8_work.log`、`_final_state_m44.txt` |
+| 冻结包冒烟（M44 永久码） | 安装程序 `--code <永久码> --target %TEMP%\hcsp_e2e_20261220_035556 --no-shortcuts --no-registry` exit 0（34.8 s）；`install.json` = 2026-12-20T03:56:30 / 5.2.2 / onefile / models_bundled=true；`license.dat` 666 B；`Models/` 8 文件；主程序 `HCSP_ALLOW_UNLICENSED_SHOT=1 --shot` exit 0（18.6 s），出图 **1200×680 / 84,169 B** | `smoke8_run.log`、`smoke8/shot_first_run.png` |
+| 冻结包冒烟（M44 TOTP） | `--code <当前 TOTP> --target %TEMP%\hcsp_totp_20261220_035659` exit 0（25.9 s）；`first_run.pass` 666 B 写入、`license.dat` 不存在；首启 `--shot` exit 0（14.9 s），出图 1200×680 / 84,654 B，首启后 `first_run.pass` 消失 | `smoke8_totp_run.log`、`smoke8_totp/shot_first_run.png` |
+| 上一版安装包（M43，历史） | 2026-12-20 02:23:53 第 7 次构建：1,191,292,857 B / SHA256 `e05092aae290e1f2a86076215f31ab0ea4300f480704b6fd12de8896b85d43d6`；已被 M44 取代 | `Cache/verify/20261220_optimization_verify/_final_state_m43.txt` |
+| 上一版安装包（2026-12-19，历史） | 2026-12-19 15:48:37 包：1,191,291,478 B / SHA256 `d5bf8762c6768c701785e17354997251973aabac662a5f85bc1636bd8298b2cb` | `Cache/verify/20261219_0645/_final_state.txt` |
 | 本机已安装副本（历史） | `C:\Users\Y\AppData\Local\NightSpiritAIFaceStudio\夜灵 AI Face Studio.exe` 为 2026-12-19 22:40:38 安装的旧构建（167,923,752 B）；本次未覆盖用户安装，新包以临时目录安装冒烟验证 | `_installed_now.txt` |
 | 工作区静态编译 | `compileall -q app installer tools packaging` exit 0 | `compileall.log` |
 
@@ -226,12 +227,62 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 
 
 
-=======
-# 夜灵 AI Face Studio - 运行/处理/合成效果优化建议 (基于现有代码库，不改变主体功能)
+
+## 11. M44 TOTP 容差调整与第 8 次构建（2026-12-20 03:43–03:58）
+
+### 11.1 修复计划核对结论
+
+对用户提供的《Complete Fix Plan》逐项对照当前代码：
+
+- **Issue 1（AI 合成执行流程）**：当前代码已实现双点击流程：`app/ui/ai_page.py::_start()` 第一次点击走 `_do_preview()`，第二次点击同一素材走 `_execute_preview()`；`_on_preview() → _handle_questions()` 在无问题时把 `btn_run` 置为“确认并执行”、启用按钮，并在 `_on_preview()` 末尾写入状态提示“方案已生成：可改下方阈值/羽化，确认后再执行”。实跑 `tools/selftest_ai_page.py` **19/19 PASS**（预览阶段未启动执行线程，改参后第二次点击采用 `threshold=0.42`）。`require_model_ready()` 仅检查 `engine.status.swap_ready`，而 `SwapEngine._probe()` 在必需模型文件齐全时即置真（当前实测 `swap_ready=True`、`model_block_reason` 为空）。`btn_execute` 隐藏是代码注释明确要求的“只保留底部操作条这一个主按钮”；计划中的 `_after_preview_setup()` 在 `_do_preview()` 启动后台线程后立即调用会提前启用按钮并造成同屏重复按钮。**因此不改 AI 页/模型就绪检查。**
+- **Issue 2（TOTP 时序）**：`TOTP_WINDOW=1` 实测固定时刻 `-1/0/+1` 通过、`±2` 拒绝（约 ±30 秒时钟偏差）。按计划修正版将 `TOTP_WINDOW` 调为 **2**（±2 个 30 秒窗口，约 ±60 秒时钟偏差），满足时钟偏差容忍目标；但**不按原计划修改 `first_run.pass`**：`create_first_run_pass()` 无 `code` 参数，且通行证设计为 24 小时一次性有效，消费时重新 `verify_totp(stored_code)` 会让安装后超过 30 秒再首启的合法用户失败。`main.py` 的 Fix 5 无实质改动，保持现状。`_temporary()` 已有失败计数、锁定、清空输入；Google 验证码由手机端生成，程序只显示 250ms 自动倒计时，故不增加无意义的“刷新验证码”弹窗，仅在失败提示补充“请确认系统时间正确”。
+
+### 11.2 实际代码改动（TOTP 容差 + 失败提示）
+
+| 文件 | 改动 |
+|---|---|
+| `app/core/licensing.py` | `TOTP_WINDOW = 2`（原 1）；`verify_totp` 文档改为“允许前后各 60 秒时钟偏差” |
+| `app/ui/activation_dialog.py` | `_temporary()` 失败提示补充“请确认系统时间正确（动态码每 30 秒刷新）” |
+| `installer/app_installer.py` | GUI 两处“安装授权验证码错误或已过期”提示补充“请确认系统时间正确（动态码每 30 秒刷新）”；CLI `GATE_INVALID` 行未改 |
+
+未改：`first_run.pass` 生成/消费语义、AI 页按钮流转、`require_model_ready`、`main.py` 启动门禁。
+
+### 11.3 验证结果
+
+| 检查 | 结果 | 日志 |
+|---|---|---|
+| TOTP 窗口探测 | `TOTP_WINDOW=2`：`-2..+2` 通过、`±3` 拒绝；当前时刻码通过 | `Cache/verify/20261220_fixplan_review/totp_window_probe.log` |
+| 编译 | `compileall -q app installer tools packaging` exit 0 | `compileall_after_fix.log` |
+| 优化专项回归 | `verify_optimizations.py` **10/10 PASS** | `verify_optimizations_after_fix.log` |
+| 授权回归 | `_verify_v501_fixes.py` 7/8（FIX-7 旧脚本断言过期）；`_verify_v501_win.py` 3/4（W4B-4 同上） | `verify_v501_fixes_after_fix.log`、`verify_v501_win_after_fix.log` |
+| AI 页流程 | `selftest_ai_page` **19/19 PASS** | `selftest_ai_page.log` |
+| 最终包 W3 | **5/5 PASS**（1,191,293,750 B；SHA256 `53f94888…`；5.2.2.0；归档 318/969） | `w3_8.log` |
+| 永久码冒烟 | 安装 exit 0（34.8 s）；首启 `--shot` exit 0（18.6 s，1200×680 / 84,169 B） | `smoke8_run.log` |
+| TOTP 冒烟 | 安装 exit 0（25.9 s）；`first_run.pass` 666 B 写入、`license.dat` 不存在；首启 `--shot` exit 0（14.9 s，1200×680 / 84,654 B）；首启后 `first_run.pass` 消失 | `smoke8_totp_run.log` |
+
+### 11.4 构建（第 8 次，onefile）
+
+| 产物 | 体积 | 文件版本 |
+|---|---|---|
+| `build_payload/夜灵 AI Face Studio.exe` | 167,922,647 B | 5.2.2.0 |
+| `build_payload/卸载.exe` | 10,922,347 B | 5.2.2.0 |
+| `dist/夜灵 AI Face Studio 安装程序.exe` | **1,191,293,750 B（1136.1 MB），2026-12-20 03:49:11** | 5.2.2.0 |
+
+- SHA256：`53f9488869c0b503253db6b3ddb1a23a7598d2f690e3b18e8cf240b001368bf5`（与 `dist/SHA256.txt`、`Get-FileHash` 一致）。
+- 构建日志：`Cache/verify/20261220_fixplan_review/build_release8_stdout.log`、`build_release8_work.log`；最终状态：`_final_state_m44.txt`。
+- 构建后清理 `build/`、`build_payload/` 与临时安装目录，保留 `dist/` 与验证日志。
+- 上一版 M43 包（2026-12-20 02:23:53，1,191,292,857 B / `e05092aa…`）已被取代。
+
+
+---
+
+> 以下为原始优化建议清单（合并时保留），供后续迭代参考；最终状态与实测结论以上文 §1–§10 为准。
+
+## 附录 A：运行/处理/合成效果优化建议（原始清单，25 项）
 
 > **目的**：在不破坏已有功能、不重写核心业务逻辑的前提下，通过延迟加载、缓存、自适应调度、线程/资源优化等方式提升启动速度、实时帧率、内存/显存使用率以及 UI 交互的流畅度。
 
-## 1. 启动与首次就绪时间
+### 1. 启动与首次就绪时间
 
 | # | 建议 | 现状/依据 | 实施要点（不改功能） |
 |---|------|-----------|----------------------|
@@ -239,7 +290,7 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 | 2 | **模型热‑pre‑warm 只在需要时** | `LiveSwapper.set_source()`/`set_options()` 已经做一次一次性预热，但目前在 **每次启动摄像头页** 时都会运行。 | • 将预热改为 **懒加载**：只有当用户点击“开启实时换脸”才进行第一次预热，并在完成后把 `session` 缓存入 `ModelManager`。<br>• 若用户直接离线合成，则跳过预热，直接使用已缓存的会话。 |
 | 3 | **启动时只加载“当前页面所需”的模型** | `ModelManager` 目前在 init 时会尝试加载清单中所有标记的模型。 | • 在 `ModelManager.__init__` 中把 `auto_load=False`，改为 **按需 `load_model("inswapper")` / `load_model("arcface")`**。<br>• 页面切换时再按需加载，并在卸载时调用 `release_sessions()` 释放内存。 |
 
-## 2. 推理 / ONNX 运行时优化
+### 2. 推理 / ONNX 运行时优化
 
 | # | 建议 | 现状/依据 | 实施要点 |
 |---|------|-----------|----------|
@@ -249,7 +300,7 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 | 7 | **关闭不必要的后处理（如融合）时直接返回原帧** | `LiveSwapper` 默认 realtime 模式已经“丢最旧”，但在出现低帧率时仍会进行颜色匹配与羽化。 | • 在 `set_options` 中增加 `force_early_exit=True` 标志：当检测到单帧耗时 > 预设阈值（如 120 ms）时直接返回上一帧 `_latest`，避免多余运算。 |
 | 8 | **批量处理离线任务** | 离线合成目前是“逐帧”跑 ORT。 | • 在 `JobScheduler` 离线模式下，将相邻帧打包成一个 batched ONNX `InferenceSession.run()`（ORT 支持一次性传入多个输入，形状 `(N, C, H, W)`）。<br>• 批次大小根据显存自适应（默认 4‑8），完成后再按原顺序写输出。 |
 
-## 3. 記憶體 / 资源管理
+### 3. 記憶體 / 资源管理
 
 | # | 建议 | 现状/依据 | 实施要点 |
 |---|------|-----------|----------|
@@ -258,7 +309,7 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 | 11 | **虚拟摄像头输出缓存** | `VirtualCamera` 目前每帧都写入共享内存，但若消费端（OBS）暂时未读，会阻塞推理线程。 | • 在 `_tick()` 中（`camera_page.py` 1402）已有“后台无产出时重发 `_last_frame`”的逻辑，进一步优化为 **“仅在检测到消费端已就绪（通过 `vcam.is_active()`）时才写入新帧，否则只更新元数据**；避免因消费端慢而导致主线程等待。 |
 | 12 | **显存使用的软上限** | `LiveSwapper.set_options(max_side=…)` 可控制输出分辨率，但内部 ORT 会分配固定显存。 | • 在 `ModelManager` 初始化时根据 `gpu.snapshot()` 返回的显存大小，自动调整每个模型的 `session_options.memory_limit`（如果 Ort 支持），防止显存不足时的 OOM。 |
 
-## 4. UI 与线程响应
+### 4. UI 与线程响应
 
 | # | 建议 | 现状/依据 | 实施要点 |
 |---|------|-----------|----------|
@@ -267,7 +318,7 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 | 15 | **实时帧率在状态栏实时显示** | `PerformanceMonitor` 已记录每帧耗时到 JSON，但 UI 层未实时展示。 | • 在主窗口状态栏每秒更新一次 `fps = 1000 / avg_total_ms`（从 monitor 读取最近 100 条），让用户直观感知性能变化。 |
 | 16 | **页面懒初始化的进一步细粒度** | `refresh_all()` 只刷当前可见页（`realtime.md` 146），但某些子控件仍在 `showEvent` 中做全局扫描。 | • 在 `AiPage` / `CameraPage` 的 `showEvent` 中增加 `if not self._initialized: …` 门控，并把“模型清单扫描、GPU 探测”放入 `QTimer.singleShot(0, …)` 延迟执行，避免页面弹出瞬间卡顿。 |
 
-## 5. 合成效果 / 画质‑性能平衡
+### 5. 合成效果 / 画质‑性能平衡
 
 | # | 建议 | 现状/依据 | 实施要点 |
 |---|------|-----------|----------|
@@ -276,7 +327,7 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 | 19 | **GFPGAN 门禁的二次检测** | 已有遮挡分 >0.45 跳过修复（`README.md` 85），但在某些边缘情况（半遮挡）可能仍然触发不必要的 GFPGAN。 | • 在 `occlusion.analyze_face` 后再检测 “边缘梯度变化”。若边缘变化极小，直接标记为 “no‑repair needed”，省去 GFPGAN 的 86 s/张开销。 |
 | 20 | **色彩匹配的自适应强度** | 目前色彩匹配是固定参数。 | • 在 `color_match()` 中根据 “源图与目标图的整体亮度差” 与 “饱和度差” 按比例缩放匹配系数，避免在色差小的场景下过度增强（这也间接降低了融合开销）。 |
 
-## 6. 其它微小但易实现的改进
+### 6. 其它微小但易实现的改进
 
 | # | 建议 | 简要说明 |
 |---|------|----------|
@@ -287,4 +338,3 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 | 25 | **依赖版本锁定的自检脚本** | `requirements.txt` 已固定 `opencv‑python==4.14.0.94`、`onnxruntime==1.32.0`。<br>• 在 `tools/selftest_policy` 中新增一条 “检查已安装版本是否匹配”，若不匹配则弹出警告（不阻止运行），帮助用户避免因依赖升级导致的性能退化。
 
 ---
->>>>>>> 562c7f1f46f9401a6b5595eb5b8be34d53a512fb
