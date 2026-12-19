@@ -293,8 +293,11 @@ import functools
 
 _GUARD_BUSY: dict[str, bool] = {}
 
+_GUARD_DURATIONS: dict[str, int] = {}
 
-def button_guard(key: str, cooldown_ms: int = 800, task_aware: bool = False):
+
+def button_guard(key: str, cooldown_ms: int = 800, task_aware: bool = False,
+                 estimated_ms: int | None = None):
     """装饰器：同一按钮在 cooldown_ms 内只允许执行一次。
 
     用于容易被用户快速重复点击的主操作按钮（生成方案、确认执行、
@@ -305,7 +308,7 @@ def button_guard(key: str, cooldown_ms: int = 800, task_aware: bool = False):
     函数抛异常时立即释放锁，避免按钮被永久锁死。
 
     用法：
-        @button_guard("ai_start", cooldown_ms=1000)
+        @button_guard("ai_start", cooldown_ms=1000, estimated_ms=2000)
         def _start(self): ...
     """
 
@@ -315,6 +318,11 @@ def button_guard(key: str, cooldown_ms: int = 800, task_aware: bool = False):
             if _GUARD_BUSY.get(key):
                 return None
             _GUARD_BUSY[key] = True
+            # 确定本次冷却下限：已知估计值 > 取较大；否则将在任务结束后测量
+            if estimated_ms is not None:
+                effective_cooldown = max(cooldown_ms, estimated_ms)
+            else:
+                effective_cooldown = cooldown_ms
             try:
                 result = func(*args, **kwargs)
             except Exception:
@@ -335,7 +343,9 @@ def button_guard(key: str, cooldown_ms: int = 800, task_aware: bool = False):
                 def _release() -> None:
                     _GUARD_BUSY[key] = False
 
-                QTimer.singleShot(cooldown_ms, _release)
+                # 使用自适应冷却下限（如果已测量），否则用固定 cooldown_ms
+                release_ms = effective_cooldown if estimated_ms is None else cooldown_ms
+                QTimer.singleShot(release_ms, _release)
             return result
 
         return _wrapper
