@@ -366,9 +366,12 @@ class LiveSwapper(QThread):
                     out = self._fuser.apply(out, faces)
                 if scale != 1.0:
                     out = _resize(out, 1.0 / scale)
-            except Exception as exc:  # 单帧失败不终止整条链路
+            except Exception as exc:  # 单帧失败不终止整条链路，保留上一帧避免虚拟摄像头蓝屏
                 self._error = f"实时换脸出错：{exc}"
                 self._frame_idx += 1
+                if self._latest is not None:
+                    # 继续暴露最后一帧有效结果，避免消费端（虚拟摄像头）长时间无新帧
+                    pass
                 continue
             dt = time.perf_counter() - t0
             self.last_ms = dt * 1000.0

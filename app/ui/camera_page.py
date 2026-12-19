@@ -736,18 +736,29 @@ class CameraPage(BasePage):
                                          "bbox": b.as_list(), "score": b.score})
         # AI 自动调参：按画面情况调整羽化/颜色匹配（内部限频，~几秒一次）
         self._auto_tune(frame, self._last_boxes)
+        staged_frame = None
         if self.live is not None and self.source is not None:
             self.live.submit(frame)          # 换脸在后台线程做
             item = self.live.poll()
             if item is not None:
                 self._faces = item[1]
                 self._swap_ms = item[2] * 1000.0
-                self._show(item[0], item[1])
+                staged_frame = item[0]
             err = self.live.pop_error()
             if err:
                 self.mw.status_message(err)
         else:
-            self._show(frame, 0)
+            staged_frame = frame
+        # 无论是否换脸，只要有 staging 帧就更新界面并推送虚拟摄像头，
+        # 避免后台线程暂时未产出导致虚拟摄像头长时间无新帧而回退占位图。
+        if staged_frame is not None:
+            self._show(staged_frame, self._faces if self.live is not None else 0)
+        elif self.vcam.active:
+            # 后台线程暂时无产出，仍需推送最近一帧保持 OBS 滤镜活跃
+            if self._last_frame is not None:
+                staged = compose_stage_frame(self._last_frame)
+                if staged is not None:
+                    self.vcam.send(staged)
 
     def _on_swapped(self, frame, faces: int, dt: float) -> None:  # 兼容旧信号
         self._faces = faces
@@ -911,20 +922,33 @@ class CameraPage(BasePage):
             self.mw.status_message("已停止虚拟摄像头输出")
             self.refresh()
             return
-        frame = self._last_frame
         # 输出规格固定为统一画框（默认 720×1080），消费端看到的尺寸始终一致
         w, h = stage_dims()
         ok, msg = self.vcam.start(w, h, 30)
-        if ok and frame is not None:
-            staged = compose_stage_frame(frame)
-            if staged is not None:
-                self.vcam.send(staged)   # 立即推一帧，避免对方先看到灰底
-        if ok:
-            self.vcam_btn.setText("停止输出")
-            self.mw.status_message(msg)
-        else:
+        if not ok:
             self.mw.status_message(msg)
             self.vcam_btn.setText("重试启动")
+            self.refresh()
+            return
+        # 确保首帧有有效内容：优先用已缓存的 _last_frame，若无则从摄像头读一帧。
+        # 避免在摄像头尚未读到首帧时就启动虚拟摄像头，导致对方持续看到灰底/蓝色占位图。
+        frame = self._last_frame
+        if frame is None and self.cap is not None and self.cap.isOpened():
+            ok_read, frame = self.cap.read()
+            if not ok_read or frame is None:
+                frame = None
+        if frame is None:
+            # 无法获取有效首帧，停止已启动的虚拟摄像头并提示用户
+            self.vcam.stop()
+            self.mw.status_message("无法获取摄像头画面，请先确认摄像头已打开并能正常读取帧")
+            self.vcam_btn.setText("启动输出")
+            self.refresh()
+            return
+        staged = compose_stage_frame(frame)
+        if staged is not None:
+            self.vcam.send(staged)   # 立即推一帧，避免对方先看到灰底
+        self.vcam_btn.setText("停止输出")
+        self.mw.status_message(msg)
         self.refresh()
 
     def _available_width(self) -> int:
