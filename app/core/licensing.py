@@ -339,9 +339,10 @@ LOCK_SECONDS = 5 * 60
 
 
 def _attempts_file() -> Path:
+    from . import _machine_guid  # defined later in same module
     base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or ""
     root = Path(base) if base else Path(os.environ.get("TEMP") or ".")
-    return root / PRODUCT_ID / "auth_attempts.json"
+    return root / PRODUCT_ID / f"auth_attempts_{_machine_guid()}.json"
 
 
 def _read_attempts() -> dict:
