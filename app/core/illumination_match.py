@@ -84,14 +84,16 @@ def enabled() -> bool:
 
 
 def _strength(value: float | None) -> float:
-    if value is None:
-        try:
-            from .settings import settings
+    """v6.2.1：设置里的 illumination_match_strength 作为上限，显式强度不超过它。"""
+    try:
+        from .settings import settings
 
-            value = settings.get("illumination_match_strength", 1.0)
-        except Exception:
-            value = 1.0
-    return _clamp(float(value if value is not None else 1.0), 0.0, 1.0)
+        cap = _clamp(float(settings.get("illumination_match_strength", 1.0)), 0.0, 1.0)
+    except Exception:
+        cap = 1.0
+    if value is None:
+        return cap
+    return min(_clamp(float(value), 0.0, 1.0), cap)
 
 
 def _shadow_aware(value: bool | None) -> bool:

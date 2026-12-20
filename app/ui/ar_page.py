@@ -155,8 +155,11 @@ class ArPage(BasePage):
         # ---- 窗口 1：身份源照片选择窗口 ----
         self.source_card = Card("身份源照片选择窗口")
         self.source_view = FrameCanvas("还没有身份源照片", min_height=84, role="thumb")
-        self.source_view_box = CanvasBox(self.source_view, max_w=64, max_h=96, thumb=True)
-        self.source_card.box.addWidget(self.source_view_box, 0, Qt.AlignmentFlag.AlignHCenter)
+        # v6.2.2：选图后的画布与窗口一致化（铺满卡片宽度并随窗口高度放大），
+        # 不再固定 96×144 的小缩略图居中显示
+        self.source_view.set_stage_fill(True)
+        self.source_view_box = CanvasBox(self.source_view, fill=True)
+        self.source_card.box.addWidget(self.source_view_box, 1)
         sh = QHBoxLayout()
         sh.setSpacing(6)
         self.source_pill = Pill("未选择", "muted")
@@ -168,13 +171,16 @@ class ArPage(BasePage):
         self.btn_source.setFixedHeight(30)
         self.btn_source.clicked.connect(self.choose_source)
         self.source_card.box.addWidget(self.btn_source)
-        rail_lay.addWidget(self.source_card)
+        # v6.2.2：两张卡平分左栏高度，画布随卡片一起长高（无滚动、不留空白）
+        rail_lay.addWidget(self.source_card, 1)
 
         # ---- 窗口 2：目标图片/视频选择窗口 ----
         self.target_card = Card("目标图片/视频选择窗口")
         self.target_view = FrameCanvas("还没有目标素材", min_height=84, role="thumb")
-        self.target_view_box = CanvasBox(self.target_view, max_w=64, max_h=96, thumb=True)
-        self.target_card.box.addWidget(self.target_view_box, 0, Qt.AlignmentFlag.AlignHCenter)
+        # v6.2.2：同上，画布铺满窗口（与身份源窗口同宽、同策略）
+        self.target_view.set_stage_fill(True)
+        self.target_view_box = CanvasBox(self.target_view, fill=True)
+        self.target_card.box.addWidget(self.target_view_box, 1)
         th = QHBoxLayout()
         th.setSpacing(6)
         self.target_pill = Pill("未选择", "muted")
@@ -196,8 +202,7 @@ class ArPage(BasePage):
         self.person_view = QPlainTextEdit()
         self.person_view.hide()
         self.person_view.setReadOnly(True)
-        rail_lay.addWidget(self.target_card)
-        rail_lay.addStretch(1)
+        rail_lay.addWidget(self.target_card, 1)
 
         # ---- 窗口 3：最终合成照片窗口（中央舞台）----
         self.preview_view = FrameCanvas("选择目标素材后显示目标画面", min_height=160)
@@ -290,11 +295,16 @@ class ArPage(BasePage):
         shell = getattr(self, "shell", None)
         if shell is not None:
             shell.apply_density(density)
+        # v6.2.2：两张卡的画布已改为铺满窗口（CanvasBox fill 模式），不再设固定缩略图
+        # 尺寸；这里只把该密度的缩略图高度作为画布的最小高度下限，避免小窗口把画布压扁。
         th = T.thumb_size(density)
-        for attr in ("source_view_box", "target_view_box"):
-            box = getattr(self, attr, None)
-            if box is not None:
-                box.set_thumb_size(*th)
+        for attr in ("source_view", "target_view"):
+            view = getattr(self, attr, None)
+            if view is not None:
+                view.setMinimumHeight(int(th[1]))
+                box = view.parentWidget()
+                if box is not None:
+                    box.updateGeometry()
         pad_v, pad_h = m["card_pad"]
         for card in self.findChildren(Card):
             card.apply_density(pad_v, pad_h, int(m["gap"]) // 2 or 6)

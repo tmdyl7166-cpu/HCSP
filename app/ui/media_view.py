@@ -89,17 +89,22 @@ class CanvasBox(QWidget):
     说明：以前 ``FrameCanvas`` 只在“绘制层”画一个 720×1080 的画框，控件本身
     仍是任意宽高的横向矩形，周围大片空白；v6.0.1 起容器本身的宽高比就是 2:3，
     选图后看到的窗口即 720×1080 画布。
+
+    v6.2.2：``fill=True`` 时画布铺满整个容器（与所在窗口同宽同高），不再套 2:3
+    比例框；用于 AR 页左栏「身份源照片选择窗口」「目标图片/视频选择窗口」，
+    选图后画布与窗口一致化。
     """
 
     def __init__(self, canvas: QWidget, *, max_w: int = CANVAS_W,
                  max_h: int = CANVAS_H, min_w: int = MEDIA_MIN_W, thumb: bool = False,
-                 parent: QWidget | None = None):
+                 fill: bool = False, parent: QWidget | None = None):
         super().__init__(parent)
         self.canvas = canvas
         self._max_w = max(40, int(max_w))
         self._max_h = max(60, int(max_h))
         self._min_w = max(40, int(min_w))
-        self._thumb = bool(thumb)
+        self._fill = bool(fill)
+        self._thumb = bool(thumb) and not self._fill
         self.setObjectName("CanvasBox")
         canvas.setParent(self)
         canvas.show()
@@ -112,6 +117,8 @@ class CanvasBox(QWidget):
             canvas.setMaximumSize(16777215, 16777215)
             canvas.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            if self._fill:
+                self.setMinimumSize(80, 60)
 
     def set_thumb_size(self, w: int, h: int) -> None:
         """缩略图随页面密度改尺寸（不重建画框，保留当前画面）。"""
@@ -135,12 +142,19 @@ class CanvasBox(QWidget):
     def minimumSizeHint(self):  # noqa: N802
         if self._thumb:
             return self.sizeHint()
+        if self._fill:
+            # 铺满模式：画布可以跟着窗口一起收缩，但保证一个可读下限，
+            # 且不把所在卡片的 minimumSizeHint 撑大（避免小窗口被迫滚动）。
+            return QSize(80, max(72, self.canvas.minimumHeight()))
         ratio = self._ratio()
         return QSize(self._min_w, int(round(self._min_w / max(0.1, ratio))))
 
     def sizeHint(self):  # noqa: N802
         if self._thumb:
             return QSize(self._max_w, self._max_h)
+        if self._fill:
+            # 期望尺寸只做温和参考，实际尺寸由所在布局的 stretch 分配决定。
+            return QSize(160, 120)
         # v6.2：不再返回 720×1080（会把舞台期望高度撑到 1300+）；
         # 期望尺寸给一个温和值，实际大小由 Expanding + _relayout 决定。
         return QSize(min(self._max_w, 360), min(self._max_h, 540))
@@ -156,6 +170,11 @@ class CanvasBox(QWidget):
     def _relayout(self) -> None:
         if self._thumb:
             self.canvas.setGeometry(0, 0, self._max_w, self._max_h)
+            return
+        if self._fill:
+            w, h = self.width(), self.height()
+            if w >= 2 and h >= 2:
+                self.canvas.setGeometry(0, 0, w, h)
             return
         w, h = self.width(), self.height()
         if w < 2 or h < 2:
@@ -194,7 +213,22 @@ class FrameCanvas(QWidget):
         self._show_stage_hint = bool(show_stage_hint)
         self._role = "main"
         self._fit_override: str | None = None
+        self._stage_fill = False
         self.set_role(role)
+
+    def set_stage_fill(self, on: bool = True) -> None:
+        """v6.2.2：画布铺满整个控件（不再在内部强制画 2:3 竖屏画框）。
+
+        AR 页左栏两个选择窗口用它把「选图后的画布」与窗口一致化：画布与窗口同宽，
+        图片按完整显示（fit）缩放到画布内居中；主舞台与缩略图仍走统一 2:3 画框。
+        """
+        self._stage_fill = bool(on)
+        if self._stage_fill:
+            self.setMinimumSize(80, 60)
+        self.update()
+
+    def stage_fill(self) -> bool:
+        return bool(self._stage_fill)
 
     # ---- 画面角色：主舞台画框优先占满高度；缩略画框保持小尺寸 ----
     def set_role(self, role: str) -> None:
@@ -328,7 +362,8 @@ class FrameCanvas(QWidget):
         p.setBrush(QColor("#0B1017"))
         p.drawRoundedRect(rect, 10, 10)
 
-        stage = stage_rect(rect, 2.0)     # 统一规格画框（默认 720×1080）
+        # v6.2.2：铺满模式下画布就是整个控件（与所在窗口一致化），不再套 2:3 画框
+        stage = rect.adjusted(2, 2, -2, -2) if self._stage_fill else stage_rect(rect, 2.0)
 
         if self._pix is None:
             self._draw_placeholder(p)

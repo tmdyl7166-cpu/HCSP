@@ -44,6 +44,11 @@ class TemporalFuser:
         self.max_residual = max(0.005, float(max_residual))
         self.quality_gate = bool(quality_gate)
         self.quality_max_delta = max(1.0, float(quality_max_delta))
+        # v6.2.1：时域融合的场景切换阈值跟随 scene_change_threshold 设置
+        try:
+            self.scene_threshold = max(1.0, float(settings.get("scene_change_threshold", 28.0)))
+        except Exception:
+            self.scene_threshold = 28.0
         self._prev_out: np.ndarray | None = None
         self._prev_faces: list | None = None
         self._prev_gray: np.ndarray | None = None
@@ -64,7 +69,7 @@ class TemporalFuser:
         prev, self._prev_gray = self._prev_gray, small
         if prev is None:
             return True
-        return float(np.mean(np.abs(small - prev))) >= 28.0
+        return float(np.mean(np.abs(small - prev))) >= self.scene_threshold
 
     def _clear_history(self) -> None:
         self._prev_out = None
@@ -191,6 +196,12 @@ class LiveSwapper(QThread):
         self._fps = FrameStats()
         self._preview: dict = {}
         self.last_preview: dict = {}
+        # v6.2.1：实时条件触发（解析/光照）探测缓存；每 4 帧或场景切换更新一次
+        self._probe_every = 4
+        self._probe_frame = 0
+        self._parse_arg: bool | None = None
+        self._illum_arg: float | None = None
+        self._adaptive_info: dict = {}
 
     def _default_side(self) -> int:
         """最长边策略：离线 1920；实时按设备自动（CPU 480 / CUDA 720）。
@@ -256,6 +267,8 @@ class LiveSwapper(QThread):
         self._fuser.quality_max_delta = float(settings.get("fusion_quality_max_delta", 40.0) or 40.0)
         # 自适应/固定关键帧开关可在运行中切换，下一帧即生效。
         self._tracker.key_every = _tracking_key_every()
+        # v6.2.1：参数变更后立即重新探测解析/光照条件
+        self._probe_frame = 0
 
     # ---- 帧投递 / 取结果 ----
     def submit(self, frame: np.ndarray) -> None:
@@ -358,6 +371,9 @@ class LiveSwapper(QThread):
                 stats = self._tracker.stats
                 # v6.1：短暂丢失保持的 held 人脸只用于状态/叠框展示，不用于贴图
                 active_faces = [f for f in smoothed_faces if not getattr(f, "held", False)]
+                # v6.2.1：实时也按素材条件触发解析与光照匹配（每 4 帧探测一次）
+                parse_arg, illum_arg = self._adaptive_modules(
+                    frame, active_faces, scene_changed=scene_changed)
                 out, n = self.engine.swap(
                     frame, source, None, restore=self._restore,
                     color=self._color, feather=self._feather,
@@ -366,7 +382,9 @@ class LiveSwapper(QThread):
                     frame_index=self._frame_idx,
                     detect_ms=float(stats.get("detect_ms", 0.0)) - prev_detect,
                     track_ms=float(stats.get("track_ms", 0.0)) - prev_track,
-                    restore_strength=self._restore_strength)
+                    restore_strength=self._restore_strength,
+                    face_parsing=parse_arg,
+                    illumination_strength=illum_arg)
                 self._frame_idx += 1
                 if self._temporal and n > 0:
                     out = self._fuser.apply(out, active_faces)
@@ -384,6 +402,70 @@ class LiveSwapper(QThread):
             self._fps.tick()
             self._update_preview(smoothed_faces, n, dt)
             self._store(out, n, dt)
+
+    def _adaptive_modules(self, frame: np.ndarray, faces: list,
+                          scene_changed: bool = False) -> tuple[bool | None, float | None]:
+        """v6.2.1：实时模式按素材条件决定是否启用解析遮罩与光照匹配。
+
+        默认每 4 帧（或场景切换）用轻量启发式分析主脸一次：眼镜 ≥ 0.01 /
+        遮挡分 ≥ 0.30 / 发际线 ≥ 0.04 才启用解析；LAB 色差按 ΔE 分段
+        （<2 跳过，2–6 → 0.75，6–20 → 0.85，≥20 → 1.0）。关闭智能调度时
+        返回 (None, None)，沿用旧的固定设置行为。
+        """
+        if not bool(settings.get("smart_scheduler_enabled", True)):
+            return None, None
+        if not faces:
+            self._parse_arg, self._illum_arg = False, 0.0
+            return False, 0.0
+        if not scene_changed and self._probe_frame % self._probe_every != 0:
+            self._probe_frame += 1
+            return self._parse_arg, self._illum_arg
+        self._probe_frame += 1
+        main = max(faces, key=lambda f: float(
+            getattr(f, "area", 0.0) or (f.box[2] * f.box[3])))
+        box = [float(v) for v in main.box]
+        lm = main.landmark
+        glasses = hair = occ_ratio = occ_score = color_de = 0.0
+        try:
+            from . import face_parsing, occlusion
+
+            pres = face_parsing.analyze_face(frame, box, lm, use_model=False)
+            glasses = float(pres.get("glasses_ratio") or 0.0)
+            hair = float(pres.get("hair_ratio") or 0.0)
+            occ = occlusion.analyze_face(frame, box, lm,
+                                         float(getattr(main, "score", 0.0)))
+            occ_ratio = float(occ.get("ratio") or 0.0)
+            occ_score = float(occ.get("score") or 0.0)
+        except Exception:
+            pass
+        from . import scheduler
+
+        parse_on, parse_why, _cost = scheduler.parsing_needed(
+            glasses_ratio=glasses, occlusion_ratio=occ_ratio,
+            occlusion_score=occ_score, hair_ratio=hair,
+            realtime=True, faces=len(faces))
+        try:
+            from . import quality_assessment
+
+            color = quality_assessment.color_consistency(frame, box)
+            if color.get("available"):
+                color_de = float(color.get("delta_e") or 0.0)
+        except Exception:
+            pass
+        illum_on, illum_strength, illum_why = scheduler.illumination_decision(
+            color_de, faces=len(faces),
+            enabled=bool(settings.get("illumination_match_enabled", True)))
+        if bool(settings.get("swap_face_parsing_realtime", False)):
+            parse_on, parse_why = True, "设置中已显式开启实时人脸解析"
+        self._parse_arg = bool(parse_on)
+        self._illum_arg = float(illum_strength) if illum_on else 0.0
+        self._adaptive_info = {
+            "glasses_ratio": round(glasses, 4), "hair_ratio": round(hair, 4),
+            "occlusion_score": round(occ_score, 3),
+            "color_delta_e": round(color_de, 2),
+            "parse_reason": parse_why, "illumination_reason": illum_why,
+        }
+        return self._parse_arg, self._illum_arg
 
     def _store(self, frame: np.ndarray, faces: int, dt: float) -> None:
         with self._slot_lock:
@@ -431,6 +513,9 @@ class LiveSwapper(QThread):
             "occlusion_skipped": occ_skips,
             "parsing_backend": str((info.get("parsing") or {}).get("backend", "")),
             "illumination_delta_e": illum.get("delta_e_after"),
+            "parsing_enabled": bool(self._parse_arg),
+            "illumination_strength": float(self._illum_arg or 0.0),
+            "adaptive_probe": dict(self._adaptive_info),
         }
         self.last_preview = dict(self._preview)
 
@@ -448,6 +533,10 @@ class LiveSwapper(QThread):
             bits.append(f"保持 {p.get('held')} 张")
         bits.append(f"跟踪：{p.get('tracking_label', '未知')}")
         bits.append(f"质量 {p.get('quality_label', '-')}")
+        if p.get("faces") or p.get("swapped"):
+            bits.append(f"身份 {float(p.get('identity_sim', 0.0)):.2f}")
+            if p.get("occlusion_skipped"):
+                bits.append(f"遮挡跳过 {p.get('occlusion_skipped')}")
         if p.get("pose_label"):
             bits.append(f"姿态：{p.get('pose_label')}")
         bits.append(f"模型：{p.get('model') or '未就绪'}")

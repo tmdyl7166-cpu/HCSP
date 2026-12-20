@@ -16,7 +16,7 @@ datas = [
     (str(RES / "icon_64.png"), "app/resources"),
     (str(RES / "功能说明书.html"), "app/resources"),
     (str(RES / "licenses"), "app/resources/licenses"),
-    (str(ROOT / "assets"), "assets"),
+    (str(ROOT / "assets" / "demo"), "assets/demo"),
     (str(ROOT / "vendor" / "obs-virtualcam"), "vendor/obs-virtualcam"),
 ]
 datas += collect_data_files("imageio_ffmpeg")

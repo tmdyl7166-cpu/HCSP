@@ -889,10 +889,19 @@ class CameraPage(BasePage):
             bits.append(f"已推送 {self.vcam.frames} 帧")
         bits.append(f"第 {self._frame_no} 帧")
         self.status.setText(" · ".join(bits))
+        mw = getattr(self, "mw", None)
         if (self.live is not None and self.source is not None
                 and bool(settings.get("realtime_quality_preview", True))):
             try:
-                self.quality_preview.setText("实时质量预览：" + self.live.preview_text())
+                preview_text = self.live.preview_text()
+                self.quality_preview.setText("实时质量预览：" + preview_text)
+                if mw is not None and hasattr(mw, "live_preview_label"):
+                    mw.live_preview_label.setText(preview_text)
+            except Exception:
+                pass
+        elif mw is not None and hasattr(mw, "live_preview_label"):
+            try:
+                mw.live_preview_label.setText("")
             except Exception:
                 pass
         if self._writer is not None and staged is not None:

@@ -214,6 +214,8 @@ class SwapEngine:
         self._detect_lock = Lock()    # 保护 YuNet 检测（只读，与推理分离，避免实时/离线互相阻塞）
         self._det = None
         self._sessions: dict[str, object] = {}
+        # v6.2.1：按任务临时覆盖修复模型版本（None=跟随全局 active 版本）
+        self._restore_version: str | None = None
         self._emap: np.ndarray | None = None
         self._source_cache: dict[str, SourceFace] = {}
         self._last_error = ""
@@ -230,12 +232,22 @@ class SwapEngine:
         self._occlusion_threshold = float(settings.get("occlusion_threshold", 0.45))
         self._occlusion_skip_count = 0
         self._identity_guard_enabled = bool(settings.get("identity_guard_enabled", True))
-        self._identity_fallback_enabled = bool(settings.get("identity_fallback_enabled", False))
+        self._identity_fallback_enabled = bool(settings.get("identity_fallback_enabled", True))
         self._identity_sim_threshold = float(settings.get("identity_sim_threshold", 0.55))
         self._identity_fallback_count = 0
         self._identity_sim_mean = 1.0
         # v6.1：人脸解析遮罩（保护头发/眼镜）与关键点姿态分析
         self._face_parsing_enabled = bool(settings.get("swap_face_parsing", True))
+
+    def set_restore_version(self, version: str | None) -> None:
+        """v6.2.1：按任务临时指定修复模型版本（None=跟随全局 active 版本）。
+
+        调度器在单次任务里按清晰度选择 CodeFormer/GFPGAN 时调用；不修改
+        versions.json 的全局选择，任务结束由调用方恢复 None。
+        """
+        with self._lock:
+            self._restore_version = str(version) if version else None
+        self._sessions.pop("gfpgan", None)
 
     def set_quality_modules(self, face_parsing_enabled: bool | None = None) -> None:
         """运行期切换 v6.1 画质模块（设置页“应用画质设置”调用）。"""
@@ -259,9 +271,9 @@ class SwapEngine:
     def identity_sim_mean(self) -> float:
         return round(self._identity_sim_mean, 4)
 
-    def set_identity_guard(self, enabled: bool = True, fallback: bool = False,
+    def set_identity_guard(self, enabled: bool = True, fallback: bool = True,
                            threshold: float = 0.55) -> None:
-        """身份一致性校验开关：低于阈值且无遮挡时标记疑似身份丢失。"""
+        """身份一致性校验开关：低于阈值且无遮挡时标记疑似身份丢失；默认回退原帧。"""
         self._identity_guard_enabled = bool(enabled)
         self._identity_fallback_enabled = bool(fallback)
         self._identity_sim_threshold = max(0.0, min(1.0, float(threshold)))
@@ -393,6 +405,8 @@ class SwapEngine:
                 self._manager_generation = model_manager.generation
                 if key in ("arcface", "inswapper", "gfpgan"):
                     try:
+                        if key == "gfpgan":
+                            self._restore_version = None
                         self._sessions[key] = model_manager.session(key)
                     except Exception:
                         pass
@@ -404,17 +418,18 @@ class SwapEngine:
         # 保留此入口兼容旧调用；真正参数统一由 ModelManager 管理，避免两套 ORT 配置漂移。
         return model_manager._options()
 
-    def _session(self, key: str, path: Path | None = None):
+    def _session(self, key: str, path: Path | None = None, *,
+                 version: str | None = None):
         """会话由 ModelManager 统一缓存；path 只作旧调用点的兼容参数。
 
         ``self._sessions`` 仅保留“哪些模型已加载”的兼容标记，不再作为独立缓存：
-        每次仍从 ModelManager 取当前 active 版本的会话。检测到代数变化时，
+        每次仍从 ModelManager 取指定版本（默认 active）的会话。检测到代数变化时，
         先清空输入名缓存，避免热更换后按旧 Session 的输入名喂数据。
         """
         if model_manager.generation != self._manager_generation:
             self._io_cache.clear()
             self._manager_generation = model_manager.generation
-        sess = model_manager.session(key)
+        sess = model_manager.session(key, version)
         self._sessions[key] = sess
         return sess
 
@@ -455,11 +470,13 @@ class SwapEngine:
 
         用途：跑完一个模型后立刻回收内存（对比测试/长任务前），
         否则旧会话会被引擎字典和 fallback 同时引用，10 GB 机器上会换页。
+        v6.2.1：任务间由 JobScheduler 在低内存时自动调用。
         """
         with self._lock:
             count = len(self._sessions)
             self._sessions.clear()
             self._io_cache.clear()
+            self._restore_version = None
         model_manager.unload_all()
         return count
 
@@ -512,10 +529,17 @@ class SwapEngine:
         """
         ok = self.ensure_loaded()
         if ok and include_restore:
+            ver = getattr(self, "_restore_version", None)
             item = models.item_by_key("gfpgan")
-            path = model_manager.active_path("gfpgan", item.path if item else None)
+            if ver:
+                try:
+                    path, _digest = model_manager.verify_file("gfpgan", ver)
+                except Exception:
+                    path = model_manager.active_path("gfpgan", item.path if item else None)
+            else:
+                path = model_manager.active_path("gfpgan", item.path if item else None)
             if path and path.exists():
-                self._session("gfpgan")
+                self._session("gfpgan", version=ver)
         return ok
 
     # ---------- 检测 ----------
@@ -907,7 +931,21 @@ class SwapEngine:
             return self._restore_one_impl(frame, lm, strength=strength)
 
     def restore_spec(self) -> restore_models.RestoreModelSpec | None:
-        """当前修复模型族（GFPGAN / CodeFormer / GPEN…）；判断不出来返回 None。"""
+        """当前修复模型族（GFPGAN / CodeFormer / GPEN…）；判断不出来返回 None。
+
+        v6.2.1：若任务临时覆盖了修复模型版本（``_restore_version``），优先按该版本
+        的路径/家族识别规格，不改变全局 active 版本。
+        """
+        ver = getattr(self, "_restore_version", None)
+        if ver:
+            try:
+                entry = model_manager.entry("gfpgan", ver)
+                name = Path(str(entry.get("path") or "")).name
+                spec = restore_models.spec_for(name, str(entry.get("family") or ""))
+                if spec is not None:
+                    return spec
+            except Exception:
+                pass
         return model_specs.active_restore_spec()
 
     def _restore_one_impl(self, frame, lm, strength: float = 0.0):
@@ -928,7 +966,14 @@ class SwapEngine:
             self._last_restore_error = spec.reason or "该修复模型暂不支持"
             return frame
         item = models.item_by_key("gfpgan")
-        path = model_manager.active_path("gfpgan", item.path if item else None)
+        ver = getattr(self, "_restore_version", None)
+        if ver:
+            try:
+                path, _digest = model_manager.verify_file("gfpgan", ver)
+            except Exception:
+                path = model_manager.active_path("gfpgan", item.path if item else None)
+        else:
+            path = model_manager.active_path("gfpgan", item.path if item else None)
         if not path or not path.exists():
             return frame
         size = spec.size
@@ -940,7 +985,7 @@ class SwapEngine:
         std = np.asarray(spec.std, np.float32)
         blob = (cv2.cvtColor(crop, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0 - mean) / std
         blob = blob.transpose(2, 0, 1)[None]
-        sess = self._session("gfpgan")
+        sess = self._session("gfpgan", version=ver)
         names = self._io_names(sess)
         feed = {(names[0] if names else "input"): blob}
         if "input" in names:
@@ -949,7 +994,7 @@ class SwapEngine:
             feed["weight"] = np.array(
                 [max(0.0, min(1.0, float(settings.get("restore_fidelity", 0.7) or 0.7)))],
                 np.float64)
-        out = model_manager.run("gfpgan", feed)[0][0]
+        out = model_manager.run("gfpgan", feed, version=ver)[0][0]
         fixed = _postprocess_restore(out, spec)
         return _paste_back_restore(frame, fixed, mat, size, template, strength)
 

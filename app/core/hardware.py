@@ -26,6 +26,69 @@ TIER_LABELS = {
 }
 
 
+@lru_cache(maxsize=1)
+def physical_cores() -> int:
+    """物理核心数（无第三方依赖）；识别失败时回退为逻辑核数。
+
+    Windows 用 GetLogicalProcessorInformationEx(RelationProcessorCore) 统计物理核；
+    Linux 读 /proc/cpuinfo 的 (physical id, core id)；其他系统回退 os.cpu_count()。
+    """
+    logical = int(os.cpu_count() or 0)
+    if logical <= 0:
+        return 0
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            fn = ctypes.windll.kernel32.GetLogicalProcessorInformationEx
+            fn.argtypes = [wintypes.DWORD, ctypes.c_void_p,
+                           ctypes.POINTER(wintypes.DWORD)]
+            fn.restype = wintypes.BOOL
+            length = wintypes.DWORD(0)
+            fn(0, None, ctypes.byref(length))
+            if length.value > 0:
+                buf = ctypes.create_string_buffer(length.value)
+                if fn(0, buf, ctypes.byref(length)):
+                    data = bytes(buf[:length.value])
+                    offset, cores = 0, 0
+                    while offset + 8 <= len(data):
+                        rel = int.from_bytes(data[offset:offset + 4], "little")
+                        size = int.from_bytes(data[offset + 4:offset + 8], "little")
+                        if size <= 0:
+                            break
+                        if rel == 0:          # RelationProcessorCore
+                            cores += 1
+                        offset += size
+                    if cores > 0:
+                        return cores
+        except Exception:
+            pass
+    elif os.name == "posix":
+        try:
+            pairs: set[tuple[str, str]] = set()
+            phys = core = None
+            with open("/proc/cpuinfo", "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    key, _, value = line.partition(":")
+                    key = key.strip().lower()
+                    if key == "physical id":
+                        phys = value.strip()
+                    elif key == "core id":
+                        core = value.strip()
+                    elif not line.strip():
+                        if phys is not None and core is not None:
+                            pairs.add((phys, core))
+                        phys = core = None
+            if phys is not None and core is not None:
+                pairs.add((phys, core))
+            if pairs:
+                return len(pairs)
+        except Exception:
+            pass
+    return logical
+
+
 def total_memory_gb() -> float:
     """读取物理内存，Windows/Linux/macOS 都可回退，不依赖第三方库。"""
     if os.name == "nt":

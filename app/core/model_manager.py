@@ -28,7 +28,7 @@ class RuntimeConfig:
     """ORT 运行参数；供基准测试与不同设备显式切换，默认保持历史基线。"""
 
     execution_mode: str = "sequential"      # sequential | parallel
-    intra_op_threads: int = 0                # 0 = 按逻辑核数自动
+    intra_op_threads: int = 0                # 0 = 按物理核数自动（上限 6）
     inter_op_threads: int = 1
     enable_mem_pattern: bool = False
     providers: tuple[str, ...] | None = None  # None = CUDA 优先，否则 CPU
@@ -44,13 +44,30 @@ class RuntimeConfig:
         )
 
 
+def _auto_intra_threads() -> int:
+    """v6.2.1：自动线程按物理核心数计算并限制在 6 以内。
+
+    旧实现用逻辑核数且上限 16，在超线程 CPU 上会与界面/主线程争抢；
+    物理核数识别失败时回退逻辑核数，仍保证不超过安全上限。
+    """
+    try:
+        from .hardware import physical_cores
+
+        cores = int(physical_cores() or 0)
+    except Exception:
+        cores = 0
+    if cores <= 0:
+        cores = int(os.cpu_count() or 4)
+    return max(1, min(6, cores))
+
+
 def build_session_options(runtime: RuntimeConfig):
     """基准脚本与运行时代码共用同一份 SessionOptions，避免两套参数漂移。"""
     ort = _ensure_ort()
     cfg = runtime.normalized()
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    cores = os.cpu_count() or 4
+    cores = _auto_intra_threads()
     so.intra_op_num_threads = max(1, min(cfg.intra_op_threads or cores, 16))
     so.inter_op_num_threads = max(1, cfg.inter_op_threads)
     so.enable_mem_pattern = bool(cfg.enable_mem_pattern)
@@ -685,10 +702,15 @@ class ModelManager:
             return {"ok": True, "active": old_version, "previous": active,
                     "message": f"已回滚到 {old_version}：{reason}"}
 
-    def run(self, key: str, feed: dict) -> list:
-        """执行一次推理；新版本推理异常时自动回滚并重试一次。"""
+    def run(self, key: str, feed: dict, version: str | None = None) -> list:
+        """执行一次推理；新版本推理异常时自动回滚并重试一次。
+
+        v6.2.1：``version`` 显式给出时使用该版本会话（调度器为单次任务选择
+        CodeFormer / GFPGAN 时按任务覆盖，不改变全局 active 版本）。
+        """
         with self._lock:
-            version = self.current(key)
+            current = self.current(key)
+            version = str(version or current)
             sess = self._sessions.get((key, version))
             fallback = self._fallback.get(key)
         if sess is None:
@@ -696,7 +718,8 @@ class ModelManager:
         try:
             return sess.run(None, feed)
         except Exception as exc:
-            if fallback and fallback[0] != version and fallback[1] is not None:
+            if (version == current and fallback and fallback[0] != version
+                    and fallback[1] is not None):
                 self.rollback(key, f"{version} 推理异常：{exc}")
                 return fallback[1].run(None, feed)
             raise

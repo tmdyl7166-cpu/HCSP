@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import model_download, secret_store
+from .paths import APP_VERSION
 from .settings import settings
 
 DEFAULT_TIMEOUT = 12.0
@@ -321,7 +322,7 @@ def _open_json(url: str, *, method: str = "GET", headers: dict | None = None,
                payload: dict | None = None, timeout: float = DEFAULT_TIMEOUT) -> dict:
     """发一次请求并返回 {status, body, error, reason}；不抛异常。"""
     data = None
-    hdrs = {"User-Agent": "NightSpirit-Studio/6.0.1", "Accept": "application/json"}
+    hdrs = {"User-Agent": f"NightSpirit-Studio/{APP_VERSION}", "Accept": "application/json"}
     hdrs.update(headers or {})
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
@@ -644,7 +645,7 @@ def _data_url(path: str) -> str:
 
 def _download_bytes(url: str, timeout: float = 60.0) -> bytes:
     opener = _build_opener(url)
-    req = urllib.request.Request(url, headers={"User-Agent": "NightSpirit-Studio/6.0.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": f"NightSpirit-Studio/{APP_VERSION}"})
     with opener.open(req, timeout=timeout) as resp:
         return resp.read()
 

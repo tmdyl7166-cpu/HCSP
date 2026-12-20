@@ -2,13 +2,13 @@
 
 **Windows 本地 AI 视频 / 图像换脸与修复工作台。** 选择素材、写一句需求，程序完成素材分析、方案规划、换脸与画质修复、质量检查、定向返工和报告输出；全程中文界面，普通用户无需接触命令行或 Python。
 
-- 产品版本：**v6.1.0**（文件版本 6.1.0.0；v6.1.0 已完成验证与正式打包）
+- 产品版本：**v6.2.1**（源码版本 6.2.1 / 文件版本 6.2.1.0；干净安装包已按 v6.2.1 重新构建）
 - 运行平台：Windows 10 / 11 x64（不支持 ARM64、32 位、Windows 7/8）
 - 当前安装包：`dist/夜灵 AI Face Studio 安装程序.exe`
-  - 构建：**2026-12-20 17:49:34**（v6.1.0 / M48：人脸解析遮罩、LAB 光照匹配、关键点/姿态、智能工具调度、多维质量报告、可选 Real-ESRGAN/SAM 2、实时跟踪状态机与质量预览）
-  - 体积：**1,191,436,718 字节（1136.2 MB）**
-  - SHA256：`0fd328092b4eaa8a6d35d7e0319c5580b65952ab3d1b25e5d3dcdcb9c0c73781`（与 `dist/SHA256.txt` 一致）
-  - 自检：`selftest_v61.py` 17/17；`selftest_degradation.py` 12/12；`selftest_quality.py` 5/5；`selftest_realtime_tracking.py` 12/12；`selftest_layout_fit.py` 181/181；`selftest_pipeline.py` 通过；`_verify_v601.py` 28/28；`_verify_v600.py` 80/80；`_verify_w3_release.py` 5/5；`selftest_api_activation.py` 24/24；`selftest_ui_new.py` 通过；`_verify_ar_manual.py` 11/11；`selftest_ai_page.py` 19/19；`selftest_ai_presets.py` 15/15
+  - 构建时间：2026-12-20 21:42:50（M49 / onefile）；已通过构建前版本一致性门禁、随包资源预检与 `_verify_w3_release.py` 5/5
+  - 体积：**1,190,853,303 字节（1135.7 MB）**
+  - SHA256：`15d1b8bae27f9b4a4d6cf9228c4934f444858a7fe6a1fd072a0ea217c409f37f`（与 `dist/SHA256.txt` 一致）
+  - 自检：`selftest_v621.py` 16/16；`selftest_v61.py` 17/17；`selftest_ui_new.py` 71/71；`selftest_layout_fit.py` 181/181；`selftest_no_scroll.py` 142/142；`selftest_degradation.py` 12/12；`selftest_realtime_tracking.py` 12/12；`selftest_gfpgan_gate.py` 4/4；`selftest_identity.py` 7/7；`_verify_v600.py` 80/80；`_verify_w3_release.py` 5/5；`selftest_realtime.py` 换脸链路正常（未装内置虚拟摄像头，驱动项 exit 2）；冻结主程序 `--shot` exit 0（80,442 B）
 - 开发者：**夜灵** · Telegram：<https://t.me/lygg666>
 
 > 内置功能说明书：程序顶部「功能说明书」按钮、安装器授权页、启动授权窗口三处均可打开 [app/resources/功能说明书.html](app/resources/功能说明书.html)。
@@ -38,9 +38,9 @@
 
 左侧固定六个主入口：**项目概览 / AI 自动合成工作台 / AR 自动合成 / 成果内容 / 虚拟摄像头 / 系统设置**。
 
-- AI / AR / 虚拟摄像头统一为「左侧输入栏 + 中央主舞台 + 固定操作条」；左栏独立滚动（360 / 340 / 320），主画框优先占高，底部主操作常驻；参数面板默认收起。
-- 侧栏 224px 可折叠为 68px 图标栏；窗口尺寸、侧栏与底部面板状态会被记住。
-- 顶部激活条仅在未永久激活时显示；已永久激活或消费一次性通行证后不再出现。
+- 除系统设置外所有功能页整屏显示、无页面级滚动；AI / AR / 虚拟摄像头为「左侧输入栏 + 中央主舞台 + 固定操作条」（左栏按比例自适应 272～340px），主画框随舞台等比缩放；参数面板默认收起，只从「高级参数」手动打开。
+- 侧栏 200px 可折叠为 60px 图标栏；窗口按屏幕工作区居中且完整落屏，尺寸/最大化状态会被记住；底部时间线/任务队列改为状态栏按需展开。
+- 未激活时顶栏显示「未激活」胶囊（点击打开授权窗口）；已永久激活或消费一次性通行证后不再出现。
 
 | 项目概览 | AI 智能合成工作台 |
 | --- | --- |
@@ -126,9 +126,25 @@
 
 详细指标、PASS/BLOCKED 矩阵与已知边界见 [docs/性能与画质基线.md](docs/性能与画质基线.md)。
 
-## 七、v6.1.0 验证与构建记录（2026-12-20 / M48）
+## 七（最新）、v6.2.1 优化落地记录（2026-12-20）
 
-> 需求基线：`v6.1_project_update_optimization_plan.md`；落地记录：[docs/v6/v6.1_optimization_record.md](docs/v6/v6.1_optimization_record.md)；证据目录：`Cache/v61/`。
+> 依据 v6.2.1 优化方案补齐审计发现的缺口；详细记录：[docs/v6/v6.2.1_optimization_record.md](docs/v6/v6.2.1_optimization_record.md)；回归素材：`assets/testset/`。
+
+| 项目 | 落地内容 |
+| --- | --- |
+| 默认值与迁移 | `restore_auto_select=True`、`identity_fallback_enabled=True`；旧配置首次加载一次性迁移并写入 `settings_schema=621`，之后尊重用户手动关闭 |
+| 调度器修正 | `restore_auto_select` 语义修正（开启时清晰度 <35 选 CodeFormer，否则 GFPGAN；关闭固定 GFPGAN）；ΔE 分段：<2 跳过 / 2–6 → 0.75 / 6–20 → 0.85 / ≥20 → 1.0；`illumination_match_strength` 作为全局上限 |
+| 视频与实时 | 视频任务接入智能调度与 `sched_args`；实时按眼镜 ≥0.01 / 遮挡分 ≥0.30 / 发际线 ≥0.04 条件触发解析，光照按 ΔE 自适应；预览文本补充身份相似度与遮挡跳过，并同步到主窗口状态栏 |
+| 修复模型切换 | `SwapEngine.set_restore_version()` 按任务覆盖 CodeFormer/GFPGAN 版本，不修改全局 active；`ModelManager.run(..., version=)` 支持指定版本 |
+| 性能与资源 | ORT 线程按物理核数显式设置（上限 6，本机 4 核 → 4）；`JobScheduler._finish()` 在低内存（< max(1 GB, vram_reserve×2)）时调用 `release_sessions()` |
+| 设置界面 | 新增自动修复模型、实时解析、自动/优先 Real-ESRGAN、多块并行、实时像素增强/最长边/超分倍率/固定全图间隔；Pixel Boost 提示明确“不是 AI 超分” |
+| 验证 | `tools.selftest_v621` **16/16**；`tools.selftest_v61` 17/17；`selftest_ui_new` 71/71；`selftest_layout_fit` 181/181；`selftest_no_scroll` 142/142；`selftest_degradation` 12/12；`selftest_realtime_tracking` 12/12；`selftest_gfpgan_gate` 4/4；`selftest_identity` 7/7；`_verify_v600` 80/80（修正 4 条 v6.2.0 FitPage 后的过期滚动断言）；`selftest_realtime` 换脸链路正常（本机未安装内置虚拟摄像头，仅驱动项 exit 2） |
+| 打包 | `python packaging/build_release.py`（onefile） | `dist/夜灵 AI Face Studio 安装程序.exe` **1,190,853,303 B（1135.7 MB）**，2026-12-20 21:42:50，SHA256 `15d1b8bae27f9b4a4d6cf9228c4934f444858a7fe6a1fd072a0ea217c409f37f` |
+| 产物校验 | `tools.verification._verify_w3_release.py` | **5/5 PASS**（体积 / SHA256 / 文件版本 6.2.1.0 / 主程序归档 313 项 / 安装器归档 969 项、payload/Models 8 文件；不含 ollama / .gguf / blobs）；冻结主程序 `--shot` exit 0（80,442 B） |
+
+## 七（历史）、v6.1.0 验证与构建记录（2026-12-20 / M48）
+
+> 需求基线：`docs/archive/v6.1_project_update_optimization_plan.md`；落地记录：[docs/v6/v6.1_optimization_record.md](docs/v6/v6.1_optimization_record.md)；历史证据目录 `Cache/v61/` 已随缓存清理。
 
 | 类别 | 命令 / 操作 | 结果 |
 | --- | --- | --- |
@@ -225,7 +241,7 @@
 
 ### 7.4 已知非产品问题（测试脚本 / 环境限制）
 
-- 3 个旧验证脚本（`_verify_v501_fixes.py` FIX-7、`_verify_w1_layout.py` W1-1/W1-2、`_verify_v501_win.py` W4B-4）仍按 M39 之前的卸载语义断言，详见 [docs/optimization_suggestions.md](docs/optimization_suggestions.md) §6.1；对应安全行为已由 `verify_optimizations.py` 10/10 覆盖。
+- 3 个旧验证脚本（`_verify_v501_fixes.py` FIX-7、`_verify_w1_layout.py` W1-1/W1-2、`_verify_v501_win.py` W4B-4）仍按 M39 之前的卸载语义断言，详见 [docs/archive/optimization_suggestions.md](docs/archive/optimization_suggestions.md) §6.1；对应安全行为已由 `verify_optimizations.py` 10/10 覆盖。
 - 本机显示 1280×720，安装器 150% DPI 无法原生显示（976px 高度模拟 PASS）。
 - 示例项目目录从 `D:\HCSP` 迁到 `D:\A\HCSP` 后，`project.json` 与 `Settings/app.json` 中的绝对路径需同步修正（项目数据会记录素材绝对路径；换目录/换机后请重新导入素材或修正路径）。本轮验证前已修正示例项目与本机 `Settings/app.json` 路径。
 
@@ -281,26 +297,25 @@ vendor/obs-virtualcam/  内置 OBS 虚拟摄像头模块（GPL-2.0）
 | 文档 | 内容 |
 | --- | --- |
 | [docs/README.md](docs/README.md) | 文档总索引与维护约定 |
-| [docs/使用说明.md](docs/使用说明.md) | 普通用户操作（v6.0.1）：AI 自动合成 5 窗口（宽屏三栏）、AR 自动合成 3 窗口（确认合成）、实时摄像头、设置 |
+| [docs/使用说明.md](docs/使用说明.md) | 普通用户操作（v6.2.1）：AI 自动合成 5 窗口、AR 自动合成 3 窗口（确认合成）、实时摄像头、设置 |
 | [docs/安装与授权.md](docs/安装与授权.md) | TOTP 门禁、永久授权、一次性通行证、失败锁定、卸载重装 |
-| [docs/打包与发布.md](docs/打包与发布.md) | 构建命令、两种打包形态、产物与验证记录 |
+| [docs/打包与发布.md](docs/打包与发布.md) | 构建命令、两种打包形态、产物与验证记录（含 v6.2.1 构建记录） |
 | [docs/v6/v6.0.0_final_state.md](docs/v6/v6.0.0_final_state.md) | **v6.0.0 需求基线** + §12 实现与验证状态 + §13 v6.0.1 变更注记 |
+| [docs/v6/v6.1_optimization_record.md](docs/v6/v6.1_optimization_record.md) | v6.1.0 质量增强与智能调度落地记录 |
+| [docs/v6/v6.2.1_optimization_record.md](docs/v6/v6.2.1_optimization_record.md) | **v6.2.1 优化落地记录**：默认值/迁移、调度修正、实时/视频触发、修复模型切换、ORT 物理核、低内存会话释放、UI 补齐与发布 |
 | [docs/内置化与离线交付.md](docs/内置化与离线交付.md) | 随包模型/工具清单、哈希、基础分析 AI / 本地生成模型例外与预检 |
-| [docs/本地模型预设与安装.md](docs/本地模型预设与安装.md) | v6.0.1：llama.cpp + Qwen3-VL-2B 与作图 AI 6 个选项（API 真实验证 / 本地 YL 模型 1/2/3） |
-| [docs/手动验证清单.md](docs/手动验证清单.md) | 回归与真机人工验收步骤（§16–§18 为最新增量） |
+| [docs/本地模型预设与安装.md](docs/本地模型预设与安装.md) | llama.cpp + Qwen3-VL-2B 与作图 AI 6 个选项（API 真实验证 / 本地 YL 模型 1/2/3） |
+| [docs/手动验证清单.md](docs/手动验证清单.md) | 回归与真机人工验收步骤（§19 = v6.1.0，§20 = v6.2.1） |
 | [docs/性能与画质基线.md](docs/性能与画质基线.md) | 帧级监控、ORT 基准、后端矩阵、实时跟踪与降级 |
 | [docs/界面布局优化.md](docs/界面布局优化.md) | 设计令牌、断点、三区工作台与响应式 |
-| [docs/进度与差距评估.md](docs/进度与差距评估.md) | 当前状态、差距与路线（含 §6.8 本轮验证） |
-| [docs/里程碑记录.md](docs/里程碑记录.md) | M1–M46 版本流水 |
-| [docs/optimization_suggestions.md](docs/optimization_suggestions.md) | 本地运行优化最终状态报告（§12 为本轮 M45） |
-| [docs/前后端接口文档.md](docs/前后端接口文档.md) | UI 与 core 的接口、线程模型与配置键 |
-| [docs/源码级审计报告_v5.2.1.md](docs/源码级审计报告_v5.2.1.md) | 源码级审计与风险清单（历史文件名，内容含后续注记） |
-| [docs/最终落地要求说明_v5.2.1.md](docs/最终落地要求说明_v5.2.1.md) | 交付要求与验收基线（DL/TR/UI/LC/AC） |
-| [docs/发布落地操作手册_v5.2.1.md](docs/发布落地操作手册_v5.2.1.md) | 从代码到分发包的阶段操作与 DoD |
-| [发布说明.md](发布说明.md) | 当前版本修复清单、构建/验证结果、已知问题 |
+| [docs/进度与差距评估.md](docs/进度与差距评估.md) | 当前状态、差距与路线（§6.12 为 v6.2.1 / M49） |
+| [docs/里程碑记录.md](docs/里程碑记录.md) | M1–M49 版本流水 |
+| [docs/前后端接口文档.md](docs/前后端接口文档.md) | UI 与 core 的接口、线程模型与配置键（含 §7.6 v6.2.1） |
+| [docs/archive/](docs/archive/) | 历史归档：v5.x 报告、审计、发布操作手册与 v6.1 优化方案基线 |
+| [发布说明.md](发布说明.md) | 当前版本（v6.2.1）修复清单、构建/验证结果、已知问题 |
 | [安装器GUI全流程验证记录.md](安装器GUI全流程验证记录.md) | 安装器 GUI 验证模板、当前状态与责任分工 |
 | [代码签名说明.md](代码签名说明.md) | 未签名状态说明与签名步骤 |
-| [回滚步骤.md](回滚步骤.md) | v6.0.1 / v6.0.0 → v5.2.2 回滚步骤（含 v5.2.2 → v5.2.1） |
+| [回滚步骤.md](回滚步骤.md) | v6.2.1 / v6.1.0 / v6.0.x → v5.2.2 回滚步骤（含 v5.2.2 → v5.2.1） |
 | [新机器验收说明.md](新机器验收说明.md) | 新机器源码/安装包验收须知 |
 | [EULA.md](EULA.md) / [隐私说明.md](隐私说明.md) / [第三方与模型声明.md](第三方与模型声明.md) | 合规草稿（待法务审批） |
 

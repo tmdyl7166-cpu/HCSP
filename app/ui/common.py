@@ -239,10 +239,10 @@ class StatTile(QFrame):
         if self._compact:
             self.VALUE_PX = 20
         v = QVBoxLayout(self)
-        v.setContentsMargins(10 if self._compact else 14,
-                             8 if self._compact else 10,
-                             10 if self._compact else 14,
-                             8 if self._compact else 10)
+        v.setContentsMargins(8 if self._compact else 14,
+                             7 if self._compact else 10,
+                             8 if self._compact else 14,
+                             7 if self._compact else 10)
         v.setSpacing(2 if self._compact else 4)
         v.addWidget(label(title, "Muted2"))
         self.value = label(value, "StatValue")

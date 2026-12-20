@@ -203,7 +203,9 @@ def ui_checks() -> None:
             app.processEvents()
             page = win.stack.currentWidget()
             area = page.findChild(QScrollArea)
-            hmax = area.horizontalScrollBar().maximum() if area else -1
+            # v6.2.0 起 overview / outputs 使用 FitPage（无页面级 QScrollArea），
+            # 不存在滚动区即视为不横向裁切；页面裁切由 selftest_no_scroll 覆盖。
+            hmax = area.horizontalScrollBar().maximum() if area else 0
             check(f"{key} 不横向裁切（{width}×{height}）", hmax == 0, f"hscroll={hmax}")
             squeezed = [c for c in page.findChildren(Card)
                         if c.isVisible() and c.height() + 1 < c.minimumSizeHint().height()]

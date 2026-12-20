@@ -31,6 +31,34 @@ def _clamp_concurrent(_value=None) -> int:
     return MAX_CONCURRENT
 
 
+def release_threshold_mb() -> float:
+    """v6.2.1：任务间释放引擎会话的可用内存阈值（至少 1 GB，或显存预留的 2 倍）。"""
+    reserve = float(settings.get("vram_reserve_mb", 512) or 512)
+    return max(1024.0, reserve * 2.0)
+
+
+def should_release_sessions(avail_mb: float) -> bool:
+    """可用内存低于阈值时回收会话；内存信息不可用（0）不触发。"""
+    try:
+        return 0.0 < float(avail_mb) < release_threshold_mb()
+    except (TypeError, ValueError):
+        return False
+
+
+def maybe_release_engine() -> tuple[bool, int]:
+    """v6.2.1：任务结束后按内存压力释放引擎会话，避免长会话内存/显存累积。"""
+    try:
+        if not should_release_sessions(resources.available_mb()):
+            return False, 0
+        from ..engines import registry
+
+        eng = registry.engine()
+        freed = int(eng.release_sessions()) if hasattr(eng, "release_sessions") else 0
+        return True, freed
+    except Exception:
+        return False, 0
+
+
 class JobScheduler(QObject):
     """严格单任务队列；``submit_task`` 支持 AI 等外部执行器。"""
 
@@ -365,6 +393,9 @@ class JobScheduler(QObject):
         if job.status == "已完成":
             self._launchers.pop(job.id, None)
             self._opts.pop(job.id, None)
+        released, freed = maybe_release_engine()
+        if released:
+            self.log.emit(f"内存偏低，任务间已释放 {freed} 个引擎会话")
         self._persist(force=True)
         self._pump()
         self.changed.emit()

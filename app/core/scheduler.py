@@ -93,6 +93,78 @@ def _bool(value) -> bool:
     return bool(value)
 
 
+def _illumination_cap() -> float:
+    """设置里的光照匹配强度作为自适应强度的上限（0~1）。"""
+    try:
+        return max(0.0, min(1.0, float(_setting("illumination_match_strength", 1.0))))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def illumination_decision(color_de: float, face_diff: float = 0.0,
+                          color_step: float = 0.0, *, requested: bool = False,
+                          faces: int = 1, enabled: bool = True) -> tuple[bool, float, str]:
+    """v6.2.1 光照匹配强度映射：ΔE <2 跳过 / 2–6 → 0.75 / 6–20 → 0.85 / ≥20 → 1.0。
+
+    兼容原有局部亮度差（face_diff ≥14）与内外圈亮度差（color_step ≥0.08）触发；
+    ``illumination_match_strength`` 作为上限，用户在设置里调低时全局生效。
+    """
+    if not enabled:
+        return False, 0.0, "设置中已关闭颜色与光照匹配"
+    if faces <= 0:
+        return False, 0.0, "没有人脸，跳过颜色匹配"
+    if color_de >= 20.0:
+        strength, why = 1.0, f"肤色差异较大（ΔE {color_de:.1f}），启用完整 LAB 光照匹配"
+    elif color_de >= 6.0:
+        strength, why = 0.85, f"肤色差异明显（ΔE {color_de:.1f}），启用 LAB 光照匹配（强度 0.85）"
+    elif color_de >= 2.0:
+        strength, why = 0.75, f"肤色略有差异（ΔE {color_de:.1f}），做肤色与阴影匹配（强度 0.75）"
+    elif face_diff >= 14.0:
+        strength, why = 0.85, f"人脸与周边亮度差 {face_diff:.0f}，做局部光照协调"
+    elif color_step >= 0.08:
+        strength, why = 0.75, f"内外圈亮度差 {color_step:.2f}，做肤色与阴影匹配"
+    elif requested:
+        strength, why = 0.70, "按请求执行轻度 LAB 颜色匹配"
+    else:
+        return False, 0.0, "光照与肤色差异较小，跳过颜色匹配以节省耗时"
+    cap = _illumination_cap()
+    if cap <= 0.0:
+        return False, 0.0, "设置中光照匹配强度为 0，跳过颜色匹配"
+    if cap < strength:
+        strength = cap
+        why += f"（受设置上限 {cap:.2f} 限制）"
+    return True, round(strength, 3), why
+
+
+def parsing_needed(*, glasses_ratio: float = 0.0, occlusion_ratio: float = 0.0,
+                   occlusion_score: float = 0.0, edge_stop: float = 0.0,
+                   seam_index: float = 0.0, color_step: float = 0.0,
+                   hair_ratio: float = 0.0, realtime: bool = False,
+                   faces: int = 1, parsing_available: bool = True,
+                   requested: bool = False) -> tuple[bool, str, str]:
+    """v6.2.1 条件触发人脸解析；返回 (run, reason, cost)。
+
+    实时条件：眼镜 ≥ 0.01 / 遮挡分 ≥ 0.30 / 发际线 ≥ 0.04；离线无问题时默认启用。
+    """
+    if not parsing_available:
+        return False, "人脸解析模块不可用", "low"
+    if faces <= 0:
+        return False, "没有检测到人脸，跳过人脸解析", "low"
+    if glasses_ratio >= 0.01:
+        return True, "检测到眼镜区域，启用精细人脸分割保护镜框", "medium"
+    if occlusion_ratio >= 0.12 or occlusion_score >= 0.30:
+        return True, "存在遮挡区域，启用局部融合遮罩避免覆盖遮挡物", "medium"
+    if edge_stop > 0.35 or seam_index > 1.2 or color_step > 0.12:
+        return True, "融合边缘可能偏生硬，启用分割遮罩优化羽化", "medium"
+    if hair_ratio >= 0.04:
+        return True, "发际线区域明显，启用分割保护头发区域", "medium"
+    if requested:
+        return True, "按请求启用精细人脸分割", "medium"
+    if realtime:
+        return False, "实时画面无眼镜/遮挡/发际线问题，跳过分分割以节省耗时", "low"
+    return True, "离线合成默认启用分割遮罩，保护头发与边界", "medium"
+
+
 def decide(context: dict | None = None, *, mode: str = "offline",
            resources: dict | None = None,
            requested: set[str] | list[str] | None = None) -> SchedulePlan:
@@ -173,58 +245,28 @@ def decide(context: dict | None = None, *, mode: str = "offline",
 
     # 3) 人脸解析：眼镜 / 遮挡 / 边缘生硬 / 发际线明显 / 离线默认
     edge_issue = edge_stop > 0.35 or seam_index > 1.2 or color_step > 0.12
-    if not parsing_available:
-        parse_dec = Decision("face_parsing", False, "人脸解析模块不可用",
-                             fallback="使用椭圆羽化遮罩")
-    elif faces <= 0:
-        parse_dec = Decision("face_parsing", False, "没有检测到人脸，跳过人脸解析")
-    elif glasses >= 0.01:
-        parse_dec = Decision("face_parsing", True,
-                             "检测到眼镜区域，启用精细人脸分割保护镜框",
-                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
-    elif occ >= 0.12 or occ_score >= 0.30:
-        parse_dec = Decision("face_parsing", True,
-                             "存在遮挡区域，启用局部融合遮罩避免覆盖遮挡物",
-                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
-    elif edge_issue:
-        parse_dec = Decision("face_parsing", True,
-                             "融合边缘可能偏生硬，启用分割遮罩优化羽化",
-                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
-    elif hair >= 0.04 and not realtime:
-        parse_dec = Decision("face_parsing", True,
-                             "发际线区域明显，启用分割保护头发区域",
-                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
-    elif realtime:
-        parse_dec = Decision("face_parsing", False,
-                             "实时画面无眼镜/遮挡/边缘问题，跳过分分割以节省耗时")
-    else:
-        parse_dec = Decision("face_parsing", True,
-                             "离线合成默认启用分割遮罩，保护头发与边界",
-                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
+    run_parse, parse_why, parse_cost = parsing_needed(
+        glasses_ratio=glasses, occlusion_ratio=occ, occlusion_score=occ_score,
+        edge_stop=edge_stop, seam_index=seam_index, color_step=color_step,
+        hair_ratio=hair, realtime=realtime, faces=faces,
+        parsing_available=parsing_available)
+    parse_dec = Decision(
+        "face_parsing", run_parse, parse_why, cost=parse_cost,
+        fallback="解析失败时回退椭圆羽化遮罩" if run_parse else "使用椭圆羽化遮罩")
     plan.decisions.append(parse_dec)
 
-    # 4) 颜色与光照匹配：差异小就跳过；差异大则加强
-    if not _bool(_setting("illumination_match_enabled", True)):
-        illum_dec = Decision("illumination_match", False,
-                             "设置中已关闭颜色与光照匹配")
-    elif faces <= 0:
-        illum_dec = Decision("illumination_match", False, "没有人脸，跳过颜色匹配")
-    elif (color_de >= 6.0 or face_diff >= 14.0 or color_step >= 0.08
-          or "illumination_match" in req):
-        if color_de >= 20.0:
-            strength, why = 1.0, f"肤色差异较大（ΔE {color_de:.1f}），启用完整 LAB 光照匹配"
-        elif face_diff >= 14.0:
-            strength, why = 0.85, f"人脸与周边亮度差 {face_diff:.0f}，做局部光照协调"
-        elif color_step >= 0.08:
-            strength, why = 0.75, f"内外圈亮度差 {color_step:.2f}，做肤色与阴影匹配"
-        else:
-            strength, why = 0.70, f"存在肤色差异（ΔE {color_de:.1f}），做 LAB 颜色匹配"
-        illum_dec = Decision("illumination_match", True, why, strength=strength,
-                             params={"space": "lab", "shadow_aware": True},
-                             cost="low", fallback="匹配异常时回退旧的 RGB 均值/方差匹配")
+    # 4) 颜色与光照匹配：ΔE 分段（<2 跳过 / 2–6 0.75 / 6–20 0.85 / ≥20 1.0）
+    illum_enabled = _bool(_setting("illumination_match_enabled", True))
+    run_illum, illum_strength, illum_why = illumination_decision(
+        color_de, face_diff, color_step,
+        requested=("illumination_match" in req), faces=faces, enabled=illum_enabled)
+    if run_illum:
+        illum_dec = Decision(
+            "illumination_match", True, illum_why, strength=illum_strength,
+            params={"space": "lab", "shadow_aware": True},
+            cost="low", fallback="匹配异常时回退旧的 RGB 均值/方差匹配")
     else:
-        illum_dec = Decision("illumination_match", False,
-                             "光照与肤色差异较小，跳过颜色匹配以节省耗时")
+        illum_dec = Decision("illumination_match", False, illum_why)
     plan.decisions.append(illum_dec)
 
     # 5) 人脸修复：模糊 / 人脸小 / 明确要求；已经清晰则跳过避免过度修复
@@ -267,19 +309,26 @@ def decide(context: dict | None = None, *, mode: str = "offline",
                                "未检测到需要修复的模糊，跳过人脸修复")
     plan.decisions.append(restore_dec)
 
-    # 6) 修复模型选择：CodeFormer / GFPGAN / USM
+    # 6) 修复模型选择：开启自动选择时按清晰度在 CodeFormer / GFPGAN 间切换
     if restore_dec.run:
-        if codeformer_available and (face_sharp < 35.0
-                                     or _bool(_setting("restore_auto_select", False))):
-            model, why = "codeformer", "人脸细节不足，优先 CodeFormer（保真度 0.7 兼顾身份）"
+        auto_select = _bool(_setting("restore_auto_select", True))
+        fidelity = max(0.0, min(1.0, float(_setting("restore_fidelity", 0.7) or 0.7)))
+        if auto_select and codeformer_available and face_sharp < 35.0:
+            model, why = "codeformer", (
+                f"自动选择：人脸清晰度 {face_sharp:.0f} < 35，优先 CodeFormer"
+                f"（保真度 {fidelity:.1f} 兼顾身份）")
         elif gfpgan_available:
-            model, why = "gfpgan_1.4", "使用现有 GFPGAN 1.4 基线修复"
+            model, why = "gfpgan_1.4", (
+                "自动选择：清晰度足够，使用 GFPGAN 1.4 基线修复" if auto_select
+                else "未启用自动选择，使用 GFPGAN 1.4 基线修复")
+        elif codeformer_available:
+            model, why = "codeformer", "GFPGAN 不可用，回退 CodeFormer（保真度 0.7）"
         else:
             model, why = "usm", "修复模型缺失，回退 USM 轻度锐化"
         plan.decisions.append(Decision(
             "restore_model", True, why,
             strength=restore_dec.strength,
-            params={"model": model, "fidelity": 0.7, "strength": restore_dec.strength},
+            params={"model": model, "fidelity": fidelity, "strength": restore_dec.strength},
             fallback="模型加载失败时回退 GFPGAN/USM，不中断主流程"))
     else:
         plan.decisions.append(Decision("restore_model", False, "未启用修复，无需选择模型"))

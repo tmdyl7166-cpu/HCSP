@@ -10,6 +10,7 @@ import os
 import ctypes
 import time
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
 from typing import Callable
@@ -466,12 +467,74 @@ def _codeformer_installed() -> bool:
     except Exception:
         pass
     try:
+        from ..core.model_manager import manager as mm
+
+        for v in mm.versions("gfpgan"):
+            if "codeformer" in str(v.get("family") or "").lower() \
+                    or "codeformer" in str(v.get("path") or "").lower():
+                return True
+    except Exception:
+        pass
+    try:
         for p in MODELS_DIR.glob("*codeformer*"):
             if p.is_file() and p.stat().st_size > 1024 * 1024:
                 return True
     except Exception:
         pass
     return False
+
+
+def _restore_version_for(model_name: str) -> str | None:
+    """v6.2.1：按调度器建议找到修复模型版本（codeformer / gfpgan）。
+
+    当前 active 版本已经匹配时返回 None（不需要覆盖）；没有对应版本时也返回
+    None，由调用方沿用当前修复模型。
+    """
+    want = ""
+    low = str(model_name or "").lower()
+    if "codeformer" in low:
+        want = "codeformer"
+    elif "gfpgan" in low:
+        want = "gfpgan"
+    if not want:
+        return None
+    try:
+        from ..core.model_manager import manager as mm
+
+        versions = mm.versions("gfpgan")
+        active = str(mm.current("gfpgan") or "")
+    except Exception:
+        return None
+    for v in versions:
+        if str(v.get("version") or "") == active:
+            if want in str(v.get("family") or "").lower() \
+                    or want in str(v.get("path") or "").lower():
+                return None
+            break
+    for v in versions:
+        ver = str(v.get("version") or "")
+        if want in str(v.get("family") or "").lower() \
+                or want in str(v.get("path") or "").lower():
+            return ver
+    return None
+
+
+@contextmanager
+def _restore_model_for(eng, model_name: str):
+    """v6.2.1：按调度器推荐临时覆盖修复模型版本；任务结束恢复旧值。"""
+    version = _restore_version_for(model_name)
+    old = getattr(eng, "_restore_version", None)
+    if version is None or not hasattr(eng, "set_restore_version"):
+        yield
+        return
+    try:
+        eng.set_restore_version(version)
+        yield
+    finally:
+        try:
+            eng.set_restore_version(old)
+        except Exception:
+            pass
 
 
 def _prepare_schedule(img: np.ndarray, det: dict, src: dict, facts: MaterialFacts,
@@ -504,6 +567,11 @@ def _prepare_schedule(img: np.ndarray, det: dict, src: dict, facts: MaterialFact
         color = quality_assessment.color_consistency(img, main.get("box"))
         if color.get("available"):
             ctx["color_delta_e"] = float(color.get("delta_e") or 0.0)
+            ctx["face_diff"] = abs(float(color.get("delta_l") or 0.0))
+        seam = quality_assessment.seam_metrics(img, main.get("box"))
+        ctx["seam_index"] = float(seam.get("seam_index") or 0.0)
+        ctx["color_step"] = float(seam.get("color_step") or 0.0)
+        ctx["edge_stop"] = 0.0
         poses = input_report.get("poses") or []
         if poses:
             ctx["pose_score"] = max(float(p.get("pose_score") or 0.0) for p in poses)
@@ -522,6 +590,91 @@ def _prepare_schedule(img: np.ndarray, det: dict, src: dict, facts: MaterialFact
         ctx["device"] = "CPU"
     sched = scheduler.decide(ctx, mode="offline")
     return input_report, region_report, sched
+
+
+def _prepare_video_schedule(target_path: str, stats: dict, facts: MaterialFacts,
+                            src: dict, restore_requested: bool):
+    """v6.2.1：视频任务同样走智能调度；取首帧有脸画面做区域/色差分析。"""
+    ctx = {
+        "width": int(facts.width or 0), "height": int(facts.height or 0),
+        "faces": 1 if int(stats.get("faces") or 0) > 0 else 0,
+        "min_face": float(stats.get("min_face") or 0.0),
+        "sharpness": float(stats.get("sharpness") or 0.0),
+        "source_sharpness": float(src.get("sharpness") or 0.0),
+        "source_issues": list(src.get("tips") or []),
+        "occlusion_ratio": float(stats.get("occlusion_ratio") or 0.0),
+        "pose_score": float(stats.get("side_ratio") or 0.0) * 0.6,
+        "yaw": float(stats.get("side_ratio") or 0.0) * 45.0,
+        "restore_requested": bool(restore_requested),
+    }
+    input_report: dict = {}
+    region_report: dict = {}
+    ok, frame = False, None
+    try:
+        cap = cv2.VideoCapture(target_path)
+        ok, frame = cap.read()
+        cap.release()
+    except Exception:
+        ok, frame = False, None
+    if ok and frame is not None:
+        input_report = quality_assessment.analyze_input(frame, [])
+        try:
+            det = registry.get("detect_faces").run(image=frame)
+            faces = det.get("faces") or []
+        except Exception:
+            faces = []
+        if faces:
+            main = max(faces, key=lambda f: (
+                float((f.get("box") or [0, 0, 0, 0])[2])
+                * float((f.get("box") or [0, 0, 0, 0])[3])))
+            region_report = quality_assessment.analyze_regions(
+                frame, main.get("box"), main.get("landmark"))
+            ctx["face_sharpness"] = float(region_report.get("face_sharpness")
+                                          or ctx["sharpness"])
+            occ = region_report.get("occlusion") or {}
+            ctx["occlusion_ratio"] = max(ctx["occlusion_ratio"],
+                                         float(occ.get("ratio") or 0.0))
+            ctx["occlusion_score"] = float(occ.get("score") or 0.0)
+            ctx["glasses_ratio"] = float(region_report.get("glasses_ratio") or 0.0)
+            ctx["hair_ratio"] = float(region_report.get("hair_ratio") or 0.0)
+            color = quality_assessment.color_consistency(frame, main.get("box"))
+            if color.get("available"):
+                ctx["color_delta_e"] = float(color.get("delta_e") or 0.0)
+                ctx["face_diff"] = abs(float(color.get("delta_l") or 0.0))
+            seam = quality_assessment.seam_metrics(frame, main.get("box"))
+            ctx["seam_index"] = float(seam.get("seam_index") or 0.0)
+            ctx["color_step"] = float(seam.get("color_step") or 0.0)
+            ctx["edge_stop"] = 0.0
+    restore_item = models.item_by_key("gfpgan")
+    ctx["restore_available"] = bool(restore_item and models.is_installed(restore_item))
+    ctx["gfpgan_available"] = ctx["restore_available"]
+    ctx["codeformer_available"] = _codeformer_installed()
+    ctx["sam2_available"] = sam2_segmenter.available()
+    ctx["upscaler_available"] = upscaler.available()
+    try:
+        ctx["device"] = ("CUDA" if "CUDA" in str(registry.engine().status.provider or "")
+                         else "CPU")
+    except Exception:
+        ctx["device"] = "CPU"
+    sched = scheduler.decide(ctx, mode="offline")
+    return input_report, region_report, sched
+
+
+def _sched_args_from(sched, restore_wanted: bool) -> dict:
+    """把调度计划转成执行参数，供视频分片处理与返工复用。"""
+    args: dict = {}
+    if sched is None:
+        return args
+    pd = sched.get("face_parsing")
+    args["face_parsing"] = bool(pd.run) if pd is not None else None
+    idd = sched.get("illumination_match")
+    args["illumination_strength"] = (
+        float(idd.strength) if idd.run else 0.0) if idd is not None else None
+    rmd = sched.get("restore_model")
+    args["restore_model"] = (
+        str((rmd.params or {}).get("model") or "")
+        if (rmd is not None and rmd.run and restore_wanted) else "")
+    return args
 
 
 def _run_image_once(source_path: str, target_path: str, request: str, out_dir: str,
@@ -662,21 +815,27 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
             auto_restore = True
             scheduler_restore_strength = float(rd.strength or 0.55)
 
+    restore_model_name = ""
+    if sched is not None and restore_wanted:
+        rmd = sched.get("restore_model")
+        if rmd is not None and rmd.run:
+            restore_model_name = str((rmd.params or {}).get("model") or "")
     lead = ledger.start("swap", restore=restore_wanted, usm=restore_usm,
-                        auto_restore=auto_restore,
+                        auto_restore=auto_restore, restore_model=restore_model_name,
                         restore_strength=round(scheduler_restore_strength, 3)
                         if restore_wanted else 0.0,
                         face_parsing=parsing_arg, illumination_strength=illum_arg)
     progress(30, "执行换脸")
-    raw, n = eng.swap(img, face, targets, restore=restore_wanted,
-                      color=bool(swap_p.get("color", True)),
-                      feather=float(swap_p.get("feather", 0.22)),
-                      only_largest=_only_largest(swap_p, plan, embs),
-                      faces=faces,
-                      restore_strength=(scheduler_restore_strength
-                                        if restore_wanted else 0.0),
-                      face_parsing=parsing_arg,
-                      illumination_strength=illum_arg)
+    with _restore_model_for(eng, restore_model_name if restore_wanted else ""):
+        raw, n = eng.swap(img, face, targets, restore=restore_wanted,
+                          color=bool(swap_p.get("color", True)),
+                          feather=float(swap_p.get("feather", 0.22)),
+                          only_largest=_only_largest(swap_p, plan, embs),
+                          faces=faces,
+                          restore_strength=(scheduler_restore_strength
+                                            if restore_wanted else 0.0),
+                          face_parsing=parsing_arg,
+                          illumination_strength=illum_arg)
     raw_path = _save_image(os.path.join(art, "01_swap.jpg"), raw)
     # 修复失败不拖垮换脸（swap 内部已降级），但必须在报告里说明，避免“静默变糊”。
     swap_info = dict(getattr(eng, "last_swap_info", {}) or {})
@@ -747,10 +906,13 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
                     before=img, after=raw, box=None, color=True, feather=0.38)["image"]
                 ledger.ok(rec, feather=0.38)
             else:  # identity：只重跑换脸这一步，参数更紧，不动后续
-                current, n2 = eng.swap(img, face, targets, restore=True, color=True,
-                                       feather=0.18,
-                                       only_largest=_only_largest(swap_p, plan, embs),
-                                       faces=faces)
+                with _restore_model_for(eng, restore_model_name):
+                    current, n2 = eng.swap(img, face, targets, restore=True, color=True,
+                                           feather=0.18,
+                                           only_largest=_only_largest(swap_p, plan, embs),
+                                           faces=faces,
+                                           face_parsing=parsing_arg,
+                                           illumination_strength=illum_arg)
                 current = registry.get("blend_fusion").run(
                     before=img, after=current, box=None, color=True, feather=0.18)["image"]
                 ledger.ok(rec, faces=n2, feather=0.18)
@@ -1013,6 +1175,31 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
     ledger.ok(lead, source=plan.source, steps=plan.engine_ids(),
               policy=plan.policy, threshold=plan.threshold, threshold_note=thr_note or None)
 
+    # v6.2.1：视频任务同样走智能调度（按首帧素材条件决定解析/光照/修复/超分）
+    sched = None
+    schedule_doc: dict = {}
+    if bool(settings.get("smart_scheduler_enabled", True)):
+        lead_s = ledger.module("smart_schedule", "scheduler", mode="offline",
+                               fallback="调度失败时保持原计划步骤继续执行")
+        try:
+            _inp, _reg, sched = _prepare_video_schedule(
+                target_path, stats, facts, src,
+                bool(plan.restore) or "restore_faces" in plan.engine_ids())
+            schedule_doc = sched.as_dict() if sched is not None else {}
+            ledger.ok(lead_s,
+                      decisions=[{"name": d.get("name"), "run": d.get("run"),
+                                  "reason": d.get("reason"),
+                                  "strength": d.get("strength")}
+                                 for d in schedule_doc.get("decisions", [])],
+                      notes=schedule_doc.get("notes", []),
+                      input_score=_inp.get("score"),
+                      region_score=_reg.get("score"))
+        except Exception as exc:
+            ledger.fallback(lead_s, f"调度失败：{type(exc).__name__}",
+                            "保持原计划步骤继续执行")
+            sched = None
+            schedule_doc = {}
+
     lead = ledger.start("engine_prepare")
     eng = registry.engine()
     if not eng.ensure_loaded():
@@ -1034,6 +1221,12 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
     restore_wanted = (bool(plan.restore) or "restore_faces" in plan.engine_ids()) and not restore_usm
     if force_restore is not None:
         restore_wanted = bool(force_restore) and not restore_usm
+    # 素材模糊但方案没要求修复：调度器建议时自动补一次适度修复（与图片链路一致）
+    if (not restore_wanted and not restore_usm and force_restore is None
+            and sched is not None and sched.enabled("restore")
+            and bool(settings.get("restore_auto_trigger", True))):
+        restore_wanted = True
+    sched_args = _sched_args_from(sched, restore_wanted)
 
     state = {
         "stamp": stamp, "kind": "video", "status": "running",
@@ -1048,15 +1241,21 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
         "facts": asdict(facts), "plan": planner.plan_to_json(plan),
         "restore": restore_wanted, "updated": datetime.now().isoformat(timespec="seconds"),
         "persons": {str(k): v for k, v in (person_thumbs or {}).items()},
+        "scheduler": schedule_doc, "sched_args": sched_args,
     }
     state_path = _state_path(out_dir, stamp)
     _save_state(state_path, state)
 
     lead = ledger.start("process", restore=restore_wanted, selective=True,
-                        segment_frames=state["segment_frames"])
+                        segment_frames=state["segment_frames"],
+                        face_parsing=sched_args.get("face_parsing"),
+                        illumination_strength=sched_args.get("illumination_strength"),
+                        restore_model=sched_args.get("restore_model"))
     progress(26, "开始逐帧处理")
-    res = _process_segments(target_path, out_dir, stamp, meta, face, swap_p, blend_p,
-                            plan, restore_wanted, True, state, progress, embs)
+    with _restore_model_for(eng, sched_args.get("restore_model") if restore_wanted else ""):
+        res = _process_segments(target_path, out_dir, stamp, meta, face, swap_p, blend_p,
+                                plan, restore_wanted, True, state, progress, embs,
+                                sched_args=sched_args)
     out_path = os.path.join(out_dir, f"result_{stamp}.mp4")
     okx, concat_note = _concat_segments(state["segments"], out_path, meta)
     if not okx:
@@ -1117,7 +1316,7 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                     res2 = _rework_micro(target_path, out_path, segs, meta, face, swap_p,
                                          blend_p, plan, embs, state.get("frame_quality_map") or [],
                                          progress, f"微片返工 {pass_no}/2",
-                                         span=micro_span)
+                                         span=micro_span, sched_args=sched_args)
                     ok2, note2 = _concat_segments(segs, alt_path, meta)
                     if not ok2:
                         raise RuntimeError(note2)
@@ -1172,8 +1371,11 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                                reason=quality.get("reason"),
                                segments=[s["index"] for s in bad])
             try:
-                res2 = _rework_segments(target_path, bad, meta, face, swap_p, blend_p,
-                                        plan, embs, progress, "局部返工")
+                with _restore_model_for(
+                        eng, sched_args.get("restore_model") if restore_wanted else ""):
+                    res2 = _rework_segments(target_path, bad, meta, face, swap_p, blend_p,
+                                            plan, embs, progress, "局部返工",
+                                            sched_args=sched_args)
                 ok2, note2 = _concat_segments(segs, alt_path, meta)
                 if not ok2:
                     raise RuntimeError(note2)
@@ -1204,8 +1406,10 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
             state.update(segments=[], done_frames=0, samples=[], status="running")
             _save_state(state_path, state)
             rec = ledger.start("retry_restore", attempt=attempts, reason=quality.get("reason"))
-            res2 = _process_segments(target_path, out_dir, stamp + "_retry", meta, face,
-                                     swap_p, blend_p, plan, True, False, state, progress, embs)
+            with _restore_model_for(eng, sched_args.get("restore_model") if restore_wanted else ""):
+                res2 = _process_segments(target_path, out_dir, stamp + "_retry", meta, face,
+                                         swap_p, blend_p, plan, True, False, state, progress, embs,
+                                         sched_args=sched_args)
             ok2, note2 = _concat_segments(state["segments"], alt_path, meta)
             if not ok2:
                 ledger.fail(rec, note2)
@@ -1311,9 +1515,15 @@ def resume_video(out_dir: str, stamp: str, progress: Progress = _noop) -> dict:
     swap_p = _step_params(plan, "swap_faces")
     blend_p = _step_params(plan, "blend_fusion")
 
-    rec = ledger.start("process", resume=True, start=state["done_frames"])
-    res = _process_segments(target_path, out_dir, stamp, meta, face, swap_p, blend_p,
-                            plan, bool(state.get("restore")), True, state, progress, embs)
+    sched_args = dict(state.get("sched_args") or {})
+    rec = ledger.start("process", resume=True, start=state["done_frames"],
+                       face_parsing=sched_args.get("face_parsing"),
+                       illumination_strength=sched_args.get("illumination_strength"))
+    with _restore_model_for(
+            eng, sched_args.get("restore_model") if bool(state.get("restore")) else ""):
+        res = _process_segments(target_path, out_dir, stamp, meta, face, swap_p, blend_p,
+                                plan, bool(state.get("restore")), True, state, progress, embs,
+                                sched_args=sched_args)
     out_path = os.path.join(out_dir, f"result_{stamp}.mp4")
     okx, note = _concat_segments(state["segments"], out_path, meta)
     if not okx:
@@ -1770,9 +1980,11 @@ def _repair_state(state: dict) -> dict:
 def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
                       face, swap_p: dict, blend_p: dict, plan: Plan, restore: bool,
                       selective: bool, state: dict, progress: Progress,
-                      embs: dict[int, np.ndarray] | None = None) -> dict:
+                      embs: dict[int, np.ndarray] | None = None,
+                      sched_args: dict | None = None) -> dict:
     """按 segment_frames 分片写入；每片结束落盘一次状态，进程被杀也能续。"""
     eng = registry.engine()          # 整段只取一次，避免每帧查单例
+    sched_args = dict(sched_args or {})
     key_every = (0 if bool(settings.get("perf_adaptive_tracking", True))
                  else max(1, int(settings.get("tracking_key_every", 8) or 8)))
     tracker = TrackedDetector(lambda f: eng.detect(f), key_every=key_every)
@@ -1832,7 +2044,9 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
                               color=bool(swap_p.get("color", True)),
                               feather=float(swap_p.get("feather", 0.22)),
                               only_largest=_only_largest(swap_p, plan, embs),
-                              faces=faces)
+                              faces=faces,
+                              face_parsing=sched_args.get("face_parsing"),
+                              illumination_strength=sched_args.get("illumination_strength"))
             out = registry.get("blend_fusion").run(
                 before=frame, after=out, box=None,
                 color=bool(blend_p.get("color", True)),
@@ -2031,13 +2245,14 @@ def _micro_runs(frame_map: list[dict], min_gap: int = 0,
 def _rework_micro(target_path: str, out_path: str, segments: list[dict], meta: dict, face,
                   swap_p: dict, blend_p: dict, plan: Plan, embs: dict | None,
                   frame_map: list[dict], progress: Progress, note: str,
-                  span: int = 0) -> dict:
+                  span: int = 0, sched_args: dict | None = None) -> dict:
     """只对不通过帧执行对应步骤，未涉及帧原样复用；按分片原子替换。
 
     span>0 时重跑窗口 = 问题帧附近 10–20 帧；窗口内合格帧只复制不重算，
     这样既能把改动限制在微片，也不会把整片几百帧都送进换脸模型。
     """
     eng = registry.engine()
+    sched_args = dict(sched_args or {})
     bad = {int(r["frame"]): r for r in frame_map if r["verdict"] != "pass"}
     if not bad:
         return {"frames": 0, "micro_segments": [], "face_swaps": 0, "segments": []}
@@ -2098,7 +2313,9 @@ def _rework_micro(target_path: str, out_path: str, segments: list[dict], meta: d
                                           color=bool(swap_p.get("color", True)),
                                           feather=float(swap_p.get("feather", 0.22)),
                                           only_largest=_only_largest(swap_p, plan, embs),
-                                          faces=faces)
+                                          faces=faces,
+                                          face_parsing=sched_args.get("face_parsing"),
+                                          illumination_strength=sched_args.get("illumination_strength"))
                     if "blend" not in actions:
                         out = registry.get("blend_fusion").run(
                             before=original, after=out, box=None,
@@ -2170,9 +2387,11 @@ def _bad_segments(quality: dict, segments: list[dict]) -> list[dict]:
 
 def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
                      swap_p: dict, blend_p: dict, plan: Plan, embs: dict | None,
-                     progress: Progress, note: str) -> dict:
+                     progress: Progress, note: str,
+                     sched_args: dict | None = None) -> dict:
     """只重跑指定分片（带修复），成功后原子替换该分片文件；失败的旧分片不会被破坏。"""
     eng = registry.engine()
+    sched_args = dict(sched_args or {})
     cap = cv2.VideoCapture(target_path)
     if not cap.isOpened():
         raise RuntimeError("返工时打不开目标视频")
@@ -2203,7 +2422,9 @@ def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
                                       color=bool(swap_p.get("color", True)),
                                       feather=float(swap_p.get("feather", 0.22)),
                                       only_largest=_only_largest(swap_p, plan, embs),
-                                      faces=faces)
+                                      faces=faces,
+                                      face_parsing=sched_args.get("face_parsing"),
+                                      illumination_strength=sched_args.get("illumination_strength"))
                     out = registry.get("blend_fusion").run(
                         before=frame, after=out, box=None,
                         color=bool(blend_p.get("color", True)),

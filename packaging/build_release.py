@@ -45,6 +45,36 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def verify_versions() -> None:
+    """构建前版本一致性门禁：运行时常量、三个 Windows 版本资源必须一致。"""
+    import re
+
+    paths_py = (ROOT / "app" / "core" / "paths.py").read_text("utf-8")
+    match = re.search(r'APP_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', paths_py)
+    if not match:
+        raise SystemExit("无法从 app/core/paths.py 解析 APP_VERSION")
+    version = match.group(1)
+    parts = [int(x) for x in version.split(".")]
+    if len(parts) != 3:
+        raise SystemExit(f"APP_VERSION 必须为 x.y.z：{version}")
+    expected_tuple = f"({parts[0]}, {parts[1]}, {parts[2]}, 0)"
+    expected_text = f"{version}.0"
+    problems: list[str] = []
+    for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
+        path = PACKAGING / name
+        if not path.is_file():
+            problems.append(f"{name}: 文件缺失")
+            continue
+        text = path.read_text("utf-8")
+        if expected_tuple not in text:
+            problems.append(f"{name}: 缺少版本元组 {expected_tuple}")
+        if f"'{expected_text}'" not in text:
+            problems.append(f"{name}: 缺少版本字符串 '{expected_text}'")
+    if problems:
+        raise SystemExit("版本一致性检查未通过（构建已停止）：\n  " + "\n  ".join(problems))
+    print(f"      版本一致：APP_VERSION={version} / Windows 文件版本 {expected_text}", flush=True)
+
+
 def verify_bundled_assets() -> None:
     """构建前硬门禁：随包模型、哈希、ffmpeg、虚拟摄像头必须齐全。
 
@@ -190,6 +220,7 @@ def main() -> int:
     args = parser.parse_args()
     if shutil.which("powershell") is None and os.name != "nt":
         raise SystemExit("当前构建脚本仅支持 Windows")
+    verify_versions()
     verify_bundled_assets()
     if args.preflight_only:
         print("预检通过；未执行构建。", flush=True)

@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QBoxLayout, QFrame, QHBoxLayout, QScrollArea, QSizePolicy, QTabWidget,
     QVBoxLayout, QWidget,
@@ -186,6 +186,12 @@ class StudioShell(QWidget):
         if self.right_scroll is not None:
             self._body_layout.addWidget(self.right_scroll, 0)
         self.right_scroll_ref = self.right_scroll
+        # 纵向滚动条出现/消失会改变 viewport 宽度：立即同步内容宽度，
+        # 避免 widgetResizable 延迟一拍导致横向溢出（水平滚动条策略虽是 AlwaysOff，
+        # 但 range 仍会短暂 >0）。
+        for _area in (self.rail_scroll, self.right_scroll):
+            if _area is not None:
+                _area.verticalScrollBar().rangeChanged.connect(self._sync_scroll_widgets)
 
         # v6.2：不再使用页面级滚动区——_body 直接填满剩余高度，
         # 舞台/画布按可用空间自适应，左/右栏仅在内容确实超出时内部滚动。
@@ -244,6 +250,22 @@ class StudioShell(QWidget):
             self._body_layout.invalidate()
         # 同断点内宽度变化也要让布局重新分配（栏宽由比例决定）
         self._body_layout.invalidate()
+        self._sync_scroll_widgets()
+
+    def _sync_scroll_widgets(self, *_args) -> None:
+        for area in (self.rail_scroll, self.right_scroll):
+            if area is None or not area.isVisible():
+                continue
+            widget = area.widget()
+            if widget is None:
+                continue
+            vp = area.viewport().width()
+            if vp > 0 and widget.width() != vp:
+                widget.resize(vp, widget.height())
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        QTimer.singleShot(0, self._sync_scroll_widgets)
 
     def apply_density(self, density: str) -> None:
         m = T.density_metrics(density)

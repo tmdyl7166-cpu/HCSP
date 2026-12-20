@@ -246,9 +246,9 @@ class MainWindow(QMainWindow):
         if best is None or best_area < rect.width() * rect.height() * 0.4:
             return None
         avail = best.availableGeometry()
-        # 换屏/改 DPI：保存的窗口比当前工作区明显大，直接按当前屏重新居中
+        # 换屏/改 DPI：保存的窗口比当前工作区明显大，丢弃旧值并按当前屏重新居中
         if rect.width() > avail.width() * 1.10 or rect.height() > avail.height() * 1.10:
-            return compute_default_geometry(avail)
+            return None
         w = min(w, avail.width())
         h = min(h, avail.height())
         x = max(avail.left(), min(x, avail.right() - w + 1))
@@ -260,6 +260,7 @@ class MainWindow(QMainWindow):
         avail = self._primary_avail()
         self._apply_min_size(avail)
         geo = self._saved_geometry(screens)
+        self._geo_was_default = geo is None
         if geo is None:
             scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
             avail = scr.availableGeometry() if scr is not None else avail
@@ -269,6 +270,28 @@ class MainWindow(QMainWindow):
         self._apply_nav_compact()
         if bool(self.settings.get("ui_window_maximized", False)) and not ("--size" in sys.argv):
             self.showMaximized()
+
+    def _center_frame(self) -> None:
+        """按真实窗口边框（含标题栏）居中，避免标题栏落在工作区外。"""
+        try:
+            scr = self.screen() or QGuiApplication.primaryScreen()
+            if scr is None:
+                return
+            avail = scr.availableGeometry()
+            frame = self.frameGeometry()
+            fm_w = frame.width() - self.width()
+            fm_h = frame.height() - self.height()
+            if frame.width() > avail.width() or frame.height() > avail.height():
+                nw = min(self.width(), max(640, avail.width() - fm_w))
+                nh = min(self.height(), max(480, avail.height() - fm_h))
+                self.resize(nw, nh)
+                frame = self.frameGeometry()
+            dx = avail.center().x() - frame.center().x()
+            dy = avail.center().y() - frame.center().y()
+            if dx or dy:
+                self.move(self.x() + dx, self.y() + dy)
+        except Exception:
+            pass
 
     def _wire_screen_watch(self) -> None:
         app = QApplication.instance()
@@ -316,9 +339,22 @@ class MainWindow(QMainWindow):
                 self.setGeometry(compute_default_geometry(avail))
                 return
             avail = best.availableGeometry()
-            w, h = min(g.width(), avail.width()), min(g.height(), avail.height())
-            x = max(avail.left(), min(g.x(), avail.right() - w + 1))
-            y = max(avail.top(), min(g.y(), avail.bottom() - h + 1))
+            frame = self.frameGeometry()
+            fm_w = frame.width() - g.width()
+            fm_h = frame.height() - g.height()
+            w = min(g.width(), max(640, avail.width() - fm_w))
+            h = min(g.height(), max(480, avail.height() - fm_h))
+            x, y = g.x(), g.y()
+            # 以真实边框（含标题栏）为准，保证标题栏与底边都在工作区内
+            fx, fy = x, y - fm_h if fm_h else y
+            if fx < avail.left():
+                x += avail.left() - fx
+            elif fx + w + fm_w > avail.right() + 1:
+                x -= (fx + w + fm_w) - (avail.right() + 1)
+            if fy - 0 < avail.top():
+                y += avail.top() - fy
+            elif fy + h + fm_h > avail.bottom() + 1:
+                y -= (fy + h + fm_h) - (avail.bottom() + 1)
             if (w, h, x, y) != (g.width(), g.height(), g.x(), g.y()):
                 self.setGeometry(x, y, w, h)
         except Exception:
@@ -577,6 +613,9 @@ class MainWindow(QMainWindow):
         if not self._geo_restored:
             self._geo_restored = True
             self._apply_responsive_layout()
+            if not self.isMaximized() and "--size" not in sys.argv:
+                QTimer.singleShot(0, self._center_frame if self._geo_was_default
+                                  else self._ensure_on_screen)
 
     def _apply_responsive_layout(self) -> None:
         """按实际窗口尺寸做自适应（窗口尺寸变化时调用，带 80ms 防抖）。
@@ -599,14 +638,6 @@ class MainWindow(QMainWindow):
         if density != self._density:
             self._density = density
             for page in [self.stack.widget(i) for i in range(self.stack.count())]:
-                fn = getattr(page, "apply_density", None)
-                if callable(fn):
-                    try:
-                        fn(density)
-                    except Exception:
-                        pass
-            for page in (self.page_overview, self.page_ai, self.page_ar,
-                         self.page_outputs, self.page_camera, self.page_settings):
                 fn = getattr(page, "apply_density", None)
                 if callable(fn):
                     try:
@@ -745,6 +776,13 @@ class MainWindow(QMainWindow):
         self.status_left.setObjectName("StatusText")
         self.status_left.setStyleSheet("padding-left:10px;")
         sb.addWidget(self.status_left, 1)
+
+        # v6.2.1：实时质量预览关键指标固定显示在状态栏右侧（超长自动省略）
+        self.live_preview_label = ElidedLabel("", "StatusText")
+        self.live_preview_label.setMaximumWidth(420)
+        self.live_preview_label.setToolTip(
+            "实时质量预览：检测/跟踪/质量/身份/遮挡/姿态/模型/FPS/延迟")
+        sb.addPermanentWidget(self.live_preview_label)
 
         self.health_pill = Pill("健康检查中", "muted")
         self.health_pill.setToolTip("持续检查 CPU、内存、显存、模型、队列、缓存与输出")

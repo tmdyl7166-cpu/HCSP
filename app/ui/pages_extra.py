@@ -609,6 +609,10 @@ class SettingsPage(BasePage):
         gridp.addWidget(self.chk_temporal, 0, 2)
         gridp.addWidget(self.chk_fusion_quality, 1, 0)
         gridp.addWidget(self.chk_gfpgan_gate, 1, 1)
+        self.chk_parallel_tiles = QCheckBox("多块并行推理")
+        self.chk_parallel_tiles.setToolTip(
+            "像素增强切成多块时按 CPU 核数并行推理（最多 4 线程）；关闭后回退串行")
+        gridp.addWidget(self.chk_parallel_tiles, 1, 2)
         gridp.setColumnStretch(0, 1)
         gridp.setColumnStretch(1, 1)
         gridp.setColumnStretch(2, 1)
@@ -618,8 +622,8 @@ class SettingsPage(BasePage):
         self.ort_mode.addItem("并行执行（实验）", "parallel")
         self.ort_mode.setToolTip("未做基准前不要切并行；默认顺序执行")
         self.ort_threads = QComboBox()
-        for text, value in (("自动（物理核数，最多 16）", 0), ("1", 1),
-                            ("2", 2), ("4", 4), ("8", 8)):
+        for text, value in (("自动（物理核数，最多 6）", 0), ("1", 1),
+                            ("2", 2), ("4", 4), ("6", 6), ("8", 8)):
             self.ort_threads.addItem(text, value)
         self.ort_provider = QComboBox()
         for text, value in (("自动（CUDA 优先）", "auto"), ("CUDA", "cuda"),
@@ -702,8 +706,36 @@ class SettingsPage(BasePage):
             self.combo_pixel_boost.addItem(text, value)
         self.combo_pixel_boost.setToolTip(
             "把脸裁到该边长后按模型原生尺寸分块推理再拼回：越大越清晰、越慢。\n"
-            "自动 = inswapper 128 用 256，256 换脸模型用 512；实时链路默认不增强。")
+            "自动 = inswapper 128 用 256，256 换脸模型用 512；实时链路默认不增强。\n"
+            "注意：像素增强只提高处理分辨率，不是 AI 超分（Real-ESRGAN），AI 超分见下方“AI 超分”。")
         self.combo_pixel_boost.setMaximumWidth(T.FIELD_W_L)
+        self.combo_pixel_boost_realtime = QComboBox()
+        for text, value in (("关闭（0，保帧率）", 0), ("低 · 128", 128),
+                            ("中 · 256", 256), ("高 · 384", 384)):
+            self.combo_pixel_boost_realtime.addItem(text, value)
+        self.combo_pixel_boost_realtime.setToolTip(
+            "实时模式的像素增强边长；默认 0 不增强以保帧率，实时建议不超过 256")
+        self.combo_pixel_boost_realtime.setMaximumWidth(T.FIELD_W_L)
+        self.combo_realtime_max_side = QComboBox()
+        for text, value in (("自动（CPU 480 / CUDA 720）", 0), ("480", 480),
+                            ("720", 720), ("1080", 1080)):
+            self.combo_realtime_max_side.addItem(text, value)
+        self.combo_realtime_max_side.setToolTip(
+            "实时换脸最长边；越大越清晰越慢，0=按设备自动（纯 CPU 480 / CUDA 720）")
+        self.combo_realtime_max_side.setMaximumWidth(T.FIELD_W_L)
+        self.combo_upscale_scale = QComboBox()
+        for text, value in (("2×", 2), ("4×", 4)):
+            self.combo_upscale_scale.addItem(text, value)
+        self.combo_upscale_scale.setToolTip(
+            "Real-ESRGAN 超分倍率；4× 更慢、内存/显存占用更高")
+        self.combo_upscale_scale.setMaximumWidth(T.FIELD_W_L)
+        self.combo_tracking_key_every = QComboBox()
+        for text, value in (("4 帧", 4), ("8 帧（默认）", 8),
+                            ("12 帧", 12), ("16 帧", 16)):
+            self.combo_tracking_key_every.addItem(text, value)
+        self.combo_tracking_key_every.setToolTip(
+            "关闭“自适应关键帧”后固定全图检测间隔；越小越稳越慢")
+        self.combo_tracking_key_every.setMaximumWidth(T.FIELD_W_L)
         self.spin_restore_fidelity = QDoubleSpinBox()
         self.spin_restore_fidelity.setRange(0.0, 1.0)
         self.spin_restore_fidelity.setSingleStep(0.05)
@@ -725,7 +757,30 @@ class SettingsPage(BasePage):
         self.chk_quality_report = QCheckBox("多维度质量报告")
         self.chk_quality_report.setToolTip(
             "输出身份/结构/姿态/边缘/遮挡/清晰度/颜色等分项评分与改进建议")
-        # 勾选行：三个开关平铺，窄窗口也不会挤成一行
+        # v6.2.1：自动修复模型选择 / 实时解析 / AI 超分开关
+        self.chk_restore_auto = QCheckBox("自动选择修复模型")
+        self.chk_restore_auto.setToolTip(
+            "开启后按人脸清晰度自动选择：清晰度 <35 用 CodeFormer（保真度 0.7），否则用 GFPGAN；"
+            "关闭后固定使用 GFPGAN 1.4（或当前已安装版本）")
+        self.chk_face_parsing_realtime = QCheckBox("实时人脸解析")
+        self.chk_face_parsing_realtime.setToolTip(
+            "显式开启后实时画面每帧都跑解析遮罩；关闭时由智能调度按眼镜/遮挡/发际线条件自动触发")
+        self.chk_upscale_auto = QCheckBox("自动 AI 超分")
+        self.chk_upscale_auto.setToolTip(
+            "输出短边 <540px 时按倍率执行 Real-ESRGAN 超分；模型缺失时回退 Lanczos 并标注非 AI")
+        self.chk_upscale_model = QCheckBox("优先 Real-ESRGAN")
+        self.chk_upscale_model.setToolTip(
+            "开启=优先 Real-ESRGAN；关闭=只用 Lanczos 高质量放大（非 AI 超分）")
+        self.chk_boost_auto = QCheckBox("设备自适应像素增强")
+        self.chk_boost_auto.setToolTip(
+            "开启时像素增强按设备能力给建议上限（纯 CPU 256 / 独显 512）；关闭用模型默认档")
+        self.spin_illum_strength = QDoubleSpinBox()
+        self.spin_illum_strength.setRange(0.0, 1.0)
+        self.spin_illum_strength.setSingleStep(0.05)
+        self.spin_illum_strength.setDecimals(2)
+        self.spin_illum_strength.setToolTip(
+            "LAB 光照匹配强度上限：0=跳过匹配，1=按色差自适应全强度；建议 0.7–0.8 微调")
+        # 勾选行：多个开关平铺，窄窗口也不会挤成一行
         gridq.addWidget(self.chk_occlusion_gate, 0, 0)
         gridq.addWidget(self.chk_identity_guard, 0, 1)
         gridq.addWidget(self.chk_identity_fallback, 0, 2)
@@ -733,6 +788,17 @@ class SettingsPage(BasePage):
         gridq.addWidget(self.chk_illumination, 1, 1)
         gridq.addWidget(self.chk_smart_scheduler, 1, 2)
         gridq.addWidget(self.chk_quality_report, 1, 3)
+        gridq.addWidget(self.chk_restore_auto, 2, 0)
+        gridq.addWidget(self.chk_face_parsing_realtime, 2, 1)
+        gridq.addWidget(self.chk_upscale_auto, 2, 2)
+        gridq.addWidget(self.chk_upscale_model, 2, 3)
+        gridq.addWidget(self.chk_boost_auto, 3, 0)
+        self.combo_segmentation = QComboBox()
+        for text, value in (("自动（优先 SAM 2）", "auto"), ("强制 GrabCut", "grabcut")):
+            self.combo_segmentation.addItem(text, value)
+        self.combo_segmentation.setToolTip(
+            "背景人像分割后端：自动=有 SAM 2 模型就用，否则回退 GrabCut；强制 GrabCut 始终用传统分割")
+        self.combo_segmentation.setMaximumWidth(T.FIELD_W_L)
         # 参数行：名称与控件成对，名称列等宽对齐
         self.quality_card.box.addLayout(field_grid((
             ("遮挡阈值", self.spin_occ_threshold),
@@ -741,8 +807,19 @@ class SettingsPage(BasePage):
             ("场景切换阈值", self.spin_scene_threshold),
             ("关键点平滑", self.combo_smoother_alpha),
             ("像素增强", self.combo_pixel_boost),
+            ("实时像素增强", self.combo_pixel_boost_realtime),
             ("修复保真度", self.spin_restore_fidelity),
+            ("光照强度上限", self.spin_illum_strength),
+            ("实时最长边", self.combo_realtime_max_side),
+            ("AI 超分倍率", self.combo_upscale_scale),
+            ("固定全图间隔", self.combo_tracking_key_every),
+            ("人像分割", self.combo_segmentation),
         ), columns=2))
+        self.upscale_note = label(
+            "Pixel Boost（像素增强）只提高处理分辨率，不是 AI 超分；"
+            "AI 超分由 Real-ESRGAN 执行（仅在短边不足时按倍率启用，模型缺失时回退 Lanczos 并标注非 AI）。",
+            "Muted2", wrap=True)
+        self.quality_card.box.addWidget(self.upscale_note)
         rowq = QHBoxLayout()
         rowq.setSpacing(T.SPACE_S)
         self.quality_hint = label("", "Muted2", wrap=True)
@@ -1120,6 +1197,7 @@ class SettingsPage(BasePage):
         self.chk_temporal.setChecked(bool(settings.get("perf_temporal_fusion", True)))
         self.chk_fusion_quality.setChecked(bool(settings.get("perf_fusion_quality_gate", True)))
         self.chk_gfpgan_gate.setChecked(bool(settings.get("perf_gfpgan_gate", True)))
+        self.chk_parallel_tiles.setChecked(bool(settings.get("perf_parallel_tiles", True)))
         self.chk_mem_pattern.setChecked(bool(settings.get("ort_enable_mem_pattern", False)))
         for combo, key, fallback in (
                 (self.ort_mode, "ort_execution_mode", "sequential"),
@@ -1136,11 +1214,20 @@ class SettingsPage(BasePage):
         self.spin_restore_strength.setValue(float(settings.get("swap_restore_strength", 0.0)))
         self.spin_restore_fidelity.setValue(float(settings.get("restore_fidelity", 0.7)))
         self.chk_identity_guard.setChecked(bool(settings.get("identity_guard_enabled", True)))
-        self.chk_identity_fallback.setChecked(bool(settings.get("identity_fallback_enabled", False)))
+        self.chk_identity_fallback.setChecked(bool(settings.get("identity_fallback_enabled", True)))
         self.chk_face_parsing.setChecked(bool(settings.get("swap_face_parsing", True)))
+        self.chk_face_parsing_realtime.setChecked(bool(settings.get("swap_face_parsing_realtime", False)))
         self.chk_illumination.setChecked(bool(settings.get("illumination_match_enabled", True)))
         self.chk_smart_scheduler.setChecked(bool(settings.get("smart_scheduler_enabled", True)))
         self.chk_quality_report.setChecked(bool(settings.get("quality_report_enabled", True)))
+        self.chk_restore_auto.setChecked(bool(settings.get("restore_auto_select", True)))
+        self.chk_upscale_auto.setChecked(bool(settings.get("upscale_auto", True)))
+        self.chk_upscale_model.setChecked(bool(settings.get("upscale_use_model", True)))
+        self.chk_boost_auto.setChecked(bool(settings.get("swap_boost_auto", True)))
+        self.spin_illum_strength.setValue(float(settings.get("illumination_match_strength", 1.0)))
+        seg_idx = self.combo_segmentation.findData(
+            str(settings.get("segmentation_backend", "auto")))
+        self.combo_segmentation.setCurrentIndex(seg_idx if seg_idx >= 0 else 0)
         self.spin_identity_threshold.setValue(float(settings.get("identity_sim_threshold", 0.55)))
         self.spin_scene_threshold.setValue(int(settings.get("scene_change_threshold", 28)))
         idx = self.combo_smoother_alpha.findData(float(settings.get("smoother_alpha", 0.75)))
@@ -1148,8 +1235,20 @@ class SettingsPage(BasePage):
         boost = int(settings.get("swap_pixel_boost", 0) or 0)
         idx = self.combo_pixel_boost.findData(boost)
         self.combo_pixel_boost.setCurrentIndex(idx if idx >= 0 else 0)
+        for combo, key, fallback in (
+                (self.combo_pixel_boost_realtime, "swap_pixel_boost_realtime", 0),
+                (self.combo_realtime_max_side, "realtime_max_side", 0),
+                (self.combo_upscale_scale, "upscale_scale", 2),
+                (self.combo_tracking_key_every, "tracking_key_every", 8)):
+            try:
+                value = int(settings.get(key, fallback) or fallback)
+            except (TypeError, ValueError):
+                value = fallback
+            idx = combo.findData(value)
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
         self.quality_hint.setText(
             "像素增强按模型自动（128 模型用 256、256 模型用 512），可手动提到 512/768；"
+            "实时模式默认不增强，解析/光照按素材条件自动触发（智能调度），也可手动固定；"
             "遮挡门禁保护口罩/手部区域；身份校验为多因子判定；实时模式 GFPGAN 默认不加载。")
 
     def _apply_quality_settings(self) -> None:
@@ -1161,9 +1260,20 @@ class SettingsPage(BasePage):
         settings.set("identity_guard_enabled", self.chk_identity_guard.isChecked())
         settings.set("identity_fallback_enabled", self.chk_identity_fallback.isChecked())
         settings.set("swap_face_parsing", self.chk_face_parsing.isChecked())
+        settings.set("swap_face_parsing_realtime", self.chk_face_parsing_realtime.isChecked())
         settings.set("illumination_match_enabled", self.chk_illumination.isChecked())
         settings.set("smart_scheduler_enabled", self.chk_smart_scheduler.isChecked())
         settings.set("quality_report_enabled", self.chk_quality_report.isChecked())
+        settings.set("restore_auto_select", self.chk_restore_auto.isChecked())
+        settings.set("upscale_auto", self.chk_upscale_auto.isChecked())
+        settings.set("upscale_use_model", self.chk_upscale_model.isChecked())
+        settings.set("swap_boost_auto", self.chk_boost_auto.isChecked())
+        settings.set("illumination_match_strength", float(self.spin_illum_strength.value()))
+        settings.set("segmentation_backend", self.combo_segmentation.currentData())
+        settings.set("upscale_scale", int(self.combo_upscale_scale.currentData() or 2))
+        settings.set("swap_pixel_boost_realtime", int(self.combo_pixel_boost_realtime.currentData() or 0))
+        settings.set("realtime_max_side", int(self.combo_realtime_max_side.currentData() or 0))
+        settings.set("tracking_key_every", int(self.combo_tracking_key_every.currentData() or 8))
         settings.set("identity_sim_threshold", float(self.spin_identity_threshold.value()))
         settings.set("scene_change_threshold", int(self.spin_scene_threshold.value()))
         settings.set("smoother_alpha", float(self.combo_smoother_alpha.currentData() or 0.0))
@@ -1187,6 +1297,9 @@ class SettingsPage(BasePage):
                 for sm in live._smoother._smoothers.values():
                     sm.alpha = alpha
                 live._scene.threshold = float(self.spin_scene_threshold.value())
+                live._fuser.scene_threshold = float(self.spin_scene_threshold.value())
+                live._max_side = live._default_side()
+                live._probe_frame = 0
             except Exception:
                 pass
         self.quality_hint.setText("已应用；下一帧/下一任务按新画质参数执行。")
@@ -1201,6 +1314,7 @@ class SettingsPage(BasePage):
         settings.set("perf_temporal_fusion", self.chk_temporal.isChecked())
         settings.set("perf_fusion_quality_gate", self.chk_fusion_quality.isChecked())
         settings.set("perf_gfpgan_gate", self.chk_gfpgan_gate.isChecked())
+        settings.set("perf_parallel_tiles", self.chk_parallel_tiles.isChecked())
         settings.set("ort_execution_mode", self.ort_mode.currentData())
         settings.set("ort_intra_op_threads", int(self.ort_threads.currentData() or 0))
         settings.set("ort_inter_op_threads", 1)

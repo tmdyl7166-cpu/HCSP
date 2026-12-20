@@ -16,6 +16,23 @@ from typing import Any
 
 from .paths import SETTINGS_FILE, SETTINGS_DIR, ensure_dirs
 
+def _default_ort_threads() -> int:
+    """v6.2.1：默认按物理核心数显式设置 ORT intra-op 线程（最多 6）。
+
+    历史默认是 0（自动，按逻辑核数最多 16），在超线程 CPU 上会与主线程争抢；
+    识别不到物理核数时保持 0（由 model_manager 再回退到安全上限）。
+    """
+    try:
+        from .hardware import physical_cores
+
+        cores = int(physical_cores() or 0)
+        if cores > 0:
+            return max(1, min(6, cores))
+    except Exception:
+        pass
+    return 0
+
+
 DEFAULTS: dict[str, Any] = {
     "engine": "auto",                       # auto | inswapper | passthrough
     "swap_model": "Models/inswapper_128.onnx",
@@ -79,16 +96,16 @@ DEFAULTS: dict[str, Any] = {
     "realtime_max_side": 0,
     "restore_fidelity": 0.7,                # CodeFormer 保真度 weight：0=更激进修复，1=更贴近原脸
     "identity_guard_enabled": True,         # 换脸后身份一致性校验；低于阈值标记疑似身份丢失
-    "identity_fallback_enabled": False,     # 身份丢失时是否回退到原帧（实时模式建议开启）
+    "identity_fallback_enabled": True,      # 身份丢失时回退到原帧（v6.2.1 起默认开启）
     "identity_sim_threshold": 0.55,         # 身份相似度下限，多因子判定的参考值（非固定一票否决）
     "scene_change_threshold": 28.0,         # 场景切换检测阈值（灰度图下采样帧差，0-255）
     "smoother_alpha": 0.75,                 # 关键点/框 EMA 平滑强度；0=关闭
     "smoother_low_conf_alpha": 0.90,        # 低置信度时的平滑强度（更依赖历史）
     "smoother_max_lost_frames": 5,          # 跟踪丢失超过该帧数后移除平滑器
     "tracking_key_every": 8,                # 关闭自适应跟踪后的固定全图间隔（帧）
-    # ORT 运行参数；默认顺序执行 + 自动线程，与历史基线一致
+    # ORT 运行参数；默认顺序执行 + 按物理核数显式线程（v6.2.1：最多 6）
     "ort_execution_mode": "sequential",     # sequential | parallel
-    "ort_intra_op_threads": 0,              # 0=自动（物理核数，最多 16）
+    "ort_intra_op_threads": _default_ort_threads(),  # 默认=物理核数（上限 6）；0=自动
     "ort_inter_op_threads": 1,
     "ort_enable_mem_pattern": False,
     "ort_provider": "auto",                 # auto | cuda | tensorrt | dml | cpu
@@ -98,6 +115,14 @@ DEFAULTS: dict[str, Any] = {
     # 布局：用户是否手动调整过侧栏/底部面板（手动后不再自动跟随窗口尺寸）
     "ui_nav_manual": False,
     "ui_dock_manual": False,
+    "ui_nav_compact": False,
+    "ui_inspector_hidden": True,
+    "ui_license_hidden": False,
+    # v6.2：窗口几何策略版本（旧版保存的坐标不直接恢复，首次按屏幕居中）
+    "ui_geo_version": 0,
+    # v6.2.1：配置迁移版本号（旧配置首次加载时把两个新默认值升级并显式化 ORT 线程）
+    "settings_schema": 621,
+    "ui_window_maximized": False,
     # 中间产物清理：任务完成后 / 退出时清理 artifacts_* 与已完成的 resume_*.json，
     # 保留 result_*.mp4 / report_*.* 等最终输出，保留仍可续跑的任务。
     "artifacts_clean": True,
@@ -170,7 +195,7 @@ DEFAULTS: dict[str, Any] = {
     "illumination_shadow_aware": True,          # 阴影区分区亮度协调
     "smart_scheduler_enabled": True,            # 智能工具调度：按素材条件决定是否调用增强模块
     "quality_report_enabled": True,             # 输出多维度质量报告（写入任务报告）
-    "restore_auto_select": False,               # True=按人脸质量自动推荐 CodeFormer/GFPGAN
+    "restore_auto_select": True,                # True=按人脸清晰度自动选择 CodeFormer(<35)/GFPGAN
     "restore_auto_trigger": True,               # 调度器检测到明显模糊但方案未要求时自动补适度修复
     "upscale_auto": True,                       # 输出分辨率不足时自动建议/执行超分
     "upscale_use_model": True,                  # True=优先 Real-ESRGAN；False=只用 Lanczos（非 AI）
@@ -238,6 +263,34 @@ def migrate_legacy_provider(data: dict[str, Any]) -> bool:
     return True
 
 
+SETTINGS_SCHEMA = 621
+
+
+def migrate_v621_defaults(data: dict[str, Any], *, had_schema: bool = False) -> bool:
+    """v6.2.1 一次性默认值迁移：身份回退/自动修复选择默认开启，ORT 线程显式化。
+
+    只对还没有 ``settings_schema`` 标记的旧配置执行一次；迁移后写入标记，
+    用户后续在设置页手动关闭不会被再次覆盖。新安装的 DEFAULTS 已是目标值，
+    此函数不会产生额外改动。
+    """
+    if had_schema and int(data.get("settings_schema") or 0) >= SETTINGS_SCHEMA:
+        return False
+    changed = False
+    for key in ("restore_auto_select", "identity_fallback_enabled"):
+        if key in data and not bool(data.get(key)):
+            data[key] = True
+            changed = True
+    if int(data.get("ort_intra_op_threads") or 0) == 0:
+        threads = _default_ort_threads()
+        if threads:
+            data["ort_intra_op_threads"] = threads
+            changed = True
+    if int(data.get("settings_schema") or 0) < SETTINGS_SCHEMA:
+        data["settings_schema"] = SETTINGS_SCHEMA
+        changed = True
+    return changed
+
+
 class AppSettings:
     """极简 JSON 配置，读写失败不影响主流程。
 
@@ -254,9 +307,12 @@ class AppSettings:
         self._write_lock = threading.Lock()
         self._save_timer: threading.Timer | None = None
         self._shutdown = False
+        self._loaded_had_schema = False
         self.load()
         changed = migrate_portable_paths(self._data)
         if migrate_legacy_provider(self._data):
+            changed = True
+        if migrate_v621_defaults(self._data, had_schema=self._loaded_had_schema):
             changed = True
         if changed:
             self.save()
@@ -265,11 +321,13 @@ class AppSettings:
     def load(self) -> None:
         """加载设置；主文件损坏时自动尝试从 ``app.json.bak`` 恢复。"""
         data: dict[str, Any] | None = None
+        had_schema = False
         if self._path.exists():
             try:
                 raw = json.loads(self._path.read_text("utf-8"))
                 if isinstance(raw, dict):
                     data = raw
+                    had_schema = "settings_schema" in raw
             except Exception:
                 data = None
         if data is None:
@@ -280,6 +338,7 @@ class AppSettings:
                     raw = json.loads(bak.read_text("utf-8"))
                     if isinstance(raw, dict):
                         data = raw
+                        had_schema = "settings_schema" in raw
                         from .support import log
 
                         log(f"[settings] 主配置损坏，已从 {bak.name} 恢复")
@@ -287,6 +346,7 @@ class AppSettings:
                     data = None
         if data is None:
             data = {}
+        self._loaded_had_schema = had_schema
         with self._data_lock:
             self._data.update(data)
 
