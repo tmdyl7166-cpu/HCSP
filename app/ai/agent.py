@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 from ..core.media import imwrite_unicode
-from . import ollama_client, planner, toolcall
+from . import llama_cpp_client as ollama_client, planner, toolcall
 
 # 规则优化的动作表：缺陷 → （工具, 参数, 人类可读说明）
 RULE_ACTIONS: dict[str, tuple[str, dict, str]] = {

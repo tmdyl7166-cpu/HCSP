@@ -106,6 +106,38 @@ DEFAULTS: dict[str, Any] = {
     # 磁盘剩余空间低于该值（GB）时，忽略 days 阈值立即清理 artifacts_*，
     # 避免长期运行把系统盘占满；0 表示只按天数清理。
     "artifacts_min_free_gb": 2.0,
+
+    # v6.0.0：基础分析 AI（llama.cpp，替代原 Ollama）
+    "ai_engine": "llama.cpp",                     # 固定 llama.cpp，不再暴露 Ollama
+    "ai_analysis_model": "qwen3-vl-2b",           # 基础分析模型名
+    "ai_analysis_installed": False,               # Qwen3-VL-2B 是否已安装
+    "ai_analysis_auto_install": True,             # 首次启动是否自动安装
+
+    # v6.0.0：作图 AI 选择
+    "image_ai_type": "api",                         # "api" | "local"
+    "image_ai_selected": "YL1API",                  # 当前选中的作图 AI
+
+    # v6.0.0：API 密钥（加密存储，DPAPI，界面不回显）
+    "image_ai_y1_api_key": "",                      # YL1API (vidu) 密钥
+    "image_ai_y2_api_key": "",                      # YL2API (gemini) 密钥
+    "image_ai_y3_api_key": "",                      # YL3API (GPT) 密钥
+    "image_ai_api_activated": {                       # 各 API 激活状态
+        "YL1API": False,
+        "YL2API": False,
+        "YL3API": False
+    },
+
+    # v6.0.0：本地生成型模型安装状态
+    "image_ai_local_model_installed": {               # 本地 YL 模型 1/2/3 是否已安装
+        "本地YL模型1": False,
+        "本地YL模型2": False,
+        "本地YL模型3": False
+    },
+    "image_ai_local_model_path": {                    # 本地模型文件路径
+        "本地YL模型1": "Models/generation/flux_klein_4b/",
+        "本地YL模型2": "Models/generation/flux_dev_i2v_14b/",
+        "本地YL模型3": "Models/generation/flux_dev_animate_14b/"
+    },
 }
 
 

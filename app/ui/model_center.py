@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ..ai import ollama_client
+from ..ai import llama_cpp_client as ollama_client
 from ..core import ai_presets, hardware, models, secret_store
 from ..core.settings import settings
 from .common import Pill, label

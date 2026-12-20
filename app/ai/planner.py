@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from ..core.settings import settings
 from ..engines import registry
-from . import ollama_client, policy
+from . import llama_cpp_client as ollama_client, policy
 
 
 SYSTEM_PROMPT = """你是“夜灵 AI Face Studio”的任务规划器，负责把用户需求翻译成工具调用计划。

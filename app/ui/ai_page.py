@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QGridLayout, QHBoxLayo
                                QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
-from ..ai import assistant, ollama_client
+from ..ai import assistant, llama_cpp_client as ollama_client
 from ..core import models
 from ..core.faces import FaceDetector, headshot_from_image
 from ..core.jobs import JobOptions
@@ -343,6 +343,57 @@ class AiPage(BasePage):
         need.box.addLayout(row)
         rail_lay.addWidget(need)
 
+
+        # --- v6.0.0: 做图 AI 选择列表 ---
+        ai_select_card = Card("做图 AI 选择", "选择用于生成图片或视频的 AI 模型")
+        ai_layout = QVBoxLayout()
+        ai_layout.setSpacing(T.SPACE_S)
+
+        # API 接口类型组
+        api_group = QGroupBox("API 接口类型")
+        api_layout = QVBoxLayout()
+        api_layout.setSpacing(T.SPACE_S)
+        self.ai_type_buttons = []
+        self.ai_type_labels = ["YL1API (vidu)", "YL2API (gemini)", "YL3API (GPT)"]
+        for i, label in enumerate(self.ai_type_labels):
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setChecked i == 0
+            btn.setFixedHeight(30)
+            btn.idx = i
+            btn.clicked.connect(lambda checked, idx=i: self._on_ai_type_selected(idx))
+            api_layout.addWidget(btn)
+            self.ai_type_buttons.append(btn)
+        api_group.setLayout(api_layout)
+        ai_layout.addWidget(api_group)
+
+        # 本地部署类型组
+        local_group = QGroupBox("本地部署模型")
+        local_layout = QVBoxLayout()
+        local_layout.setSpacing(T.SPACE_S)
+        self.ai_local_buttons = []
+        self.ai_local_labels = ["本地 YL 模型 1", "本地 YL 模型 2", "本地 YL 模型 3"]
+        for i, label in enumerate(self.ai_local_labels):
+            btn = QPushButton(label)
+            btn.setCheckable(True)
+            btn.setFixedHeight(30)
+            btn.idx = i
+            # 下载按钮
+            download_btn = QPushButton("下载")
+            download_btn.setFixedWidth(50)
+            download_btn.clicked.connect(lambda checked, idx=i: self._on_local_model_download(idx))
+            local_layout.addWidget(btn)
+            local_layout.addWidget(download_btn)
+            self.ai_local_buttons.append((btn, download_btn))
+        local_group.setLayout(local_layout)
+        ai_layout.addWidget(local_group)
+
+        # 状态提示
+        self.ai_select_status = label("请选择AI模型开始", "Muted2", wrap=True)
+        ai_layout.addWidget(self.ai_select_status)
+        ai_select_card.setLayout(ai_layout)
+        rail_lay.addWidget(ai_select_card)
+
         # 指定人物（可选）
         person = Card("指定人物（可选）")
         self.person_hint = label("当前素材不在项目里：按画面里全部人脸处理", "PageSub", wrap=True)
@@ -599,7 +650,19 @@ class AiPage(BasePage):
 
     # ------------------------------------------------------------------
     def _sync_ai_btn(self, on: bool) -> None:
-        self.chk_ai.setText("使用 AI 规划（开）" if on else "使用 AI 规划（关，走规则）")
+        self.chk_ai.setText("使用 AI 规划（开）" if on else "使用 AI 规划（关，走规则}")
+        # 切换 AI 规划模式
+        if on:
+            # 开启 AI 规划：使用 llama.cpp 本地推理或 API 模式
+            from ..ai import llama_cpp_client as ollama_client
+            available, msg = ollama_client.available()
+            if available:
+                self.status.setText("AI 规划就绪，使用 llama.cpp 本地推理")
+            else:
+                self.status.setText(f"AI 规划不可用: {msg}；将使用规则引擎")
+        else:
+            # 关闭 AI 规划：使用传统规则引擎
+            self.status.setText("已切换至规则引擎模式")
 
     def _sync_spins_to_scene(self, _value: float = 0.0) -> None:
         """把 AI 页的阈值/羽化写回当前场景，避免两套参数各说各话。"""

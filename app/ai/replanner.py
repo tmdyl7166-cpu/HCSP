@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..engines import registry
-from . import ollama_client, policy
+from . import llama_cpp_client as ollama_client, policy
 
 
 # 规则修正时允许调整的参数上限，和策略层保持一致

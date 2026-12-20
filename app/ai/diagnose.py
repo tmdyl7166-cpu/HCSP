@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 
 from ..pipeline import Ledger
-from . import ollama_client
+from . import llama_cpp_client as ollama_client
 
 _SYSTEM = """你是桌面软件“夜灵 AI Face Studio”的技术支持。用户只会点界面，不能改代码。
 只根据给出的任务台账和质量结论解释，不要编造没发生的步骤。
