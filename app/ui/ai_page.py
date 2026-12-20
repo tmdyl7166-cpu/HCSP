@@ -846,7 +846,7 @@ class AiPage(BasePage):
         if installed:
             lines.append("当前状态：已安装并校验通过，可用于生成。")
         else:
-            lines.append("点击「一键下载」后在后台下载模型，完成后自动校验 SHA256。")
+            lines.append("点击「下载」后在后台下载模型，完成后自动校验 SHA256。")
         if not QMessageBox.question(
                 self, "本地 YL 模型配置提示", "\n".join(x for x in lines if x),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
