@@ -107,14 +107,6 @@ DEFAULTS: dict[str, Any] = {
     # 避免长期运行把系统盘占满；0 表示只按天数清理。
     "artifacts_min_free_gb": 2.0,
 }
-    TOOLTIPS: dict[str, str] = {
-        "swap_pixel_boost": "像素增强边长，0=自动，256=CPU上限，512=独显上限",
-        "low_vram": "是否在低显存模式下运行，减少显存占用",
-        "ort_execution_mode": "ORT 执行模式，sequential=串行，parallel=并行（可能导致低显存 OOM）",
-        "artifacts_clean_days": "自动清理缓存的天数阈值",
-        "artifacts_min_free_gb": "磁盘剩余低于此值（GB）时立即清理 artifacts",
-        " per_framerate": "帧率限制，影响实时换脸流畅度",
-    }
 
 
 def _portable_value(value: Any, fallback: str, anchors: tuple[str, ...]) -> str:

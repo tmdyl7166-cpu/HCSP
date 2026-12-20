@@ -187,7 +187,126 @@ class LiveSwapper(QThread):
         self.done_frames = 0
         self.last_ms = 0.0
         self.scene_change_count = 0
-        # M31 启动 5s 后开始负载采样，每 5s 检查一次，避免启动时的假阴检测
+
+    def _default_side(self) -> int:
+        """最长边策略：离线 1920；实时按设备自动（CPU 480 / CUDA 720）。
+
+        纯 CPU 上 720p 实时换脸常低于 15fps，降到 480 后帧率与嘴型跟手感明显
+        改善；有 CUDA 时保持 720p。用户可在设置页用 ``realtime_max_side``
+        固定为 480/720/1080（0=自动）。
+        """
+        if self._mode is not ProcessingMode.REALTIME:
+            return 1920
+        override = int(settings.get("realtime_max_side", 0) or 0)
+        if override > 0:
+            return override
+        try:
+            from . import gpu
+
+            device = gpu.snapshot().get("device", "CPU")
+        except Exception:
+            device = "CPU"
+        return 720 if device == "CUDA" else 480
+
+    @property
+    def mode(self) -> ProcessingMode:
+        return self._mode
+
+    def set_mode(self, mode: ProcessingMode | str) -> None:
+        """切换实时/离线策略；必须在 start() 前调用，运行中切换会重建队列。"""
+        self._mode = ProcessingMode.normalize(mode)
+        self._in = queue.Queue(
+            maxsize=0 if self._mode is ProcessingMode.OFFLINE else 1)
+        self._max_side = self._default_side()
+        if self._mode is ProcessingMode.REALTIME:
+            self._restore = False
+
+    # ---- 配置 ----
+    def set_source(self, source: SourceFace | None) -> None:
+        self._source = source
+        # M3.3 来源变更时清空 track_id 缓存，避免身份跳变
+        self._track_source_cache.clear()
+        self._track_lost_counts.clear()
+
+    def set_options(self, restore: bool = False, color: bool = True,
+                    feather: float = 0.22, max_side: int | None = None,
+                    only_largest: bool = True, temporal: bool | None = None,
+                    restore_strength: float = 0.0) -> None:
+        # 实时模式强制关闭 GFPGAN：修复模型太大，会把帧率拖垮；离线模式尊重用户设置。
+        self._restore = bool(restore) and self._mode is ProcessingMode.OFFLINE
+        self._restore_strength = max(0.0, min(1.0, float(restore_strength)))
+        self._color = bool(color)
+        self._feather = float(feather)
+        if max_side is not None:
+            self._max_side = int(max_side)
+        else:
+            self._max_side = self._default_side()
+        self._only_largest = bool(only_largest)
+        # 未显式传参时读设置页开关；关闭后每帧独立换脸，回到旧实现。
+        want_temporal = bool(settings.get("perf_temporal_fusion", True)) if temporal is None \
+            else bool(temporal)
+        self._temporal = want_temporal and self._mode is ProcessingMode.REALTIME
+        if not self._temporal:
+            self._fuser.reset()
+        self._fuser.quality_gate = bool(settings.get("perf_fusion_quality_gate", True))
+        self._fuser.quality_max_delta = float(settings.get("fusion_quality_max_delta", 40.0) or 40.0)
+        # 自适应/固定关键帧开关可在运行中切换，下一帧即生效。
+        self._tracker.key_every = _tracking_key_every()
+
+    # ---- 帧投递 / 取结果 ----
+    def submit(self, frame: np.ndarray) -> None:
+        """投递一帧；实时队列满时丢掉最旧的一帧，离线队列不丢帧。"""
+        item = (frame, time.perf_counter())
+        try:
+            self._in.put_nowait(item)
+        except queue.Full:
+            try:
+                self._in.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._in.put_nowait(item)
+            except queue.Full:
+                pass
+
+    def poll(self) -> tuple[np.ndarray, int, float] | None:
+        """取出最近一次换脸结果（取走即清空）。"""
+        with self._slot_lock:
+            item, self._latest = self._latest, None
+        return item
+
+    def pop_error(self) -> str:
+        err, self._error = self._error, ""
+        return err
+
+    def clear(self) -> None:
+        while True:
+            try:
+                self._in.get_nowait()
+            except queue.Empty:
+                break
+        with self._slot_lock:
+            self._latest = None
+
+    def stop(self) -> None:
+        self._running = False
+        self.clear()
+        if self.isRunning():
+            self.wait(5000)
+        self._fuser.reset()
+        self._smoother.reset()
+
+    # ---- 线程体 ----
+    def run(self) -> None:
+        self._running = True
+        # 一次性预热：Session 创建移出帧循环，失败也不让实时线程带着半初始化状态跑。
+        if not self.engine.prewarm(include_restore=self._restore):
+            self._error = f"实时换脸预热失败：{self.engine.status.detail or self.engine._last_error}"
+            self._running = False
+            return
+        self._tracker = TrackedDetector(self.engine.detect,
+                                        key_every=_tracking_key_every(), max_missed=2)
+        self._fuser.reset()
         while self._running:
             try:
                 frame, enqueued = self._in.get(timeout=0.2)
@@ -262,37 +381,6 @@ class LiveSwapper(QThread):
         with self._slot_lock:
             self._latest = (frame, faces, dt)
         self.done_frames += 1
-
-        # M31 每帧记录耗时，若超过 Learn more 直接返回上一帧
-        self._frame_dt = dt
-
-        # M31 早期退出机制：若单帧换脸耗时 > 120ms，保留上一帧结果
-        # 防止虚拟摄像头长时间无输出（蓝屏/灰底）
-        if dt > 120.0 and self._latest is not None:
-            # 记录性能警告（不影响主流程）
-            pass
-
-        # M31 每 30 帧检查一次缓存大小，防止磁盘爆满导致卡死
-        self._frame_count = getattr(self, '_frame_count', 0) + 1
-        if self._frame_count >= 30:
-            self._frame_count = 0
-            try:
-                from ..core.paths import CACHE_DIR
-                import os
-                total_mb = 0
-                if CACHE_DIR.exists():
-                    for root, dirs, files in os.walk(CACHE_DIR):
-                        for f in files:
-                            fp = os.path.join(root, f)
-                            total_mb += os.path.getsize(fp) / 1024 / 1024
-                if total_mb > 1024:  # 超过 1GB
-                    from ..core.cache import clean_artifacts
-                    clean_artifacts(days=0)  # 只保留最终结果与可续跑任务
-                    # 重置计数器，避免清理后立即再次触发
-                    self._frame_count = 0
-            except Exception:
-                # 清理失败不影响主流程
-                pass
 
 
 class VirtualCamera:

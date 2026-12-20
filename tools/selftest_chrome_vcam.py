@@ -127,11 +127,12 @@ def main() -> int:
     code = 1
     try:
         sock = _connect(port)
+        time.sleep(1.5)  # 等待 fixture 页面加载完成，navigator.mediaDevices 才可用
         expr = r'''(async()=>{try{
 const ds=await navigator.mediaDevices.enumerateDevices();
 const d=ds.find(x=>x.kind==='videoinput'&&x.label.includes('OBS Virtual Camera'));
 if(!d)return JSON.stringify({error:'NO_DEVICE',devices:ds.filter(x=>x.kind==='videoinput').map(x=>x.label)});
-const stream=await navigator.mediaDevices.getUserMedia({video:{deviceId:d.deviceId}});
+const stream=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:d.deviceId},width:{exact:1280},height:{exact:720}}});
 const v=document.createElement('video'); v.srcObject=stream; v.muted=true; await v.play();
 await new Promise(r=>setTimeout(r,1200));
 const c=document.createElement('canvas'); c.width=320;c.height=180;

@@ -55,7 +55,7 @@ _scan_cache: dict = {"t": 0.0, "data": None}
 _SCAN_TTL = 10.0  # 秒；页面切换/健康巡检共用缓存，避免每次都全盘遍历
 
 
-def scan(force: bool = False, max_depth: int | None = None) -> dict:
+def scan(force: bool = False) -> dict:
     """统计缓存大小。默认 10 秒 TTL 缓存；清理后请传 force=True 立即重扫。
 
     此前每次页面刷新都 os.walk 整个 Cache（可能数千文件），
@@ -68,13 +68,12 @@ def scan(force: bool = False, max_depth: int | None = None) -> dict:
     files = 0
     total = 0
     for root, _dirs, names in os.walk(CACHE_DIR):
-        # 限制遍历深度（相对于 CACHE_DIR），避免全盘 os.walk 卡顿
-        if max_depth is not None:
-            rel = os.path.relpath(root, CACHE_DIR)
-            depth = 0 if rel == "." else rel.count(os.sep) + 1
-            if depth > max_depth:
-                _dirs[:] = []  # 不再进入子目录
         for n in names:
+            try:
+                total += os.path.getsize(os.path.join(root, n))
+                files += 1
+            except OSError:
+                pass
     result = {"files": files, "bytes": total,
               "mb": round(total / 1048576, 1)}
     _scan_cache["t"] = now

@@ -44,10 +44,6 @@ _FFHQ_DST = np.array([[0.37691676, 0.46864664], [0.62285697, 0.46912813],
 EMAP_PATH = MODELS_DIR / "inswapper_emap.npy"
 
 
-
-_CACHE: dict = {}  # Cache for _implode_tiles results: key -> (crop_hash, size) -> tiles list
-
-
 def _ensure_runtime() -> None:
     """部分 Windows 环境缺少 VC++ 运行库，先加载 Qt 自带的运行库再导入 onnxruntime。"""
     try:

@@ -31,7 +31,6 @@ class RuntimeConfig:
     intra_op_threads: int = 0                # 0 = 按逻辑核数自动
     inter_op_threads: int = 1
     enable_mem_pattern: bool = False
-    memory_limit: int | None = None  # MB，None=不限制
     providers: tuple[str, ...] | None = None  # None = CUDA 优先，否则 CPU
 
     def normalized(self) -> "RuntimeConfig":
@@ -54,10 +53,6 @@ def build_session_options(runtime: RuntimeConfig):
     cores = os.cpu_count() or 4
     so.intra_op_num_threads = max(1, min(cfg.intra_op_threads or cores, 16))
     so.inter_op_num_threads = max(1, cfg.inter_op_threads)
-    if cfg.memory_limit:
-        so.memory_limit = cfg.memory_limit * 1024 * 1024  # MB -> bytes
-    if cfg.memory_limit:
-        so.memory_limit = cfg.memory_limit * 1024 * 1024  # MB -> bytes
     so.enable_mem_pattern = bool(cfg.enable_mem_pattern)
     so.execution_mode = (ort.ExecutionMode.ORT_PARALLEL
                          if cfg.execution_mode == "parallel"

@@ -10,7 +10,6 @@ import os
 import shutil
 import subprocess
 import threading
-import time
 from functools import lru_cache
 
 from . import audio
@@ -89,8 +88,6 @@ def probe() -> dict:
     global _ready_info
     info["ready"] = True
     _ready_info = info
-    global _probe_finish_time
-    _probe_finish_time = time.time()
     return info
 
 

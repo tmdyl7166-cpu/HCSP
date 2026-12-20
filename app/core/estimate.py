@@ -55,9 +55,6 @@ def _boost_for(spec: swap_models.SwapModelSpec, mode: str = "offline") -> int:
     blocks = min(max(1, boost // spec.size), 4)
     return blocks * spec.size
 
-# M31 自适应 boost：根据设备就绪状态和性能需求调整
-# 如果系统负载持续高位，自动下调 boost 以保证帧率
-
 
 def _tile_ms(size: int) -> float:
     if size in TILE_MS:

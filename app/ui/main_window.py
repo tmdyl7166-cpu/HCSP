@@ -724,7 +724,7 @@ class MainWindow(QMainWindow):
                 self.bottom_dock.setMaximumHeight(T.DOCK_HEAD_H)
 
     def _status_bar(self) -> None:
-        """状态栏承载运行态信息：健康 / 引擎 / 显卡 / 版本 / 实时 FPS（顶栏只留项目状态与主操作）。"""
+        """状态栏承载运行态信息：健康 / 引擎 / 显卡 / 版本（顶栏只留项目状态与主操作）。"""
         sb = self.statusBar()
         sb.setSizeGripEnabled(True)
         self.status_left = QLabel("就绪")
@@ -752,33 +752,6 @@ class MainWindow(QMainWindow):
         self.status_version.setObjectName("StatusText")
         self.status_version.setStyleSheet("padding-right:10px;color:#5E6A7C;")
         sb.addPermanentWidget(self.status_version)
-
-        # --- 实时帧率显示（每秒更新一次） ---
-        self.fps_label = QLabel("FPS — --")
-        self.fps_label.setObjectName("StatusText")
-        self.fps_label.setStyleSheet("padding-left:4px;padding-right:4px;color:#88C0D0;")
-        sb.addPermanentWidget(self.fps_label)
-
-        # 每秒定时器：从 PerformanceMonitor 读取最近均值并显示 FPS
-        self._fps_timer = QTimer(self)
-        self._fps_timer.setInterval(1000)  # 1 s
-        self._fps_timer.timeout.connect(self._update_fps_display)
-        self._fps_timer.start()
-
-    def _update_fps_display(self) -> None:
-        """从全局 PerformanceMonitor 读取最近帧均值，按 fps = 1000 / avg_total_ms 计算显示。"""
-        try:
-            from ..core.performance_monitor import monitor as perf_monitor
-            # 最近 100 条样本的 average total_ms；如果没有样本则显示 --
-            samples = perf_monitor.snapshot().get("realtime", {}) or {}
-            avg_total = samples.get("avg", 0.0)  # 单位 ms
-            if avg_total > 0:
-                fps = 1000.0 / avg_total
-                self.fps_label.setText(f"FPS — {fps:.1f}")
-            else:
-                self.fps_label.setText("FPS — --")
-        except Exception:
-            self.fps_label.setText("FPS — --")
 
     def _menus(self) -> None:
         m = self.menuBar()

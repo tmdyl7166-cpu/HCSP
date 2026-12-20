@@ -1,9 +1,9 @@
 # 夜灵 AI Face Studio v5.2.2 · 本地运行优化最终状态报告
 
-> 验证日期：2026-12-20 01:48–02:06；重打包与文档同步：2026-12-20 02:14–02:50；M44 TOTP 调整与第 8 次构建：2026-12-20 03:43–03:58（本机实测）
+> 验证日期：2026-12-20 01:48–02:06；重打包与文档同步：2026-12-20 02:14–02:50；M44 TOTP 调整与第 8 次构建：2026-12-20 03:43–03:58；M45 全功能复验、源码合并损坏修复与第 9 次构建：2026-12-20 06:12–06:42（本机实测）
 > 验证机器：Windows 10 x64（19045）、4 核 / 8 GB、CPU-only（无 NVIDIA GPU、Ollama 无响应）、显示 1280×720、D: 可用约 5.4 GB、Python 3.12.10（`.venv`）
 > 验证原则：优化复验阶段**只跑、只记录，不改产品代码**；M44 按修复计划修正版仅调整 TOTP 容差与失败时间提示（见 §11）；全部使用源码环境与最终包实测。
-> 证据目录：`Cache/verify/20261220_optimization_verify/`
+> 证据目录：`Cache/verify/20261220_optimization_verify/`、`Cache/verify/20261220_fixplan_review/`、`Cache/verify/20261220_final_verify/`
 
 ## 0. 关于原引用文件 `docs/optimization_suggestions.md`
 
@@ -22,8 +22,8 @@
 
 - **优化条目 22 项**（M35 14 项 + M36 8 项）：**21 项本机直接 PASS**；**1 项（安装器 150% DPI）** 受本机 1280×720 屏幕高度限制，100%/125% 实测 PASS，150% 按 `_fit_gate_window` 在 1080p 屏幕的 976px 高度模拟验证 PASS，并标注环境限制。
 - **原有验证脚本**：多数直接通过；3 个旧脚本（`_verify_v501_fixes.py` FIX-7、`_verify_w1_layout.py` W1-1/W1-2、`_verify_v501_win.py` W4B-4）因未跟上 M39 新增的卸载安全校验出现**测试断言过期**，不是产品回归；对应行为已由本次专项脚本复验通过（见 §5、§6）。
-- **最终发布包（2026-12-20 03:49:11 第 8 次构建 / M44）**：`dist/夜灵 AI Face Studio 安装程序.exe` **1,191,293,750 字节（1136.1 MB）**，SHA256 `53f9488869c0b503253db6b3ddb1a23a7598d2f690e3b18e8cf240b001368bf5`，`_verify_w3_release.py` **5/5 PASS**；冻结包冒烟：永久码安装 exit 0（34.8 s）→ 首启 `--shot` exit 0（18.6 s，1200×680 / 84,169 B）；TOTP 动态码安装 exit 0（25.9 s，`first_run.pass` 666 B）→ 首启消费后 `--shot` exit 0（14.9 s，1200×680 / 84,654 B）。上一版 M43 包（2026-12-20 02:23:53，1,191,292,857 B / `e05092aa…`）与更早包均已被取代。
-- **新增/修改**：新增本报告与 `Cache/verify/20261220_optimization_verify/`、`Cache/verify/20261220_fixplan_review/` 下的验证脚本/日志；M43 为文档同步与重打包（未改产品代码），M44 仅改 `app/core/licensing.py` 的 `TOTP_WINDOW=2`（±60 秒）与授权/安装器失败提示；`first_run.pass` 与 AI 按钮流转未改。
+- **最终发布包（2026-12-20 06:33:34 第 9 次构建 / M45）**：`dist/夜灵 AI Face Studio 安装程序.exe` **1,191,291,510 字节（1136.1 MB）**，SHA256 `6d42caeda4b03992719b6f6a1c77b1f498bb7bbd0f88746ad98348269ac35c7a`，`_verify_w3_release.py` **5/5 PASS**；冻结包冒烟：永久码安装 exit 0（46.8 s）→ 首启 `--shot` exit 0（32.1 s，1200×680 / 84,585 B）；TOTP 动态码安装 exit 0（22.9 s，`first_run.pass` 666 B）→ 首启消费后 `--shot` exit 0（13.5 s，1200×680 / 84,042 B）。上一版第 8 次构建（2026-12-20 03:49:11，1,191,293,750 B / `53f94888…`）与更早包均已被取代。
+- **新增/修改**：新增本报告与 `Cache/verify/20261220_optimization_verify/`、`Cache/verify/20261220_fixplan_review/` 下的验证脚本/日志；M43 为文档同步与重打包（未改产品代码），M44 仅改 `app/core/licensing.py` 的 `TOTP_WINDOW=2`（±60 秒）与授权/安装器失败提示；`first_run.pass` 与 AI 按钮流转未改。 M45 从最后一次正常提交 `a73b53a` 恢复被 `gxx` 合并损坏的 11 个产品文件（保留 M44 TOTP 改动）并修复 `tools/selftest_chrome_vcam.py`，随后完成全功能实测与第 9 次构建（§12）。
 
 ---
 
@@ -149,12 +149,12 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 
 | 检查 | 结果 | 证据 |
 |---|---|---|
-| 最终安装包（M44） | `dist/夜灵 AI Face Studio 安装程序.exe` **1,191,293,750 B**，2026-12-20 03:49:11，SHA256 `53f9488869c0b503253db6b3ddb1a23a7598d2f690e3b18e8cf240b001368bf5`（与 `dist/SHA256.txt` 一致） | `w3_8.log`（W3 5/5）、`_final_state_m44.txt` |
-| 文件版本 | 主程序 5.2.2.0 / 安装器 5.2.2.0；安装器归档 969 项、主程序归档 318 项，含 ffmpeg/OBS DLL/Qt/OpenCV/ORT/说明书/Models(8 文件)，无 ollama/.gguf | `w3_8.log` |
-| 构建中间产物 | 主程序 167,922,647 B；卸载器 10,922,347 B；模型暂存 1031.8 MB；构建后已清理 `build/` 与 `build_payload/`，保留 `dist/` | `build_release8_work.log`、`_final_state_m44.txt` |
-| 冻结包冒烟（M44 永久码） | 安装程序 `--code <永久码> --target %TEMP%\hcsp_e2e_20261220_035556 --no-shortcuts --no-registry` exit 0（34.8 s）；`install.json` = 2026-12-20T03:56:30 / 5.2.2 / onefile / models_bundled=true；`license.dat` 666 B；`Models/` 8 文件；主程序 `HCSP_ALLOW_UNLICENSED_SHOT=1 --shot` exit 0（18.6 s），出图 **1200×680 / 84,169 B** | `smoke8_run.log`、`smoke8/shot_first_run.png` |
-| 冻结包冒烟（M44 TOTP） | `--code <当前 TOTP> --target %TEMP%\hcsp_totp_20261220_035659` exit 0（25.9 s）；`first_run.pass` 666 B 写入、`license.dat` 不存在；首启 `--shot` exit 0（14.9 s），出图 1200×680 / 84,654 B，首启后 `first_run.pass` 消失 | `smoke8_totp_run.log`、`smoke8_totp/shot_first_run.png` |
-| 上一版安装包（M43，历史） | 2026-12-20 02:23:53 第 7 次构建：1,191,292,857 B / SHA256 `e05092aae290e1f2a86076215f31ab0ea4300f480704b6fd12de8896b85d43d6`；已被 M44 取代 | `Cache/verify/20261220_optimization_verify/_final_state_m43.txt` |
+| 最终安装包（M45） | `dist/夜灵 AI Face Studio 安装程序.exe` **1,191,291,510 B**，2026-12-20 06:33:34，SHA256 `6d42caeda4b03992719b6f6a1c77b1f498bb7bbd0f88746ad98348269ac35c7a`（与 `dist/SHA256.txt` 一致） | `w3_9.log`（W3 5/5）、`_final_state_m45.txt` |
+| 文件版本 | 主程序 5.2.2.0 / 安装器 5.2.2.0；安装器归档 969 项、主程序归档 318 项，含 ffmpeg/OBS DLL/Qt/OpenCV/ORT/说明书/Models(8 文件)，无 ollama/.gguf | `w3_9.log` |
+| 构建中间产物 | 主程序 167,923,451 B；卸载器 10,920,047 B；模型暂存 1031.8 MB；构建后已清理 `build/` 与 `build_payload/`，保留 `dist/` | `build_release9_work.log`、`_final_state_m45.txt` |
+| 冻结包冒烟（M44 永久码，历史） | 安装程序 `--code <永久码> --target %TEMP%\hcsp_e2e_20261220_035556 --no-shortcuts --no-registry` exit 0（34.8 s）；`install.json` = 2026-12-20T03:56:30 / 5.2.2 / onefile / models_bundled=true；`license.dat` 666 B；`Models/` 8 文件；主程序 `HCSP_ALLOW_UNLICENSED_SHOT=1 --shot` exit 0（18.6 s），出图 **1200×680 / 84,169 B** | `smoke8_run.log`、`smoke8/shot_first_run.png` |
+| 冻结包冒烟（M44 TOTP，历史） | `--code <当前 TOTP> --target %TEMP%\hcsp_totp_20261220_035659` exit 0（25.9 s）；`first_run.pass` 666 B 写入、`license.dat` 不存在；首启 `--shot` exit 0（14.9 s），出图 1200×680 / 84,654 B，首启后 `first_run.pass` 消失 | `smoke8_totp_run.log`、`smoke8_totp/shot_first_run.png` |
+| 上一版安装包（M43，历史） | 2026-12-20 02:23:53 第 7 次构建：1,191,292,857 B / SHA256 `e05092aae290e1f2a86076215f31ab0ea4300f480704b6fd12de8896b85d43d6`；已被 M44 / M45 取代 | `Cache/verify/20261220_optimization_verify/_final_state_m43.txt` |
 | 上一版安装包（2026-12-19，历史） | 2026-12-19 15:48:37 包：1,191,291,478 B / SHA256 `d5bf8762c6768c701785e17354997251973aabac662a5f85bc1636bd8298b2cb` | `Cache/verify/20261219_0645/_final_state.txt` |
 | 本机已安装副本（历史） | `C:\Users\Y\AppData\Local\NightSpiritAIFaceStudio\夜灵 AI Face Studio.exe` 为 2026-12-19 22:40:38 安装的旧构建（167,923,752 B）；本次未覆盖用户安装，新包以临时目录安装冒烟验证 | `_installed_now.txt` |
 | 工作区静态编译 | `compileall -q app installer tools packaging` exit 0 | `compileall.log` |
@@ -276,7 +276,68 @@ M39（v5.2.2）为卸载器增加了两项安全校验：`installer/uninstaller.
 
 ---
 
-> 以下为原始优化建议清单（合并时保留），供后续迭代参考；最终状态与实测结论以上文 §1–§10 为准。
+## 12. M45 全功能实测复验、源码合并损坏修复与第 9 次构建（2026-12-20）
+
+### 12.1 结论
+
+- **源码损坏已修复**：`gxx` 合并提交改写了 13 个产品文件，其中 11 个为损坏/未文档化改动（3 个语法错误、`realtime.py` 丢失 `LiveSwapper` 全部运行方法、`licensing.py` 错误导入、其余未文档化冗余）；已从最后一次正常提交 `a73b53a` 恢复，并保留 M44 的 TOTP 容差与失败提示。
+- **全功能实测全部通过**：静态检查、40+ `selftest_*`、`verification/` 专项、`tools.smoke_test`、6 入口 `--shot` 截图、虚拟摄像头（含 Chrome）全部 PASS；3 个旧验证脚本各 1 处断言过期（非产品回归），安装器 150% DPI 受本机 720p 高度限制。
+- **第 9 次构建**：`dist/夜灵 AI Face Studio 安装程序.exe` **1,191,291,510 字节（1136.1 MB）**，SHA256 `6d42caeda4b03992719b6f6a1c77b1f498bb7bbd0f88746ad98348269ac35c7a`，2026-12-20 06:33:34；W3 **5/5 PASS**；永久码与 TOTP 冻结包冒烟均通过。
+- **上一版第 8 次构建**（2026-12-20 03:49:11，1,191,293,750 B / `53f94888…`）已被取代。
+
+### 12.2 验证结果
+
+| 检查 | 结果 | 日志 |
+|---|---|---|
+| `compileall -q app installer tools packaging` | exit 0 | `Cache/verify/20261220_final_verify/compileall.log` |
+| `tools.env_check` | exit 0（3 项 CPU 建议） | `env_check.log` |
+| `stamp_model_hashes --check` / `verify_bundled_assets` / 构建预检 | 通过 / 29/29 / 通过 | `stamp_model_hashes_check.log`、`verify_bundled_assets.log`、`preflight_build.log` |
+| `selftest_micro` | **22/22**（449.67 s；微片 30.12 s vs 整片 430.56 s） | `selftest_micro.log` |
+| 视频 / 续跑 / 返工 / 音轨 | `pipeline` PASS、`resume` 17/17、`rework` 12/12、`retry_auto` 11/11、`audio` 14/14、`video_ai` 9/9、`person` 9/9、`tracking` 14/14、`realtime_tracking` 12/12 | 各自 `.log` |
+| AI / 规划 | `ai` 质量 pass（相似度 0.887）、`ai_page` 19/19、`replan` 20/20、`ai_presets` 22/22、`cloud_models` 30/30、`auto_provider` 11/11、`diagnose` PASS | 各自 `.log` |
+| 画质 / 降级 / 核心 | `quality` 5/5、`swap` PASS、`degradation` 12/12、`fallback` 8/8、`gfpgan_gate` 4/4、`identity` 7/7、`occlusion_gate` PASS、`session_lifecycle` 6/6、`performance_monitor` 8/8、`opt` 32/32、`queue` 17/17、`report` 15/15、`policy` PASS、`analysis` 17/17、`hardware` 18/18、`cancel` 10/10、`vram` 27/27（1 项 GPU SKIP）、`backend` PASS、`ort_perf` PASS、`perf_p0` PASS | 各自 `.log` |
+| UI / 真实操作 | `ui_new` 76/76、`ui_layout_v2` 56/56、`layout_fit` 181/181、`smoke_test` exit 0（133.6 s）、6 入口 `--shot` exit 0 | `results_gui.csv`、`smoke_test_run3.log`、`shot_*.png` |
+| 真实流程专项 | `_verify_ai_workbench` 16/16、`_verify_ai_video` 5/5、`_verify_ar_manual` 5/5 | 各自 `.log` |
+| 实时 / 虚拟摄像头 | `realtime` 10/10、`vcam` 1280×720 左红右蓝、`vcam_app` 色差 0.4、`chrome_vcam` 1280×720 左红右蓝（修复测试脚本后） | 各自 `.log` |
+| 授权 / 安装器 | `_verify_v501` 7/7、`verify_optimizations` 10/10、`verify_ui_optimizations` 4/4、`probe_cache_clean` PASS；旧脚本 3 处断言过期；`probe_installer_ui` 150% 受屏幕限制 | 各自 `.log` |
+| 最终包 W3 | **5/5 PASS**（1,191,291,510 B；SHA256 `6d42caed…`；5.2.2.0；归档 318/969） | `w3_9.log` |
+| 永久码冒烟 | 安装 exit 0（46.8 s）；首启 `--shot` exit 0（32.1 s，1200×680 / 84,585 B） | `smoke9_run.log` |
+| TOTP 冒烟 | 安装 exit 0（22.9 s）；`first_run.pass` 666 B；首启 `--shot` exit 0（13.5 s，1200×680 / 84,042 B），首启后 `first_run.pass` 消失 | `smoke9_totp_run.log` |
+
+### 12.3 构建（第 9 次，onefile）
+
+| 产物 | 体积 | 文件版本 |
+|---|---|---|
+| `build_payload/夜灵 AI Face Studio.exe` | 167,923,451 B | 5.2.2.0 |
+| `build_payload/卸载.exe` | 10,920,047 B | 5.2.2.0 |
+| `dist/夜灵 AI Face Studio 安装程序.exe` | **1,191,291,510 B（1136.1 MB），2026-12-20 06:33:34** | 5.2.2.0 |
+
+- SHA256：`6d42caeda4b03992719b6f6a1c77b1f498bb7bbd0f88746ad98348269ac35c7a`（与 `dist/SHA256.txt`、`Get-FileHash` 一致）。
+- 构建日志：`Cache/verify/20261220_final_verify/build_release9.log`、`build_release9_work.log`；最终状态：`_final_state_m45.txt`。
+- 构建后已清理 `build/`、`build_payload/` 与临时安装目录，保留 `dist/` 与验证日志。
+
+### 12.4 复跑命令
+
+```powershell
+# 静态与预检
+& .venv\Scripts\python.exe -m compileall -q app installer tools packaging
+& .venv\Scripts\python.exe -m tools.env_check
+& .venv\Scripts\python.exe packaging\build_release.py --preflight-only
+
+# 全功能（按需分组串行执行）
+& .venv\Scripts\python.exe -m tools.selftest_micro
+& .venv\Scripts\python.exe -m tools.selftest_pipeline
+& .venv\Scripts\python.exe -m tools.selftest_ai_page
+& .venv\Scripts\python.exe -m tools.selftest_realtime
+& .venv\Scripts\python.exe -m tools.selftest_chrome_vcam
+& .venv\Scripts\python.exe -m tools.smoke_test
+
+# 构建与产物校验
+& .venv\Scripts\python.exe packaging\build_release.py
+& .venv\Scripts\python.exe tools\verification\_verify_w3_release.py
+```
+
+> 以下为原始优化建议清单（合并时保留），供后续迭代参考；最终状态与实测结论以上文 §1–§12 为准。
 
 ## 附录 A：运行/处理/合成效果优化建议（原始清单，25 项）
 
