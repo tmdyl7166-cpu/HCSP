@@ -77,12 +77,16 @@ def main() -> int:
     c = Check()
 
     def version_case():
-        assert APP_VERSION == "6.2.1", APP_VERSION
-        ver_file = os.path.join(ROOT, "packaging", "version_app.txt")
-        text = open(ver_file, encoding="utf-8").read()
-        assert "6.2.1.0" in text and "(6, 2, 1, 0)" in text, text[:120]
-        return f"APP_VERSION={APP_VERSION} · 文件版本 6.2.1.0"
-    c.run("版本号升级到 6.2.1", version_case)
+        # v6.2.2 起：不再写死具体版本号，改为校验 APP_VERSION 与三个打包版本资源一致（与 build_release.verify_versions 同口径）。
+        parts = [int(x) for x in APP_VERSION.split(".")]
+        assert len(parts) == 3 and all(p >= 0 for p in parts), APP_VERSION
+        expect_tuple = f"({parts[0]}, {parts[1]}, {parts[2]}, 0)"
+        expect_text = f"{APP_VERSION}.0"
+        for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
+            text = open(os.path.join(ROOT, "packaging", name), encoding="utf-8").read()
+            assert expect_text in text and expect_tuple in text, (name, text[:120])
+        return f"APP_VERSION={APP_VERSION} · 文件版本 {expect_text}"
+    c.run("版本号与打包版本资源一致", version_case)
 
     def defaults_case():
         cores = int(hardware.physical_cores() or 0)
