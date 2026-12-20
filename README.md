@@ -2,13 +2,13 @@
 
 **Windows 本地 AI 视频 / 图像换脸与修复工作台。** 选择素材、写一句需求，程序完成素材分析、方案规划、换脸与画质修复、质量检查、定向返工和报告输出；全程中文界面，普通用户无需接触命令行或 Python。
 
-- 产品版本：**v5.2.2**（文件版本 5.2.2.0）
+- 产品版本：**v6.0.0**（文件版本 6.0.0.0）
 - 运行平台：Windows 10 / 11 x64（不支持 ARM64、32 位、Windows 7/8）
 - 当前安装包：`dist/夜灵 AI Face Studio 安装程序.exe`
-  - 构建：**2026-12-20 06:33:34**（v5.2.2 第 9 次构建，M45 全功能复验与源码合并损坏修复后的重建）
-  - 体积：**1,191,291,510 字节（1136.1 MB）**
-  - SHA256：`6d42caeda4b03992719b6f6a1c77b1f498bb7bbd0f88746ad98348269ac35c7a`（与 `dist/SHA256.txt` 一致）
-  - 自检：`tools/verification/_verify_w3_release.py` **5/5 PASS**；永久码与 TOTP 动态码冻结包冒烟均通过（见下文「本轮验证」）
+  - 构建：**2026-12-20 12:38:06**（v6.0.0 首次构建 / M46：AI 自动合成 5 窗口、AR 自动合成 3 窗口、llama.cpp + Qwen3-VL-2B、作图 AI 6 选项）
+  - 体积：**1,191,312,107 字节（1136.1 MB）**
+  - SHA256：`689653423629e3127a36feb55aae97a0cadfdc97fbe28670221f719e2979910b`（与 `dist/SHA256.txt` 一致）
+  - 自检：`tools/verification/_verify_v600.py` 全项 PASS；`tools/selftest_ui_new.py` 70/70；`tools/selftest_ai_presets.py` 15/15；`tools/selftest_ai_page.py` 19/19；`tools/verification/_verify_ar_manual.py` 8/8（v6 自动合成）
 - 开发者：**夜灵** · Telegram：<https://t.me/lygg666>
 
 > 内置功能说明书：程序顶部「功能说明书」按钮、安装器授权页、启动授权窗口三处均可打开 [app/resources/功能说明书.html](app/resources/功能说明书.html)。
@@ -17,22 +17,23 @@
 
 | 能力 | 说明 |
 | --- | --- |
-| AI 一键处理 | 理解需求 → 分析素材 → 可读方案 → 用户确认 → 单任务队列执行 → 完整性检查；失败最多 2 轮重规划 |
-| 照片 / 视频换脸 | 本机 ONNX 推理；多人合影/视频可全部替换，也可只替换勾选的人物（未选中人物原样保留） |
+| AI 自动合成工作台 | v6.0.0 起 5 个窗口：参考照片添加识别 → 文字描述输入 → 做图 AI 选择列表 → 生成方案反馈 → 最终效果窗口；理解需求 → 分析素材 → 可读方案 → 用户确认（确认并生成）→ 单任务队列执行 → 完整性检查 |
+| 照片 / 视频换脸 | 本机 ONNX 推理；多人合影/视频默认替换全部人脸（v6.0.0 起 AI 工作台不再提供人物勾选） |
 | 画质修复 | 随包 GFPGAN 补细节；失败自动降级 USM，不拖垮整条任务 |
 | 质量门禁与返工 | 身份、清晰度、边缘、时序、表情、遮挡；视频按 10–20 帧微片定向返工，最多 2 轮 |
 | 断点续跑 | 进程中断后按可解码帧区间续跑，不整段重来 |
 | 音轨保留 | 随包静态 ffmpeg；原片有声则合并（libx264 分片 + 无损拼接），无声则保持无声 |
 | 实时换脸 + 虚拟摄像头 | 内置 OBS DirectShow 滤镜 + 自研共享内存写入，设备名 `OBS Virtual Camera`，**无需安装 OBS** |
-| 跨设备 AI 选择 | 默认按电脑配置自动选择本机 Ollama 或云端 API；也可在模型中心手动固定 |
-| 本机模型预设 | 7 个官方 Ollama 预设：Qwen3.5 2B/4B/9B/27B、Qwen3-VL 8B、Molmo3 8B、Gemma 4 31B |
+| 基础分析 AI | llama.cpp 本地推理 + Qwen3-VL-2B（首次启动自动安装到 `Models/llama/`，不上传素材）；Ollama 已彻底移除 |
+| 作图 AI 选择列表 | 6 个选项分 2 类：API 接口类型 **YL1API(vidu) / YL2API(gemini) / YL3API(GPT)**（密钥激活，DPAPI 加密）与本地部署类型 **本地 YL 模型 1/2/3**（FLUX.2 + Wan 2.2 组合，配置提示 + 一键下载 + SHA256 校验） |
+| AR 自动合成 | v6.0.0 起 3 个窗口、全自动：身份源照片 + 目标图片/视频 → 自动识别 → 自动合成全部人脸 → 默认优化增强；界面不再有识别按钮 / 人物勾选 / AI 优化勾选 / 手动合成按钮 |
 | 内置功能说明书 | 单文件离线 HTML，三处入口，用自然语言说明自动合成、AR/实时视频、本机模型与授权 |
 | Windows 安装包 | TOTP 安装门禁（±60 秒时钟容差）+ 固定激活码永久授权 + 本机绑定 + 卸载清授权 |
 | 性能监控与基线 | 帧级指标、5 秒批量写盘、ORT 执行模式基准、实时跟踪与后端矩阵；无 GPU 的 CUDA/TensorRT/DML 明确标 BLOCKED |
 
 ## 二、六入口界面
 
-左侧固定六个主入口：**项目概览 / AI智能合成工作台 / AR手动合成 / 成果内容 / 虚拟摄像头 / 系统设置**。
+左侧固定六个主入口：**项目概览 / AI 自动合成工作台 / AR 自动合成 / 成果内容 / 虚拟摄像头 / 系统设置**。
 
 - AI / AR / 虚拟摄像头统一为「左侧输入栏 + 中央主舞台 + 固定操作条」；左栏独立滚动（360 / 340 / 320），主画框优先占高，底部主操作常驻；参数面板默认收起。
 - 侧栏 224px 可折叠为 68px 图标栏；窗口尺寸、侧栏与底部面板状态会被记住。
@@ -56,7 +57,7 @@
 4. 安装完成后可直接启动：
    - 动态码安装：写入一次性首次启动通行证 `Settings\first_run.pass`，首次启动直接进入主界面，不再弹第二个授权窗口；
    - 固定码安装：直接写入本机永久授权 `Settings\license.dat`，首次及后续启动均不再弹授权页。
-5. 人脸合成模型（约 1 GB）随安装包写入安装目录 `Models/`；Ollama 程序与 Ollama 大语言模型不随包。
+5. 人脸合成模型（约 1 GB）随安装包写入安装目录 `Models/`；基础分析 AI（Qwen3-VL-2B）首次启动自动下载到 `Models/llama/`；本地 YL 模型 1/2/3 由用户按需一键下载到 `Models/generation/`（均不随包）。
 
 授权完全离线，不需要服务器。安装器授权页与启动授权窗口均显示开发者信息与 Telegram：<https://t.me/lygg666>。
 
@@ -79,7 +80,7 @@
 
 ## 四、模型与离线交付边界
 
-**除 Ollama 程序与 Ollama 本地大模型外，所有运行工具与人脸模型都随安装包内置**：
+**除基础分析 AI（Qwen3-VL-2B）与本地生成型大模型（本地 YL 模型 1/2/3）外，所有运行工具与人脸模型都随安装包内置**：
 
 | 随包内容 | 说明 |
 | --- | --- |
@@ -89,7 +90,7 @@
 | Python 运行时 | PySide6、OpenCV、ONNX Runtime、NumPy、pygrabber 全部打进主程序或 `_internal/` |
 | 其它 | 功能说明书、许可清单、图标 |
 
-**不随包（唯一例外）**：Ollama 程序与 Ollama 本地大模型（`.gguf` / blobs）。程序只探测/拉起已安装的 Ollama，不下载、不静默安装；模型中心按需安装 7 个官方预设。云端 OpenAI 兼容 API、用户自选/测试模型、用户素材/项目/输出/日志同样不随包。
+**不随包**：基础分析 AI（Qwen3-VL-2B GGUF，首次启动自动下载）、本地 YL 模型 1/2/3（FLUX / Wan 权重，一键下载）、API 接口类型作图 AI 的密钥与云端服务（用户自带）。v6.0.0 已彻底移除 Ollama：不再探测、不再拉起、相关模块已删除。用户自选/测试模型、用户素材/项目/输出/日志同样不随包。
 
 运行时不下载模型：`app/core/model_install.py::RUNTIME_DOWNLOADS = False`。构建前 `packaging/build_release.py` 会强制校验随包模型与哈希（`tools.verify_bundled_assets` 29/29）。详见 [docs/内置化与离线交付.md](docs/内置化与离线交付.md)。
 
@@ -122,7 +123,35 @@
 
 详细指标、PASS/BLOCKED 矩阵与已知边界见 [docs/性能与画质基线.md](docs/性能与画质基线.md)。
 
-## 七、本轮验证（2026-12-20 / M45）
+## 七、v6.0.0 验证记录（2026-12-20 / M46）
+
+> 需求基线：[docs/v6/v6.0.0_final_state.md](docs/v6/v6.0.0_final_state.md)（§12 为实现与验证状态）；
+> 回归证据目录：`Cache/v6/`（日志、截图、`v600_verify.json`）。
+
+| 类别 | 命令 / 操作 | 结果 |
+| --- | --- | --- |
+| 静态 | `python -m compileall -q app installer packaging tools` | exit 0 |
+| v6 验收自检 | `tools/verification/_verify_v600.py` | 全项 PASS（版本 / Ollama 移除 / llama.cpp / 6 个作图 AI / 5 窗口 / 3 窗口 / 设置页 / 模型中心 / 布局） |
+| UI / 布局 | `tools/selftest_ui_new.py` | 70/70（含 1120×720、1294×771 六页不横向裁切、卡片不被压缩） |
+| 基础分析预设 | `tools/selftest_ai_presets.py` | 15/15 |
+| AI 页端到端 | `tools/selftest_ai_page.py` | 19/19（质量 pass，相似度 0.886） |
+| AI 工作台回归 | `tools/verification/_verify_ai_workbench.py` | 15/16（同进程二次人物筛选被内存准入拦下；独立进程探针 `Cache/_v6_probe_person.py`：`faces=1` / verdict=pass） |
+| AR 自动合成 | `tools/verification/_verify_ar_manual.py` | 8/8（自动合成 5/5 人脸、默认优化增强、画框 fit、进度 100） |
+| 六页截图 | `python -m app.main --shot Cache/v6/<page>.png --nav <key> --size 1440x900` | 见 `Cache/v6/ai3.png`、`ar.png`、`settings.png` |
+| 打包 | `python packaging/build_release.py`（onefile） | `dist/夜灵 AI Face Studio 安装程序.exe` 1,191,312,107 B / SHA256 `68965342…`；主程序与安装器文件版本 6.0.0.0 |
+| 产物校验 | `tools/verification/_verify_w3_release.py` | **5/5 PASS**（体积 / SHA256 / 6.0.0.0 / 主程序归档 318 项 / 安装器归档 969 项、`payload/Models` 8 文件，无 ollama / .gguf） |
+| 冻结包冒烟 | `build_payload\夜灵 AI Face Studio.exe --shot`（`HCSP_ALLOW_UNLICENSED_SHOT=1`、`QT_QPA_PLATFORM=windows`） | exit 0；截图 `Cache/v6/frozen_ai3.png`（AI 自动合成工作台 5 窗口，状态栏 v6.0.0） |
+
+### 7.1 v6.0.0 已知边界
+
+- **本地 YL 模型（FLUX / Wan）推理**：下载 / SHA256 校验 / 安装状态 / 配置提示已落地；扩散推理需要外部运行时
+  （`torch` / `diffusers`，安装包按设计排除），本地部署类型在「确认并生成」时执行内置本地 AI 合成流水线；
+  如需真正本地扩散推理，通过 `Models/external/plugins.json` 接入外部插件引擎。
+- **API 类型作图 AI**：本机无生产密钥，实网生成未验证；已覆盖未配置 / 空密钥 / 激活失败 / 密钥不落明文 / 就绪门禁。
+- **llama.cpp**：`llama-cpp-python` 本机未安装，已实测失败降级（程序可启动、规则方案可用、界面提示未就绪）。
+- **历史脚本**：`selftest_auto_provider.py`、`selftest_cloud_models.py` 属 v5.2.2 已移除能力，已移入 `tools/verification/legacy/`。
+
+## 七（附）、v5.2.2 本轮验证（2026-12-20 / M45，历史记录）
 
 ### 7.1 发现并修复的问题
 
@@ -208,16 +237,17 @@ vendor/obs-virtualcam/  内置 OBS 虚拟摄像头模块（GPL-2.0）
 | 文档 | 内容 |
 | --- | --- |
 | [docs/README.md](docs/README.md) | 文档总索引与维护约定 |
-| [docs/使用说明.md](docs/使用说明.md) | 普通用户操作：项目、AI 一键处理、实时摄像头、设置 |
+| [docs/使用说明.md](docs/使用说明.md) | 普通用户操作（v6.0.0）：AI 自动合成 5 窗口、AR 自动合成 3 窗口、实时摄像头、设置 |
 | [docs/安装与授权.md](docs/安装与授权.md) | TOTP 门禁、永久授权、一次性通行证、失败锁定、卸载重装 |
 | [docs/打包与发布.md](docs/打包与发布.md) | 构建命令、两种打包形态、产物与验证记录 |
-| [docs/内置化与离线交付.md](docs/内置化与离线交付.md) | 随包模型/工具清单、哈希、Ollama 例外与预检 |
-| [docs/本地模型预设与安装.md](docs/本地模型预设与安装.md) | 7 个 Ollama 本机预设与安装 |
+| [docs/v6/v6.0.0_final_state.md](docs/v6/v6.0.0_final_state.md) | **v6.0.0 需求基线** + §12 实现与验证状态 |
+| [docs/内置化与离线交付.md](docs/内置化与离线交付.md) | 随包模型/工具清单、哈希、基础分析 AI / 本地生成模型例外与预检 |
+| [docs/本地模型预设与安装.md](docs/本地模型预设与安装.md) | v6.0.0：llama.cpp + Qwen3-VL-2B 与作图 AI 6 个选项（API / 本地 YL 模型 1/2/3） |
 | [docs/手动验证清单.md](docs/手动验证清单.md) | 回归与真机人工验收步骤（§16–§18 为最新增量） |
 | [docs/性能与画质基线.md](docs/性能与画质基线.md) | 帧级监控、ORT 基准、后端矩阵、实时跟踪与降级 |
 | [docs/界面布局优化.md](docs/界面布局优化.md) | 设计令牌、断点、三区工作台与响应式 |
 | [docs/进度与差距评估.md](docs/进度与差距评估.md) | 当前状态、差距与路线（含 §6.8 本轮验证） |
-| [docs/里程碑记录.md](docs/里程碑记录.md) | M1–M45 版本流水 |
+| [docs/里程碑记录.md](docs/里程碑记录.md) | M1–M46 版本流水 |
 | [docs/optimization_suggestions.md](docs/optimization_suggestions.md) | 本地运行优化最终状态报告（§12 为本轮 M45） |
 | [docs/前后端接口文档.md](docs/前后端接口文档.md) | UI 与 core 的接口、线程模型与配置键 |
 | [docs/源码级审计报告_v5.2.1.md](docs/源码级审计报告_v5.2.1.md) | 源码级审计与风险清单（历史文件名，内容含后续注记） |
@@ -226,14 +256,14 @@ vendor/obs-virtualcam/  内置 OBS 虚拟摄像头模块（GPL-2.0）
 | [发布说明.md](发布说明.md) | 当前版本修复清单、构建/验证结果、已知问题 |
 | [安装器GUI全流程验证记录.md](安装器GUI全流程验证记录.md) | 安装器 GUI 验证模板、当前状态与责任分工 |
 | [代码签名说明.md](代码签名说明.md) | 未签名状态说明与签名步骤 |
-| [回滚步骤.md](回滚步骤.md) | v5.2.2 → v5.2.1 回滚步骤 |
+| [回滚步骤.md](回滚步骤.md) | v6.0.0 → v5.2.2 回滚步骤（含 v5.2.2 → v5.2.1） |
 | [新机器验收说明.md](新机器验收说明.md) | 新机器源码/安装包验收须知 |
 | [EULA.md](EULA.md) / [隐私说明.md](隐私说明.md) / [第三方与模型声明.md](第三方与模型声明.md) | 合规草稿（待法务审批） |
 
 ## 十一、已知边界与未完成项
 
 - **硬件后端**：当前开发机无 NVIDIA GPU，CUDA / TensorRT / DML 后端矩阵为 `BLOCKED`，不能宣称已通过；性能数据为纯 CPU 实测。
-- **Ollama / 云端实网**：本机无 Ollama 服务、无生产 API Key，实网链路未验证；模型下拉自动列出已用本地伪 OpenAI 服务自检 30/30。
+- **作图 AI 实网**：本机未配置生产 API Key，API 类型作图 AI（YL1API/YL2API/YL3API）的实网生成未验证；已实测「未配置 / 空密钥 / 激活失败 / 密钥不落明文 / 就绪门禁」路径。基础分析 AI 的 `llama-cpp-python` 可选依赖本机未安装，已实测失败降级路径（程序可启动、规则方案可用、界面提示未就绪）。
 - **真实干净机**：未在全新物理机 / 干净 Win10 虚拟机安装验收（当前验证均在开发机与临时目录完成）；ARM64 / 32 位 / Win7-8 不在支持范围。
 - **安装器 GUI 人工全流程**：已手动执行过主流程，但按模板逐步截图与退出码证据待补（见 [安装器GUI全流程验证记录.md](安装器GUI全流程验证记录.md)）。
 - **代码签名**：未签名，SmartScreen 可能提示；证书到位后按 [代码签名说明.md](代码签名说明.md) 签名。

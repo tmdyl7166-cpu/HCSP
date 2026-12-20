@@ -17,7 +17,7 @@ PAYLOAD = ROOT / "build_payload"
 DIST = ROOT / "dist"
 BUILD = ROOT / "build"
 
-# 随安装包内置的人脸合成资源；Ollama 与 Ollama 下载的大语言模型不在其中。
+# 随安装包内置的人脸合成资源；基础分析 AI（Qwen3-VL-2B）与本地生成型大模型不在其中。
 MODEL_BUNDLE_FILES = (
     "Models/versions.json",
     "Models/face_detection_yunet_2023mar.onnx",

@@ -1,4 +1,4 @@
-"""AR 手动合成真实回归：选来源/目标 → 合成 → 结果呈现。"""
+"""AR 自动合成真实回归（v6.0.0）：选来源/目标 → 自动合成 → 默认优化增强 → 结果呈现。"""
 from __future__ import annotations
 
 import json
@@ -27,6 +27,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def main() -> int:
+    _stub_message_boxes()
     app = QApplication(sys.argv)
     apply_theme(app)
     win = MainWindow()
@@ -36,18 +37,23 @@ def main() -> int:
     win.navigate("ar")
     app.processEvents()
     page = win.page_ar
+    # v6.0.0：3 个窗口 + 全自动流程，无手动识别/合成/AI 优化控件
+    check("AR 页无手动控件",
+          not hasattr(page, "btn_detect") and not hasattr(page, "btn_run")
+          and not hasattr(page, "ai_check") and not hasattr(page, "ai_opt_btn"))
+    check("AR 页 3 个窗口卡片存在",
+          all(x is not None for x in (page.source_view, page.target_view, page.out_view)))
     src = str(ROOT / "assets" / "demo" / "source_face.jpg")
     tgt = str(ROOT / "assets" / "demo" / "target_group.jpg")
     page._source_path = src
     page._target_path = tgt
     page._target_info = probe(tgt)
-    page.ai_check.setChecked(False)
     page._show_source_headshot(src)
     page._show_image(page.target_view, tgt)
     page._show_image(page.preview_view, tgt)
     app.processEvents()
 
-    page.run_manual()
+    page.run_auto()
     app.processEvents()
     t0 = time.time()
     while page._runner is not None and time.time() - t0 < 180:
@@ -56,14 +62,21 @@ def main() -> int:
     app.processEvents()
     res = page._result or {}
     out = str(res.get("output") or "")
-    check("AR 手动合成完成", bool(out) and Path(out).exists(),
+    check("AR 自动合成完成", bool(out) and Path(out).exists(),
           f"{time.time() - t0:.1f}s / {out}")
+    # 默认优化增强：合成后自动跑，不需要用户勾选
+    t1 = time.time()
+    while page._opt_worker is not None and time.time() - t1 < 240:
+        app.processEvents()
+        time.sleep(0.05)
+    app.processEvents()
+    check("AR 默认优化增强已执行", bool(page._opt_result), page.ai_note.text()[:80])
     pm = page.out_view.pixmap()
     check("AR 结果画框显示完整横图",
           not pm.isNull() and pm.width() == 1600 and pm.height() == 900
           and page.out_view.fit_mode() == "fit",
           f"{pm.width()}×{pm.height()} / {page.out_view.fit_mode()}")
-    check("AR 完成后切到合成结果", page.stage_panel.tabs.currentIndex() == 1,
+    check("AR 完成后切到最终合成照片", page.stage_panel.tabs.currentIndex() == 1,
           str(page.stage_panel.tabs.currentIndex()))
     check("AR 进度到 100", page.progress.value() == 100, str(page.progress.value()))
     stages = {}
@@ -110,6 +123,24 @@ def main() -> int:
         pass
     return 0 if total == len(RESULTS) else 1
 
+
+
+def _stub_message_boxes() -> None:
+    """离屏自测：把模态弹窗改成打印，避免自动化被挂住。"""
+    from PySide6.QtWidgets import QMessageBox
+    def _info(*args, **kwargs):
+        print("[弹窗·信息]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Ok
+    def _warn(*args, **kwargs):
+        print("[弹窗·警告]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Ok
+    def _ask(*args, **kwargs):
+        print("[弹窗·询问]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Yes
+    QMessageBox.information = staticmethod(_info)
+    QMessageBox.warning = staticmethod(_warn)
+    QMessageBox.critical = staticmethod(_warn)
+    QMessageBox.question = staticmethod(_ask)
 
 if __name__ == "__main__":
     sys.exit(main())

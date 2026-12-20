@@ -353,11 +353,36 @@ def test_connection(base_url: str, api_key_text: str, model: str,
     ok, msg = test_local(base, model, timeout=timeout)
     return bool(ok), msg
 
-    if part.stat().st_size < int(total * 0.92):
-        return False, "下载文件不完整，请重试"
 
-    part.replace(dst)
-    return True, f"{name} 已安装，可作为基础分析 AI 使用"
+def ensure_installed(progress=None, cancel=None) -> tuple[bool, str]:
+    """首次启动自动安装 Qwen3-VL-2B 基础分析 AI。
+
+    下载成功且校验通过后写入 ``ai_analysis_installed=True``；
+    失败不影响程序启动，界面会提示「基础分析 AI 未就绪」并可在设置页重试。
+    """
+    s = _settings()
+    if QWEN3_VL_2B_PATH.exists() and QWEN3_VL_2B_PATH.stat().st_size > 1024 * 1024:
+        if s:
+            try:
+                s.set("ai_analysis_installed", True)
+            except Exception:
+                pass
+        return True, "基础分析 AI（Qwen3-VL-2B）已安装"
+    ok, msg = pull_model(DEFAULT_MODEL, progress=progress, cancel=cancel,
+                         expected_gb=QWEN3_VL_2B_EXPECTED_GB)
+    if ok:
+        if s:
+            try:
+                s.set("ai_analysis_installed", True)
+            except Exception:
+                pass
+        return True, msg
+    if s:
+        try:
+            s.set("ai_analysis_installed", False)
+        except Exception:
+            pass
+    return False, msg
 
 
 def list_models(timeout: float = 5.0, base: str | None = None,

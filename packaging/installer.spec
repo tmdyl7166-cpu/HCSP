@@ -14,7 +14,7 @@ datas = [
 # onedir 形态：主程序依赖目录随载荷一起打包（onefile 包没有该目录）。
 if (PAYLOAD / "_internal").is_dir():
     datas.append((str(PAYLOAD / "_internal"), "payload/_internal"))
-# 人脸合成模型随安装载荷一起打包；Ollama 与 Ollama 大模型不在此列。
+# 人脸合成模型随安装载荷一起打包；基础分析 AI 与本地生成型大模型不在此列。
 if (PAYLOAD / "Models").is_dir():
     datas.append((str(PAYLOAD / "Models"), "payload/Models"))
 hiddenimports = [

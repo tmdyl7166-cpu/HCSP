@@ -26,6 +26,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def main() -> int:
+    _stub_message_boxes()
     app = QApplication(sys.argv)
     apply_theme(app)
     win = MainWindow()
@@ -58,6 +59,9 @@ def main() -> int:
           page.plan_human.text()[:40])
     check("预览可改阈值/羽化", page.spin_threshold.isEnabled() and page.spin_feather.isEnabled(),
           f"{page.spin_threshold.value()} / {page.spin_feather.value()}")
+    from app.core import image_ai
+    image_ai.set_selected("local", "本地YL模型1")
+    image_ai.readiness = lambda key: (True, "测试桩：本地 YL 模型 1 已就绪")
     page.spin_threshold.setValue(0.42)
     page.spin_feather.setValue(0.30)
     page.btn_run.click()
@@ -113,6 +117,24 @@ def main() -> int:
     win.close()
     return 0 if total == len(RESULTS) else 1
 
+
+
+def _stub_message_boxes() -> None:
+    """离屏自测：把模态弹窗改成打印，避免自动化被挂住。"""
+    from PySide6.QtWidgets import QMessageBox
+    def _info(*args, **kwargs):
+        print("[弹窗·信息]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Ok
+    def _warn(*args, **kwargs):
+        print("[弹窗·警告]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Ok
+    def _ask(*args, **kwargs):
+        print("[弹窗·询问]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Yes
+    QMessageBox.information = staticmethod(_info)
+    QMessageBox.warning = staticmethod(_warn)
+    QMessageBox.critical = staticmethod(_warn)
+    QMessageBox.question = staticmethod(_ask)
 
 if __name__ == "__main__":
     sys.exit(main())

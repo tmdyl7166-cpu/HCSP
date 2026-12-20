@@ -72,6 +72,7 @@ def make_video(path: Path, frames: int = 6) -> bool:
 
 
 def main() -> int:
+    _stub_message_boxes()
     app = QApplication(sys.argv)
     apply_theme(app)
     win = MainWindow()
@@ -93,6 +94,10 @@ def main() -> int:
     page.row_target.set_value(tgt)
     page.req.setText("把这张照片里的人换到合影里所有人脸上，自然一点")
     page.chk_ai.setChecked(False)  # 规则计划；AI 规划超时单独验证
+    # v6.0.0：确认并生成前需要所选作图 AI 就绪；验证脚本用桩表示本地模型已安装
+    from app.core import image_ai
+    image_ai.set_selected("local", "本地YL模型1")
+    image_ai.readiness = lambda key: (True, "验证桩：本地 YL 模型 1 已就绪")
     app.processEvents()
     page._update_media_preview()
     app.processEvents()
@@ -196,6 +201,24 @@ def main() -> int:
         pass
     return 0 if total == len(RESULTS) else 1
 
+
+
+def _stub_message_boxes() -> None:
+    """离屏自测：把模态弹窗改成打印，避免自动化被挂住。"""
+    from PySide6.QtWidgets import QMessageBox
+    def _info(*args, **kwargs):
+        print("[弹窗·信息]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Ok
+    def _warn(*args, **kwargs):
+        print("[弹窗·警告]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Ok
+    def _ask(*args, **kwargs):
+        print("[弹窗·询问]", args[1:3] if len(args) > 1 else args)
+        return QMessageBox.StandardButton.Yes
+    QMessageBox.information = staticmethod(_info)
+    QMessageBox.warning = staticmethod(_warn)
+    QMessageBox.critical = staticmethod(_warn)
+    QMessageBox.question = staticmethod(_ask)
 
 if __name__ == "__main__":
     sys.exit(main())

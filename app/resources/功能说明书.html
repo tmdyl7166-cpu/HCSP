@@ -132,9 +132,9 @@
       </div>
     </div>
     <div class="hero-side">
-      <div class="fact"><b>版本</b><span>v5.2.2 · 2026-12-19：修复关窗线程清理、Windows 原子替换重试与虚拟摄像头蓝屏/占位问题，完善使用说明</span></div>
+      <div class="fact"><b>版本</b><span>v6.0.0 · 2026-12-20：AI 自动合成工作台（5 窗口）与 AR 自动合成（3 窗口）；内嵌 Ollama 替换为 llama.cpp + Qwen3-VL-2B；新增 6 个作图 AI 选项</span></div>
       <div class="fact"><b>运行方式</b><span>Windows 10/11 x64，单文件安装程序，不需要预装 Python、OBS 或 ffmpeg。</span></div>
-      <div class="fact"><b>网络</b><span>授权完全离线；人脸模型、ffmpeg、虚拟摄像头随包，安装后断网也能换脸；只有 Ollama 大模型与云端 API 需要联网。</span></div>
+      <div class="fact"><b>网络</b><span>授权完全离线；人脸模型、ffmpeg、虚拟摄像头随包，安装后断网也能换脸；基础分析 AI（Qwen3-VL-2B）首次启动自动下载，作图 AI 的 API 类型与本地大模型按需联网。</span></div>
     </div>
   </div>
 
@@ -174,10 +174,13 @@
         </p>
       </div>
       <div class="card">
-        <h3>v5.2.2 修复要点（2026-12-19）</h3>
+        <h3>v6.0.0 更新要点（2026-12-20）</h3>
         <p>
-          关窗时后台线程安全退出，不再出现 0xC0000409；Windows 原子写入被短暂占用时自动重试，不再偶发任务失败；
-          虚拟摄像头在实时线程短暂无输出时保持最后一帧、不退回占位图，并新增“输入摄像头纯色占位画面”识别与提示。
+          1. AI 自动合成工作台重构为 5 个窗口：参考照片添加识别、文字描述输入、做图 AI 选择列表、生成方案反馈、最终效果窗口；
+          2. AR 合成从手动改为全自动：只保留身份源照片、目标图片/视频、最终合成照片 3 个窗口，选好素材即自动分析、自动合成，并默认执行优化增强；
+          3. 内嵌 Ollama 彻底移除，改用 llama.cpp 本地推理；首次启动自动安装 Qwen3-VL-2B 作为基础分析 AI；
+          4. 作图 AI 选择列表分「API 接口类型」与「本地部署类型」两类共 6 个选项：YL1API（vidu）/ YL2API（gemini）/ YL3API（GPT）与本地 YL 模型 1/2/3；
+          5. 项目概览与虚拟摄像头界面保持不变。
           安装包未代码签名，首次运行可能出现 SmartScreen 提示；EULA / 隐私说明 / 第三方与模型声明随项目提供（草稿，待法务审批）。
         </p>
       </div>
@@ -187,8 +190,7 @@
   <section id="compose">
     <div class="section-head"><h2>自动合成</h2><span>一句话说需求，程序拆步骤</span></div>
     <p class="lead" style="font-size:15px">
-      打开「AI智能合成工作台」，选来源照片、选目标照片或视频，写一句“把目标视频里左边的人换成来源人物，保留原声”，
-      程序会先理解素材与人物，再给出可读方案；你确认后，它才开始执行，不会边猜边改。
+      打开「AI 自动合成工作台」，按 5 个窗口的顺序操作：① 参考照片添加识别（上传后自动识别人脸并裁出大头照，可选）→ ② 文字描述输入（必填）→ ③ 做图 AI 选择列表（API 接口类型或本地部署类型）→ ④ 生成方案反馈（可补充文字后重新分析）→ ⑤ 最终效果窗口（生成结果）。你确认方案后点「确认并生成」，程序才开始执行。
     </p>
     <div class="flow">
       <div class="step"><em>01 素材</em><b>导入来源与目标</b><p>照片、视频、多人合影都可以；自动识别人物。</p></div>
@@ -212,12 +214,12 @@
   </section>
 
   <section id="ar">
-    <div class="section-head"><h2>AR 视频 / 实时换脸</h2><span>把合成结果当摄像头用</span></div>
+    <div class="section-head"><h2>AR 自动合成 / 虚拟摄像头</h2><span>选好素材全自动合成</span></div>
     <p class="lead" style="font-size:15px">
-      进入「虚拟摄像头」→ 选择目标场景（实时摄像头或视频文件）→ 开始实时 → 勾选实时换脸 → 启动输出。
+      「AR 自动合成」只保留 3 个窗口：身份源照片选择窗口、目标图片/视频选择窗口、最终合成照片窗口。选好身份源照片和目标素材后，程序自动识别两边人脸、自动调用本地换脸引擎替换目标画面全部人脸，并默认执行优化增强（画质修复 + 身份一致性校验 + 边缘融合颜色对齐，保留更好的一版），无需手动点「识别」或勾选任何选项。
+      「虚拟摄像头」保持不变：选择目标场景（实时摄像头或视频文件）→ 开始实时 → 勾选实时换脸 → 启动输出。
       程序会内置一个名为 <b>OBS Virtual Camera</b> 的虚拟摄像头，不需要你另外安装 OBS；
-      然后在 Telegram、Facebook 网页、Google Chrome、WhatsApp、Zoom、Teams 等软件的视频设置里，
-      把摄像头选成它。
+      然后在 Telegram、Facebook 网页、Google Chrome、WhatsApp、Zoom、Teams 等软件的视频设置里，把摄像头选成它。
     </p>
     <div class="grid">
       <div class="card">
@@ -274,8 +276,7 @@
   <section id="models">
     <div class="section-head"><h2>本地大模型与跨设备兼容</h2><span>低配走 API，高配跑本机</span></div>
     <p class="lead" style="font-size:15px">
-      程序不绑定某一台主机。换到另一台 Windows 设备后，它会在启动时读取当前 CPU、内存、显卡和服务状态，
-      默认选择“自动”：低配电脑优先云端 API，高配电脑优先本机 Ollama；你也可以在设置里手动固定。
+      程序不绑定某一台主机。基础分析 AI 统一由 llama.cpp 在本机推理（Qwen3-VL-2B，首次启动自动安装），不需要安装 Ollama；作图 AI 分为「API 接口类型」（YL1API / YL2API / YL3API，填写密钥并激活）与「本地部署类型」（本地 YL 模型 1/2/3，按硬件配置提示一键下载）。
     </p>
     <table class="model-table">
       <thead><tr><th>配置档位</th><th>建议用途</th><th>推荐硬件配置</th></tr></thead>
@@ -290,7 +291,7 @@
       </tbody>
     </table>
     <div class="note">
-      除 Ollama 程序与 Ollama 本地大模型外，所有运行工具与人脸模型都随安装包内置：换脸/特征/修复/检测模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 均无需额外下载；安装完成后断网也能完成换脸与音轨合并。Ollama 与 Ollama 下载的大语言模型是唯一例外，按需从官方模型库下载；程序可自动拉起已安装的 Ollama 服务，但不会代替你安装运行时。
+      所有运行工具与人脸模型都随安装包内置：换脸/特征/修复/检测模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 均无需额外下载；安装完成后断网也能完成换脸与音轨合并。基础分析 AI（Qwen3-VL-2B）由首次启动自动下载；作图 AI 的本地 YL 模型 1/2/3 体积较大，需用户按提示一键下载，API 类型则需联网并使用自己的密钥。
       高配模型的真实速度取决于你的机器，说明书不替未实测的硬件下结论。
     </div>
   </section>
@@ -326,7 +327,7 @@
   </section>
 
   <div class="footer">
-    <span>夜灵 AI Face Studio · 功能说明书 · v5.2.2（2026-12-19）</span>
+    <span>夜灵 AI Face Studio · 功能说明书 · v6.0.0（2026-12-20）</span>
     <span>本页面为本地离线说明，随安装包一起提供。</span>
   </div>
 </main>

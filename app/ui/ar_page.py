@@ -112,6 +112,18 @@ class _OptimizeWorker(QThread):
 
 
 class ArPage(BasePage):
+    """AR 自动合成（v6.0.0）：3 个窗口 + 全自动合成 + 默认优化增强。
+
+    窗口：
+    1. 身份源照片选择窗口：选择正脸照片后自动识别人脸并裁剪大头照；
+    2. 目标图片/视频选择窗口：选择目标后自动识别人物；
+    3. 最终合成照片窗口：合成结果自动展示（默认优化增强）。
+
+    流程：选好两者后自动分析 → 自动调用本地换脸引擎替换全部人脸 →
+    自动执行画质修复 / 身份校验 / 边缘融合，保留更好的一版。
+    界面不再提供「识别」按钮、人物勾选框、AI 优化复选框、手动合成按钮。
+    """
+
     def build(self) -> None:
         self.v.setContentsMargins(0, 0, 0, 0)
         self._source_path = ""
@@ -131,30 +143,35 @@ class ArPage(BasePage):
         self._face_detector = None
         self._opt_worker: _OptimizeWorker | None = None
         self._opt_result: dict = {}
+        self._auto_started = False
 
         head = page_header(
-            "AR手动合成",
-            "左侧选择来源与目标，中央预览目标与结果，底部开始合成")
+            "AR 自动合成",
+            "① 身份源照片 ② 目标图片/视频 ③ 最终合成照片；选好后全自动合成，默认优化增强")
 
         rail, rail_lay = rail_host()
         self.rail = rail
-        # 来源素材（只呈现自动识别后裁出的大头照）
-        self.source_card = Card("来源素材", "选择照片后自动识别人脸，只裁出一张竖版大头照")
-        self.source_view = FrameCanvas("还没有来源照片", min_height=120, role="thumb")
+
+        # ---- 窗口 1：身份源照片选择窗口 ----
+        self.source_card = Card("身份源照片选择窗口",
+                                "选择一张正脸照片作为身份来源，系统自动识别人脸并裁剪大头照")
+        self.source_view = FrameCanvas("还没有身份源照片", min_height=120, role="thumb")
         self.source_card.box.addWidget(self.source_view)
         sh = QHBoxLayout()
+        sh.setSpacing(T.SPACE_S)
         self.source_pill = Pill("未选择", "muted")
         sh.addWidget(self.source_pill)
         self.source_info = label("选择一张正脸照片作为身份来源", "Muted2", wrap=True)
         sh.addWidget(self.source_info, 1)
         self.source_card.box.addLayout(sh)
-        self.btn_source = QPushButton("选择来源照片")
+        self.btn_source = QPushButton("选择身份源照片")
         self.btn_source.clicked.connect(self.choose_source)
         self.source_card.box.addWidget(self.btn_source)
         rail_lay.addWidget(self.source_card)
 
-        # 目标素材 + 识别结果
-        self.target_card = Card("目标素材")
+        # ---- 窗口 2：目标图片/视频选择窗口 ----
+        self.target_card = Card("目标图片/视频选择窗口",
+                                "选择目标图片或视频，系统自动识别画面中的人物")
         self.target_view = FrameCanvas("还没有目标素材", min_height=120, role="thumb")
         self.target_card.box.addWidget(self.target_view)
         th = QHBoxLayout()
@@ -162,7 +179,7 @@ class ArPage(BasePage):
         self.target_pill = Pill("未选择", "muted")
         th.addWidget(self.target_pill)
         self.target_info = label("支持图片或视频", "Muted2", wrap=True)
-        self.target_info.setToolTip("上传后点「识别」查看目标画面里的人物参数")
+        self.target_info.setToolTip("选择目标素材后会自动识别人物并开始合成")
         th.addWidget(self.target_info, 1)
         self.target_card.box.addLayout(th)
         tb = QHBoxLayout()
@@ -170,35 +187,16 @@ class ArPage(BasePage):
         self.btn_target = QPushButton("选择目标素材")
         self.btn_target.clicked.connect(self.choose_target)
         tb.addWidget(self.btn_target, 1)
-        self.btn_detect = QPushButton("识别")
-        self.btn_detect.setObjectName("Primary")
-        self.btn_detect.setEnabled(False)
-        self.btn_detect.clicked.connect(self.detect_persons)
-        tb.addWidget(self.btn_detect)
         self.target_card.box.addLayout(tb)
         self.person_view = QPlainTextEdit()
         self.person_view.setReadOnly(True)
-        self.person_view.setMaximumHeight(110)
-        self.person_view.setPlaceholderText("识别到的人物参数会显示在这里")
+        self.person_view.setMaximumHeight(96)
+        self.person_view.setPlaceholderText("自动识别到的人物会显示在这里")
         self.target_card.box.addWidget(self.person_view)
         rail_lay.addWidget(self.target_card)
 
-        # 中央舞台：目标预览 / 合成结果
-        self.preview_view = FrameCanvas("选择目标素材后显示目标画面", min_height=260)
-        self.out_view = FrameCanvas("合成结果会显示在这里", min_height=260)
-        # 手动合成同样可能输出横图；结果必须完整可见，不能按竖屏画框裁掉两侧。
-        self.preview_view.set_fit_mode("fit")
-        self.out_view.set_fit_mode("fit")
-        self.face_strip = QWidget()
-        self.face_strip_layout = QHBoxLayout(self.face_strip)
-        self.face_strip_layout.setContentsMargins(0, 0, 0, 0)
-        self.face_strip_layout.setSpacing(T.SPACE_S)
-        self.face_strip_layout.addStretch(1)
-        self.face_strip.hide()
-        self.preview_hint = label("预览会循环显示目标画面和已识别的人脸", "Muted2", wrap=True)
-
-        # 左栏信息卡：进度、时间、耗时、输出路径、AI 优化
-        self.out_card = Card("处理结果", "输出文件、内容时间与处理进度")
+        # 进度与输出信息（紧凑，放在左栏）
+        self.out_card = Card("合成进度")
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
@@ -212,49 +210,46 @@ class ArPage(BasePage):
         self.out_card.box.addWidget(self.cost_hint)
         self.out_path = label("", "Hint", wrap=True)
         self.out_card.box.addWidget(self.out_path)
-        self.ai_note = label("合成完成后会自动做一次 AI 优化检查", "Muted2", wrap=True)
+        self.ai_note = label("合成完成后会自动做一次优化增强（画质修复 + 身份校验 + 边缘融合）",
+                             "Muted2", wrap=True)
         self.out_card.box.addWidget(self.ai_note)
-
-        # 进度/耗时/输出信息放左栏（可滚动），主舞台只保留画面，避免信息卡挤压画框
         rail_lay.addWidget(self.out_card)
         rail_lay.addStretch(1)
+
+        # ---- 窗口 3：最终合成照片窗口（中央舞台）----
+        self.preview_view = FrameCanvas("选择目标素材后显示目标画面", min_height=260)
+        self.out_view = FrameCanvas("合成结果会显示在这里", min_height=260)
+        self.preview_view.set_fit_mode("fit")
+        self.out_view.set_fit_mode("fit")
+        self.face_strip = QWidget()
+        self.face_strip_layout = QHBoxLayout(self.face_strip)
+        self.face_strip_layout.setContentsMargins(0, 0, 0, 0)
+        self.face_strip_layout.setSpacing(T.SPACE_S)
+        self.face_strip_layout.addStretch(1)
+        self.face_strip.hide()
+        self.preview_hint = label("选好身份源照片和目标素材后会自动开始合成", "Muted2", wrap=True)
         footer = QWidget()
         fv = QVBoxLayout(footer)
         fv.setContentsMargins(0, 0, 0, 0)
         fv.setSpacing(T.SPACE_XS)
         fv.addWidget(self.face_strip)
         fv.addWidget(self.preview_hint)
-
         stage_panel = StagePanel(
-            [("目标预览", self.preview_view), ("合成结果", self.out_view)],
-            title="预览 / 结果", subtitle="视频目标会循环播放；切换标签查看合成输出",
+            [("目标预览", self.preview_view), ("最终合成照片", self.out_view)],
+            title="最终合成照片窗口",
+            subtitle="视频目标会循环播放；合成完成自动切到最终合成照片",
             footer=footer)
         self.preview_card = stage_panel
         self.stage_panel = stage_panel
 
         action = StudioActionBar()
-        self.ai_check = QCheckBox("合成后自动 AI 优化")
-        self.ai_check.setChecked(bool(settings.get("ai_auto_optimize", True)))
-        self.ai_check.setToolTip(
-            "合成完成后，本地 AI 会检查边缘、清晰度与颜色，并只保留更好的那一版")
-        action.add(self.ai_check)
-        self.ai_opt_btn = QPushButton("AI 优化结果")
-        self.ai_opt_btn.setObjectName("Ghost")
-        self.ai_opt_btn.setToolTip("对当前结果再跑一次优化；可选让大模型自己调用工具")
-        self.ai_opt_btn.clicked.connect(lambda: self.run_optimize())
-        action.add(self.ai_opt_btn)
         self.btn_open = QPushButton("打开输出目录")
         self.btn_open.setObjectName("Ghost")
         self.btn_open.clicked.connect(self.open_output)
         action.add(self.btn_open)
         action.add_stretch(1)
-        self.btn_run = QPushButton("开始手动合成")
-        self.btn_run.setObjectName("Primary")
-        self.btn_run.setMinimumHeight(38)
-        self.btn_run.setMinimumWidth(148)
-        self.btn_run.setEnabled(False)
-        self.btn_run.clicked.connect(self.run_manual)
-        action.add(self.btn_run, 2)
+        self.auto_hint = label("全自动：无需手动识别或确认，选好素材即自动合成", "Muted2", wrap=True)
+        action.box.insertWidget(0, self.auto_hint)
 
         shell = StudioShell(head, rail, stage_panel, action,
                             rail_width=T.STUDIO_AR_RAIL_W,
@@ -273,17 +268,20 @@ class ArPage(BasePage):
         return path
 
     def choose_source(self) -> None:
-        path = self._pick_image("选择来源照片")
+        path = self._pick_image("选择身份源照片")
         if not path:
             return
         self._source_path = path
+        self._auto_started = False
         self.source_pill.setText("已选择")
         self.source_pill.set_kind("ok")
         self.source_info.setText(Path(path).name)
         self._show_source_headshot(path)
+        self._refresh_cost_hint()
+        self._maybe_auto_run()
 
     def _show_source_headshot(self, path: str) -> None:
-        """来源照片：自动识别人脸后只呈现裁剪出来的那一张竖版大头照。"""
+        """身份源照片：自动识别人脸后只呈现裁剪出来的那一张竖版大头照。"""
         img = imread_unicode(path)
         if self._face_detector is None:
             try:
@@ -310,12 +308,12 @@ class ArPage(BasePage):
             return
         self._target_path = path
         self._persons = []
+        self._auto_started = False
         self._target_info = probe(path)
         self.target_pill.setText("视频" if self._is_video(path) else "图片")
         self.target_pill.set_kind("info")
         self.target_info.setText(Path(path).name)
-        self.btn_detect.setEnabled(True)
-        self.person_view.setPlainText("")
+        self.person_view.setPlainText("正在自动识别人物……")
         self._clear_face_strip()
         self._show_image(self.target_view, path)
         # 视频在预览区循环播放；图片直接显示
@@ -324,12 +322,13 @@ class ArPage(BasePage):
         else:
             self._stop_preview_loop()
             self._show_image(self.preview_view, path)
-        self.preview_hint.setText("目标已选择；视频会循环播放，点击「识别」查看人物参数")
-        self._update_run_state()
+        self.preview_hint.setText("目标已选择：正在自动识别人物，随后自动合成")
         self._refresh_cost_hint()
+        # v6.0.0：目标选好后自动识别，不需要用户点「识别」
+        self.detect_persons()
 
     def _refresh_cost_hint(self) -> None:
-        """手动合成也给出预计耗时（不含修复，AR 默认不修复）。"""
+        """自动合成也给出预计耗时（不含修复，AR 默认按需修复）。"""
         from ..core import estimate
         if not hasattr(self, "cost_hint"):
             return
@@ -374,7 +373,6 @@ class ArPage(BasePage):
             return
         frame = self._preview_reader.read_next()
         if frame is None:
-            # 循环从头播放
             frame = self._preview_reader.read_at(0)
             if frame is None:
                 self._preview_timer.stop()
@@ -382,11 +380,7 @@ class ArPage(BasePage):
         self._show_preview_frame(frame, keep_size=True)
 
     def _ensure_preview_loop(self) -> None:
-        """页面重新可见 / 识别完成后，确保视频预览定时器仍在跑。
-
-        QTimer 可能被 hideEvent、长耗时识别或系统节流停掉；只要目标仍是
-        视频且定时器未激活，就恢复播放，避免画面停在首帧。
-        """
+        """页面重新可见或识别完成后，确保视频预览定时器仍在跑。"""
         path = getattr(self, "_target_path", "")
         if not path or not self._is_video(path):
             return
@@ -428,21 +422,21 @@ class ArPage(BasePage):
         view.set_frame(frame, Path(path).name)
         view.setToolTip(str(path))
 
+    # ---- 自动分析 / 自动合成 ----
     def detect_persons(self) -> None:
+        """自动分析目标画面人物（无需用户点按钮）。"""
         if not self._target_path:
             return
         if self._analyzer is not None and self._analyzer.isRunning():
-            self.mw.status_message("正在识别目标人物，请稍候")
             return
         prj = self.mw.project
         out_dir = (prj.previews_dir / "ar_faces") if prj else (OUTPUTS_DIR / "ar_faces")
         out_dir.mkdir(parents=True, exist_ok=True)
-        self.btn_detect.setEnabled(False)
-        self.target_pill.setText("识别中")
-        self.person_view.setPlainText("正在抽样识别人物……")
+        self.target_pill.setText("自动识别中")
+        self.person_view.setPlainText("正在自动抽样识别人物……")
         self._analyzer = _AnalyzeWorker(self._target_path, str(out_dir), self)
         self._analyzer.progress.connect(
-            lambda a, b: self.target_info.setText(f"识别人物 {a}/{b}"))
+            lambda a, b: self.target_info.setText(f"自动识别人物 {a}/{b}"))
         self._analyzer.done.connect(self._on_detected)
         self._analyzer.failed.connect(self._on_detect_failed)
         self._analyzer.start()
@@ -450,12 +444,11 @@ class ArPage(BasePage):
     def _on_detected(self, res: dict) -> None:
         self._analyzer = None
         self._persons = res.get("persons") or []
-        self.btn_detect.setEnabled(True)
         self.target_pill.setText(f"{len(self._persons)} 人")
         self.target_pill.set_kind("ok" if self._persons else "warn")
         if not self._persons:
             self.person_view.setPlainText("没有识别到清晰人脸；换一张正脸明显的素材再试。")
-            self.preview_hint.setText("未识别到人物")
+            self.preview_hint.setText("未识别到人物：请更换目标素材")
             return
         lines = []
         for p in self._persons:
@@ -471,10 +464,10 @@ class ArPage(BasePage):
         self._refresh_cost_hint()
         self._ensure_preview_loop()
         self.preview_hint.setText(
-            f"识别到 {len(self._persons)} 个人物；处理时会替换画面中的全部人脸")
-        self.mw.status_message(f"AR 手动合成：识别到 {len(self._persons)} 个人物")
+            f"识别到 {len(self._persons)} 个人物；系统会替换画面中的全部人脸")
+        self.mw.status_message(f"AR 自动合成：识别到 {len(self._persons)} 个人物")
+        self._maybe_auto_run()
 
-    # ---- 人脸缩略图 ----
     def _clear_face_strip(self) -> None:
         while self.face_strip_layout.count():
             item = self.face_strip_layout.takeAt(0)
@@ -519,29 +512,32 @@ class ArPage(BasePage):
 
     def _on_detect_failed(self, msg: str) -> None:
         self._analyzer = None
-        self.btn_detect.setEnabled(True)
         self.target_pill.setText("识别失败")
         self.target_pill.set_kind("warn")
         self.person_view.setPlainText(msg)
         self.mw.status_message(msg)
 
     # ------------------------------------------------------------------
-    def _update_run_state(self) -> None:
-        st = self.mw.engine.status
-        ready = bool(self._source_path and self._target_path and st.swap_ready)
-        busy = self._runner is not None and self._runner.isRunning()
-        self.btn_run.setEnabled(ready and not busy)
-        if not st.swap_ready:
-            self.btn_run.setText("换脸引擎未就绪")
-            self.btn_run.setToolTip(st.detail or st.reason or "请先安装换脸模型")
-        elif busy:
-            self.btn_run.setText("正在合成……")
-        else:
-            self.btn_run.setText("开始手动合成")
-            self.btn_run.setToolTip("")
-
-    def run_manual(self) -> None:
+    def _maybe_auto_run(self) -> None:
+        """身份源照片 + 目标素材都就绪后自动开始合成（无需手动按钮）。"""
+        if self._auto_started:
+            return
         if not self._source_path or not self._target_path:
+            return
+        if self._analyzer is not None and self._analyzer.isRunning():
+            return
+        if self._runner is not None and self._runner.isRunning():
+            return
+        if self._opt_worker is not None and self._opt_worker.isRunning():
+            return
+        self._auto_started = True
+        self.run_auto()
+
+    def run_auto(self) -> None:
+        """全自动合成：合成完成后默认做一次优化增强。"""
+        if not self._source_path or not self._target_path:
+            return
+        if self._runner is not None and self._runner.isRunning():
             return
         # 模型就绪检查：未就绪时弹引导对话框，跳转设置页检查随包模型
         if not require_model_ready(self, self.mw.engine,
@@ -558,12 +554,11 @@ class ArPage(BasePage):
         self._stop_preview_loop()
         self._t0 = time.time()
         self._result = {}
-        self.out_view.clear("正在处理……")
+        self.out_view.clear("正在自动合成……")
         self.out_path.setText("")
         self.progress.setValue(0)
         self.time_label.setText("输出时长：— · 处理进度：0%")
-        self.btn_run.setEnabled(False)
-        self.btn_run.setText("正在合成……")
+        self.auto_hint.setText("正在自动合成……")
         self.btn_target.setEnabled(False)
         self.btn_source.setEnabled(False)
         self._runner = _RunWorker(self._source_path, self._target_path,
@@ -572,6 +567,10 @@ class ArPage(BasePage):
         self._runner.done.connect(self._on_run_done)
         self._runner.failed.connect(self._on_run_failed)
         self._runner.start()
+
+    # 兼容旧调用名（历史脚本/文档仍可能调用 run_manual）
+    def run_manual(self) -> None:
+        self.run_auto()
 
     def _on_progress(self, pct: int, msg: str) -> None:
         self.progress.setValue(max(0, min(100, int(pct))))
@@ -588,12 +587,11 @@ class ArPage(BasePage):
         self.progress.setValue(100)
         self.btn_source.setEnabled(True)
         self.btn_target.setEnabled(True)
-        self.btn_run.setEnabled(True)
-        self.btn_run.setText("开始手动合成")
+        self.auto_hint.setText("全自动：无需手动识别或确认，选好素材即自动合成")
         if not out or not Path(out).exists():
             self.out_view.clear("任务结束但没有找到输出文件")
             self.time_label.setText("输出时长：— · 处理进度：完成")
-            self.mw.status_message("AR 手动合成结束，但未找到输出文件")
+            self.mw.status_message("AR 自动合成结束，但未找到输出文件")
             return
         self.out_path.setText(f"输出文件：{out}")
         self._show_image(self.out_view, out)
@@ -604,31 +602,31 @@ class ArPage(BasePage):
         elapsed = time.time() - self._t0
         self.time_label.setText(
             f"输出时长：{duration} · 总用时 {elapsed:.1f}s · 处理进度：100%")
-        self.mw.status_message(f"AR 手动合成完成：{Path(out).name}")
+        self.mw.status_message(f"AR 自动合成完成：{Path(out).name}")
         self.mw.register_output(
             "image" if not self._is_video(out) else "video", out,
-            "AR 手动合成", "final")
-        # 合成完成后按设置自动做一次 AI 优化（只保留更好的那一版）
-        if self.ai_check.isChecked() and not self._is_video(out):
+            "AR 自动合成", "final")
+        # v6.0.0：每次默认优化增强（不再由用户勾选），只保留更好的那一版
+        if not self._is_video(out):
             self.run_optimize(out)
         else:
-            self.ai_note.setText("未开启自动优化：可点「AI 优化结果」手动执行")
+            self.ai_note.setText("视频结果已完成合成；画面增强已包含在合成阶段")
 
     def _on_run_failed(self, msg: str) -> None:
         self._runner = None
+        self._auto_started = False
         self.progress.setValue(0)
         self.btn_source.setEnabled(True)
         self.btn_target.setEnabled(True)
-        self.btn_run.setEnabled(True)
-        self.btn_run.setText("开始手动合成")
+        self.auto_hint.setText("全自动：无需手动识别或确认，选好素材即自动合成")
         self.out_view.clear("合成失败")
         self.time_label.setText("输出时长：— · 处理进度：失败")
         self.out_path.setText(msg)
-        self.mw.status_message("AR 手动合成失败：请查看输出区的错误信息")
+        self.mw.status_message("AR 自动合成失败：请查看输出区的错误信息")
 
-    # ---- AI 二次优化 ----
+    # ---- 默认优化增强 ----
     def run_optimize(self, path: str = "") -> None:
-        """合成完成后让 AI 检查并优化结果；只保留更好的一版，另存新文件。"""
+        """合成完成后自动做优化增强；只保留更好的一版，另存新文件。"""
         target = path or str(self._opt_result.get("output") or self._result.get("output") or "")
         if not target or not Path(target).exists():
             self.mw.status_message("还没有可优化的合成结果")
@@ -637,9 +635,8 @@ class ArPage(BasePage):
             self.mw.status_message("视频结果暂不支持二次优化，请用照片合成后优化")
             return
         if self._opt_worker is not None and self._opt_worker.isRunning():
-            self.mw.status_message("AI 优化正在进行，请稍候")
             return
-        self.ai_note.setText("AI 正在检查合成效果（边缘、清晰度、颜色）……")
+        self.ai_note.setText("正在优化增强（画质修复 / 身份校验 / 边缘融合）……")
         self.progress.setValue(0)
         self._opt_worker = _OptimizeWorker(
             target, source_path=self._source_path,
@@ -653,7 +650,7 @@ class ArPage(BasePage):
 
     def _on_opt_progress(self, pct: int, msg: str) -> None:
         self.progress.setValue(max(0, min(100, int(pct))))
-        self.ai_note.setText(f"AI 优化中：{msg}")
+        self.ai_note.setText(f"优化增强中：{msg}")
 
     def _on_opt_done(self, res: dict) -> None:
         self._opt_worker = None
@@ -666,18 +663,18 @@ class ArPage(BasePage):
             if hasattr(self, "stage_panel"):
                 self.stage_panel.tabs.setCurrentIndex(1)
             self.out_path.setText(f"优化结果：{out}")
-            self.mw.register_output("image", out, "AR 手动合成 · AI 优化", "final")
-            self.ai_note.setText(f"AI 优化已应用：{note}")
-            self.mw.status_message(f"AI 优化完成：{note}")
+            self.mw.register_output("image", out, "AR 自动合成 · 默认优化增强", "final")
+            self.ai_note.setText(f"默认优化增强已应用：{note}")
+            self.mw.status_message(f"AR 优化增强完成：{note}")
             return
-        self.ai_note.setText(f"AI 检查完成，原结果已是最佳：{note}")
-        self.mw.status_message(f"AI 优化检查完成：{note}")
+        self.ai_note.setText(f"优化增强检查完成，原结果已是最佳：{note}")
+        self.mw.status_message(f"AR 优化增强检查完成：{note}")
 
     def _on_opt_failed(self, msg: str) -> None:
         self._opt_worker = None
         self.progress.setValue(100)
-        self.ai_note.setText(f"AI 优化失败：{msg}；原始合成结果已保留")
-        self.mw.status_message(f"AI 优化失败：{msg}")
+        self.ai_note.setText(f"优化增强失败：{msg}；原始合成结果已保留")
+        self.mw.status_message(f"优化增强失败：{msg}")
 
     def open_output(self) -> None:
         path = str(self._result.get("output") or "")
@@ -686,7 +683,6 @@ class ArPage(BasePage):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def refresh(self) -> None:
-        self._update_run_state()
         if self._source_path and not self.source_info.text():
             self.source_info.setText(Path(self._source_path).name)
         if self._target_path and not self.target_info.text():
@@ -716,4 +712,3 @@ class ArPage(BasePage):
         """回到页面时，若目标是视频则恢复循环预览。"""
         super().showEvent(event)
         self._ensure_preview_loop()
-

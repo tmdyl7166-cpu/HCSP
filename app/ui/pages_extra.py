@@ -10,11 +10,14 @@ from PySide6.QtGui import QDesktopServices, QFontMetrics
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
     QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QTableWidget,
+    QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
+    QSpinBox, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from ..core import cache, gpu, hardware, health, models, ollama_service
+from ..ai import llama_cpp_client
+from ..core import (ai_presets, cache, gpu, hardware, health, image_ai,
+                    model_download, models)
 from ..core.faces import FaceDetector
 from ..core.media import imread_unicode, imwrite_unicode, probe
 from ..core.paths import LOGS_DIR, MODELS_DIR, OUTPUTS_DIR, display_text
@@ -469,36 +472,41 @@ class SettingsPage(BasePage):
         self.model_card.box.addLayout(row2)
         lay.addWidget(self.model_card)
 
-        # AI 本机模型运行时（Ollama）：只提供一键安装入口，不捆绑、不静默安装
-        self.ollama_card = Card(
-            "AI 本机模型运行时（Ollama）",
-            "本机 AI 模型需要 Ollama 运行时；程序不捆绑它，这里提供官方一键安装入口")
-        ollama_row = QHBoxLayout()
-        ollama_row.setSpacing(T.SPACE_S)
-        ollama_row.addWidget(label("运行状态", "Muted2"))
-        self.ollama_pill = Pill("检测中", "muted")
-        ollama_row.addWidget(self.ollama_pill)
-        ollama_row.addStretch(1)
-        self.ollama_card.box.addLayout(ollama_row)
-        ollama_btns = QHBoxLayout()
-        ollama_btns.setSpacing(T.SPACE_S)
-        ollama_btns.addStretch(1)
-        self.btn_ollama_install = QPushButton("打开 Ollama 下载页")
-        self.btn_ollama_install.setObjectName("Primary")
-        self.btn_ollama_install.setToolTip("打开 Ollama 官方下载页面，按提示安装（不捆绑、不静默安装）")
-        self.btn_ollama_install.clicked.connect(self._install_ollama)
-        ollama_btns.addWidget(self.btn_ollama_install)
-        self.btn_ollama_start = QPushButton("启动本机服务")
-        self.btn_ollama_start.setToolTip("尝试拉起本机已安装的 Ollama 服务")
-        self.btn_ollama_start.clicked.connect(self._start_ollama)
-        ollama_btns.addWidget(self.btn_ollama_start)
-        self.btn_ollama_check = QPushButton("重新检测")
-        self.btn_ollama_check.clicked.connect(self._check_ollama)
-        ollama_btns.addWidget(self.btn_ollama_check)
-        self.ollama_card.box.addLayout(ollama_btns)
-        self.ollama_hint = label("", "Muted2", wrap=True)
-        self.ollama_card.box.addWidget(self.ollama_hint)
-        lay.addWidget(self.ollama_card)
+        # v6.0.0：基础分析 AI（llama.cpp + Qwen3-VL-2B）；Ollama 卡片已移除
+        self.llama_card = Card(
+            "基础分析 AI（llama.cpp）",
+            "基础分析 AI 由 llama.cpp 在本机推理，首次启动自动安装 Qwen3-VL-2B；不需要安装 Ollama")
+        analysis_row = QHBoxLayout()
+        analysis_row.setSpacing(T.SPACE_S)
+        analysis_row.addWidget(label("运行状态", "Muted2"))
+        self.analysis_pill = Pill("检测中", "muted")
+        analysis_row.addWidget(self.analysis_pill)
+        analysis_row.addStretch(1)
+        self.llama_card.box.addLayout(analysis_row)
+        analysis_btns = QHBoxLayout()
+        analysis_btns.setSpacing(T.SPACE_S)
+        analysis_btns.addStretch(1)
+        self.btn_analysis_install = QPushButton("一键安装基础分析 AI")
+        self.btn_analysis_install.setObjectName("Primary")
+        self.btn_analysis_install.setToolTip("下载并校验 Qwen3-VL-2B（约 4.5 GB），安装到 Models/llama/")
+        self.btn_analysis_install.clicked.connect(self._install_analysis_ai)
+        analysis_btns.addWidget(self.btn_analysis_install)
+        self.btn_analysis_check = QPushButton("重新检测")
+        self.btn_analysis_check.clicked.connect(self._check_analysis_ai)
+        analysis_btns.addWidget(self.btn_analysis_check)
+        self.llama_card.box.addLayout(analysis_btns)
+        self.analysis_hint = label("", "Muted2", wrap=True)
+        self.llama_card.box.addWidget(self.analysis_hint)
+        lay.addWidget(self.llama_card)
+
+        # v6.0.0：作图 AI 配置（YL1/YL2/YL3 API 密钥管理 + 本地 YL 模型 1/2/3 下载入口）
+        self.image_ai_card = Card(
+            "作图 AI 配置",
+            "API 接口类型：填写密钥并激活；本地部署类型：查看配置提示并一键下载模型")
+        self.image_ai_body = QVBoxLayout()
+        self.image_ai_body.setSpacing(6)
+        self.image_ai_card.box.addLayout(self.image_ai_body)
+        lay.addWidget(self.image_ai_card)
 
         # 模型版本热更换
         self.version_card = Card(
@@ -1182,37 +1190,156 @@ class SettingsPage(BasePage):
         self.mw.page_ai.refresh()
         self.refresh()
 
-    # ---- Ollama 一键安装入口 ----
-    def _install_ollama(self) -> None:
-        """打开 Ollama 官方下载页面（不捆绑、不静默安装）。"""
-        QDesktopServices.openUrl(QUrl("https://ollama.com/download"))
-        self.mw.status_message("已打开 Ollama 官方下载页面，安装后回到这里点「重新检测」或「启动本机服务」")
-
-    def _start_ollama(self) -> None:
-        ok, msg = ollama_service.ensure_local_service()
+    # ---- v6.0.0：基础分析 AI（llama.cpp）与作图 AI 配置 ----
+    def _install_analysis_ai(self) -> None:
+        ok, msg = llama_cpp_client.available()
         if ok:
-            self.ollama_pill.set_kind("ok", "已运行")
-            self.ollama_hint.setText(msg)
-            self.mw.status_message("本机模型服务已启动")
-        else:
-            self.ollama_pill.set_kind("warn", "未检测到")
-            self.ollama_hint.setText(msg + "　可点「打开 Ollama 下载页」按官方提示安装。")
-            self.mw.status_message(msg)
+            QMessageBox.information(self, "基础分析 AI", msg)
+            return
+        if not QMessageBox.question(
+                self, "安装基础分析 AI",
+                "将下载 Qwen3-VL-2B（约 4.5 GB）并校验；下载失败不影响程序启动。是否继续？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes:
+            return
+        from .model_download_dialog import start_analysis_install
+        start_analysis_install(self, self.mw)
+        self._check_analysis_ai(silent=True)
 
-    def _check_ollama(self) -> None:
-        ready = ollama_service.is_local_service_ready()
-        if ready:
-            self.ollama_pill.set_kind("ok", "已运行")
-            self.ollama_hint.setText("本机 Ollama 服务在线，可在「模型中心」下载并选择本机模型。")
+    def _check_analysis_ai(self, silent: bool = False) -> None:
+        ok, msg = llama_cpp_client.ensure_local_service()
+        if ok:
+            self.analysis_pill.set_kind("ok", "已就绪")
+            self.analysis_hint.setText(msg)
+            self.btn_analysis_install.setText("已安装")
+            self.btn_analysis_install.setEnabled(False)
         else:
-            exe = ollama_service._ollama_executable()
-            if exe:
-                self.ollama_pill.set_kind("warn", "已安装未启动")
-                self.ollama_hint.setText("已检测到 Ollama，点「启动本机服务」即可。")
+            self.analysis_pill.set_kind("warn", "未就绪")
+            self.analysis_hint.setText(msg + "　首次启动会自动下载；也可点「一键安装基础分析 AI」。")
+            self.btn_analysis_install.setText("一键安装基础分析 AI")
+            self.btn_analysis_install.setEnabled(True)
+        if not silent:
+            self.mw.status_message("基础分析 AI：" + ("已就绪" if ok else "未就绪"))
+
+    def _edit_api_key(self, key: str) -> None:
+        api = image_ai.get_api(key)
+        if not api:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"{api.label}（{api.provider} 接口）API 密钥")
+        dlg.setMinimumWidth(420)
+        box = QVBoxLayout(dlg)
+        box.setContentsMargins(16, 14, 16, 12)
+        box.setSpacing(8)
+        box.addWidget(label(f"当前状态：{image_ai.masked_key(key)}", "Muted2", wrap=True))
+        edit = QLineEdit()
+        edit.setEchoMode(QLineEdit.EchoMode.Password)
+        edit.setPlaceholderText("粘贴 API 密钥；激活后加密保存，界面不回显")
+        box.addWidget(edit)
+        box.addWidget(label("点击「激活」会先做连接测试，测试通过后才保存密钥。", "Muted2", wrap=True))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        btn_clear = QPushButton("清除密钥")
+        btn_clear.setObjectName("Ghost")
+        btn_cancel = QPushButton("取消")
+        btn_cancel.setObjectName("Ghost")
+        btn_ok = QPushButton("激活")
+        btn_ok.setObjectName("Primary")
+        row.addWidget(btn_clear)
+        row.addWidget(btn_cancel)
+        row.addWidget(btn_ok)
+        box.addLayout(row)
+
+        def do_clear() -> None:
+            ok_c, msg_c = image_ai.deactivate_api(key)
+            self.mw.status_message(msg_c if ok_c else f"清除失败：{msg_c}")
+            dlg.accept()
+
+        def do_activate() -> None:
+            secret = edit.text().strip()
+            if not secret:
+                QMessageBox.information(dlg, "缺少 API 密钥", "请先粘贴 API 密钥。")
+                return
+            btn_ok.setEnabled(False)
+            btn_ok.setText("测试中…")
+            QApplication.processEvents()
+            ok_a, msg_a = image_ai.activate_api(key, secret)
+            btn_ok.setEnabled(True)
+            btn_ok.setText("激活")
+            if ok_a:
+                edit.clear()
+                self.mw.status_message(msg_a)
+                QMessageBox.information(dlg, "已激活", msg_a)
+                dlg.accept()
             else:
-                self.ollama_pill.set_kind("warn", "未安装")
-                self.ollama_hint.setText("未检测到 Ollama 运行时；点「打开 Ollama 下载页」按官方提示安装。")
-        self.mw.status_message("已重新检测 Ollama 运行状态")
+                QMessageBox.warning(dlg, "激活失败", msg_a)
+
+        btn_clear.clicked.connect(do_clear)
+        btn_cancel.clicked.connect(dlg.reject)
+        btn_ok.clicked.connect(do_activate)
+        dlg.exec()
+        self._refresh_image_ai_card()
+        self.mw.page_ai.refresh()
+
+    def _download_local_model(self, key: str) -> None:
+        model = model_download.get(key)
+        if not model:
+            return
+        check = model_download.hardware_check(key)
+        lines = [
+            f"{model.label}：{model.components_text}",
+            f"最低运行模型配置：{model.min_config_text}",
+            f"项目总运行配置提示：{model.total_config_text}",
+            check.get("detail", ""),
+        ] + ["⚠ " + w for w in (check.get("warnings") or [])]
+        if model_download.is_installed(key):
+            QMessageBox.information(self, "本地 YL 模型",
+                                    "\n".join(lines + ["当前状态：已安装并校验通过"]))
+            return
+        if not QMessageBox.question(
+                self, "本地 YL 模型配置提示", "\n".join(x for x in lines if x),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes if check.get("ok") else QMessageBox.StandardButton.No
+        ) == QMessageBox.StandardButton.Yes:
+            return
+        from .model_download_dialog import start_local_model_download
+        start_local_model_download(self, self.mw, key)
+        self._refresh_image_ai_card()
+
+    def _refresh_image_ai_card(self) -> None:
+        """刷新设置页「作图 AI 配置」卡片内容。"""
+        body = getattr(self, "image_ai_body", None)
+        if body is None:
+            return
+        clear_layout(body)
+        for key, info in image_ai.api_status().items():
+            row = QHBoxLayout()
+            row.setSpacing(T.SPACE_S)
+            row.addWidget(label(f"{info['label']}（{info['provider']} 接口）", "Muted"))
+            row.addWidget(label(str(info["masked"]), "Muted2"), 1)
+            pill = Pill("已激活" if info["activated"] else "未激活",
+                        "ok" if info["activated"] else "warn")
+            row.addWidget(pill)
+            btn = QPushButton("设置密钥…")
+            btn.setObjectName("Ghost")
+            btn.clicked.connect(lambda _=False, k=key: self._edit_api_key(k))
+            row.addWidget(btn)
+            body.addLayout(row)
+        for key, info in image_ai.local_status().items():
+            row = QHBoxLayout()
+            row.setSpacing(T.SPACE_S)
+            row.addWidget(label(f"{info['label']}（{info['components']}）", "Muted"))
+            row.addWidget(label(str(info.get("note") or ""), "Muted2"), 1)
+            pill = Pill("已安装" if info["installed"] else "未安装",
+                        "ok" if info["installed"] else "warn")
+            row.addWidget(pill)
+            btn = QPushButton("已安装" if info["installed"] else "一键下载")
+            btn.setObjectName("Ghost")
+            btn.setEnabled(not info["installed"])
+            btn.clicked.connect(lambda _=False, k=key: self._download_local_model(k))
+            row.addWidget(btn)
+            body.addLayout(row)
+        self._check_analysis_ai(silent=True)
 
     def _install(self, task: str) -> None:
         from ..core import model_install
@@ -1315,15 +1442,9 @@ class SettingsPage(BasePage):
                   f"{st.label} · {st.backend}", "ok" if st.swap_ready else "danger")
         self._row(self.status_body, "换脸功能", "可用" if st.swap_ready else "暂不可用",
                   "ok" if st.swap_ready else "warn")
-        # Ollama 运行时轻量状态（仅查文件，不发网络请求；详细状态用「重新检测」）
+        # v6.0.0：刷新作图 AI 配置卡片（基础分析 AI / API 密钥 / 本地模型）
         try:
-            exe = ollama_service._ollama_executable()
-            if exe:
-                self.ollama_pill.set_kind("warn", "已安装未启动")
-                self.ollama_hint.setText("已检测到 Ollama；点「启动本机服务」或「重新检测」确认在线状态。")
-            else:
-                self.ollama_pill.set_kind("muted", "未安装")
-                self.ollama_hint.setText("未检测到 Ollama；点「打开 Ollama 下载页」按官方提示安装。")
+            self._refresh_image_ai_card()
         except Exception:
             pass
         if not st.swap_ready:

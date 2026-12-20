@@ -12,12 +12,12 @@ from pathlib import Path
 import cv2
 from PySide6.QtCore import QObject, QThread, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QPixmap
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QMessageBox, QPlainTextEdit, QProgressBar,
-                               QPushButton, QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QGridLayout, QGroupBox,
+                               QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
+                               QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
 from ..ai import assistant, llama_cpp_client as ollama_client
-from ..core import models
+from ..core import image_ai, model_download, models
 from ..core.faces import FaceDetector, headshot_from_image
 from ..core.jobs import JobOptions
 from ..core.media import imread_unicode, make_thumbnail
@@ -249,189 +249,179 @@ class _AiJobAdapter(QObject):
         return bool(self.inner.isRunning())
 
 
+class _ApiGenWorker(QThread):
+    """调用 API 类型作图 AI 生成图片（网络请求在后台线程，避免卡界面）。"""
+
+    done = Signal(bool, str)
+    failed = Signal(str)
+
+    def __init__(self, key: str, prompt: str, out_dir: str, parent=None):
+        super().__init__(parent)
+        self.key = key
+        self.prompt = prompt
+        self.out_dir = out_dir
+
+    def run(self) -> None:
+        try:
+            ok, msg = image_ai.generate_api(self.key, self.prompt, self.out_dir)
+            if ok:
+                self.done.emit(True, str(msg))
+            else:
+                self.done.emit(False, str(msg))
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class AiPage(BasePage):
     def build(self) -> None:
         self.ai_pill = Pill("检测中", "warn")
-        head = page_header("AI智能合成工作台",
-                           "左侧输入素材与需求，中央预览目标与结果，底部确认执行",
-                           [self.ai_pill])
+        head = page_header(
+            "AI 自动合成工作台",
+            "① 参考照片添加识别 ② 文字描述 ③ 做图 AI 选择 ④ 生成方案反馈 ⑤ 最终效果",
+            [self.ai_pill])
 
-        # 左栏只放输入/方案/日志；内部滚动，不挤压主舞台
         rail, rail_lay = rail_host()
         self.rail = rail
         self.rail_layout = rail_lay
 
-        # 引擎状态（左栏折叠卡）：3 列 Pill，窄栏不挤成单字
-        eng_card = Card("引擎状态")
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(T.SPACE_S)
-        grid.setVerticalSpacing(T.SPACE_S)
-        self.engine_pills: dict[str, Pill] = {}
-        for i, d in enumerate(registry.describe_all()):
-            label_text = (f"{d['name']}·禁用" if d.get("blocked") else
-                          f"{d['name']}·就绪" if d["available"] else f"{d['name']}·缺失")
-            pill = Pill(label_text, "warn" if (d.get("blocked") or not d["available"]) else "ok")
-            model = d.get("model_version") or ""
-            sha = (d.get("sha256") or "")[:12]
-            tip = (f"{d['desc']}｜版本 {d.get('version') or '-'}"
-                   + (f"｜模型 {model}" if model else "")
-                   + (f"｜SHA {sha}…" if sha else "")
-                   + f"｜可热更换 {'是' if d.get('hot_swap') else '否'}"
-                   + f"｜许可 {d.get('license') or '-'}｜{d.get('block_reason') or d['reason']}")
-            pill.setToolTip(tip)
-            self.engine_pills[d["id"]] = pill
-            grid.addWidget(pill, i // 3, i % 3)
-        for c in range(3):
-            grid.setColumnStretch(c, 0)
-        grid.setColumnStretch(3, 1)
-        eng_card.box.addLayout(grid)
-        rail_lay.addWidget(eng_card)
-        self.ai_license_hint = label("", "Muted2", wrap=True)
-        rail_lay.addWidget(self.ai_license_hint)
+        # ---- 窗口 1：参考照片添加识别窗口 ----
+        self.ref_card = Card(
+            "参考照片添加识别窗口",
+            "上传参考照片后自动识别人脸并裁剪大头照；仅支持图片（JPG / PNG / WEBP / BMP）")
+        self.prev_source = FrameCanvas("还没有参考照片", min_height=140, role="thumb")
+        self.ref_card.box.addWidget(self.prev_source)
+        self.row_source = PathRow("参考照片", "", "file",
+                                  "图片 (*.jpg *.jpeg *.png *.webp *.bmp)")
+        self.row_source.edit.setPlaceholderText(
+            "选一张清晰、正脸、不模糊的照片（可选；只写文字描述也能分析方案）")
+        self.ref_card.box.addWidget(self.row_source)
+        self.ref_hint = label("参考照片为可选项：上传后自动识别人脸并裁出大头照", "Muted2", wrap=True)
+        self.ref_card.box.addWidget(self.ref_hint)
+        rail_lay.addWidget(self.ref_card)
 
-        # 素材缩略卡（左栏）：来源大头照 / 目标首帧
-        mat = Card("上传素材")
-        thumbs = QHBoxLayout()
-        thumbs.setSpacing(T.SPACE_S)
-        self.prev_source = FrameCanvas("来源大头照", min_height=120, role="thumb")
-        self.target_thumb = FrameCanvas("目标首帧", min_height=120, role="thumb")
-        for title, canvas in (("来源照片", self.prev_source), ("目标素材", self.target_thumb)):
-            box = QVBoxLayout()
-            box.setSpacing(4)
-            box.addWidget(label(title, "Muted2"))
-            box.addWidget(canvas, 1)
-            thumbs.addLayout(box, 1)
-        mat.box.addLayout(thumbs)
-        self.row_source = PathRow("来源照片", "", "file", "照片 (*.jpg *.jpeg *.png *.webp *.bmp)")
-        self.row_target = PathRow("目标素材", "", "file",
-                                  "图片或视频 (*.jpg *.jpeg *.png *.webp *.bmp *.mp4 *.mov *.mkv *.avi)")
-        self.row_source.edit.setPlaceholderText("来源照片：选一张清晰、正脸、不模糊的照片")
-        self.row_target.edit.setPlaceholderText("目标素材：要处理的图片或视频（视频会逐帧处理）")
-        mat.box.addWidget(self.row_source)
-        mat.box.addWidget(self.row_target)
-        # 项目级导入入口：把素材真正写进当前项目并绑定 scene.source_id / target_id
-        mat_actions = QHBoxLayout()
-        mat_actions.setSpacing(T.SPACE_S)
-        b_imp_src = QPushButton("导入来源到项目")
-        b_imp_src.setObjectName("Ghost")
-        b_imp_src.setToolTip("选择照片并写入当前项目；同时绑定到当前场景的来源")
-        b_imp_src.clicked.connect(self.mw.import_source)
-        b_imp_tgt = QPushButton("导入目标到项目")
-        b_imp_tgt.setObjectName("Ghost")
-        b_imp_tgt.setToolTip("选择照片或视频并写入当前项目；同时绑定到当前场景的目标")
-        b_imp_tgt.clicked.connect(self.mw.import_target)
-        mat_actions.addWidget(b_imp_src)
-        mat_actions.addWidget(b_imp_tgt)
-        mat_actions.addStretch(1)
-        mat.box.addLayout(mat_actions)
-        rail_lay.addWidget(mat)
-
-        # 需求
-        need = Card("一句话说明你的需求")
+        # ---- 窗口 2：文字描述输入窗口 ----
+        self.need_card = Card("文字描述输入窗口", "必填：用一句话写清要把画面处理成什么样")
         self.req = QLineEdit()
         self.req.setPlaceholderText("例如：把这张照片里的人换到视频里的每个人脸上，自然一点，别太假")
-        need.box.addWidget(self.req)
+        self.need_card.box.addWidget(self.req)
         row = QHBoxLayout()
         row.setSpacing(T.SPACE_S)
-        self.chk_ai = QPushButton("使用 AI 规划（本地或云端）")
+        self.chk_ai = QPushButton("使用基础分析 AI 规划（llama.cpp · 本地）")
         self.chk_ai.setCheckable(True)
         self.chk_ai.setChecked(True)
         self.chk_ai.setObjectName("Ghost")
         self.chk_ai.toggled.connect(self._sync_ai_btn)
         row.addWidget(self.chk_ai)
         row.addStretch(1)
-        need.box.addLayout(row)
-        rail_lay.addWidget(need)
-
-
-        # --- v6.0.0: 做图 AI 选择列表 ---
-        ai_select_card = Card("做图 AI 选择", "选择用于生成图片或视频的 AI 模型")
-        ai_layout = QVBoxLayout()
-        ai_layout.setSpacing(T.SPACE_S)
-
-        # API 接口类型组
-        api_group = QGroupBox("API 接口类型")
-        api_layout = QVBoxLayout()
-        api_layout.setSpacing(T.SPACE_S)
-        self.ai_type_buttons = []
-        self.ai_type_labels = ["YL1API (vidu)", "YL2API (gemini)", "YL3API (GPT)"]
-        for i, label in enumerate(self.ai_type_labels):
-            btn = QPushButton(label)
-            btn.setCheckable(True)
-            btn.setChecked i == 0
-            btn.setFixedHeight(30)
-            btn.idx = i
-            btn.clicked.connect(lambda checked, idx=i: self._on_ai_type_selected(idx))
-            api_layout.addWidget(btn)
-            self.ai_type_buttons.append(btn)
-        api_group.setLayout(api_layout)
-        ai_layout.addWidget(api_group)
-
-        # 本地部署类型组
-        local_group = QGroupBox("本地部署模型")
-        local_layout = QVBoxLayout()
-        local_layout.setSpacing(T.SPACE_S)
-        self.ai_local_buttons = []
-        self.ai_local_labels = ["本地 YL 模型 1", "本地 YL 模型 2", "本地 YL 模型 3"]
-        for i, label in enumerate(self.ai_local_labels):
-            btn = QPushButton(label)
-            btn.setCheckable(True)
-            btn.setFixedHeight(30)
-            btn.idx = i
-            # 下载按钮
-            download_btn = QPushButton("下载")
-            download_btn.setFixedWidth(50)
-            download_btn.clicked.connect(lambda checked, idx=i: self._on_local_model_download(idx))
-            local_layout.addWidget(btn)
-            local_layout.addWidget(download_btn)
-            self.ai_local_buttons.append((btn, download_btn))
-        local_group.setLayout(local_layout)
-        ai_layout.addWidget(local_group)
-
-        # 状态提示
-        self.ai_select_status = label("请选择AI模型开始", "Muted2", wrap=True)
-        ai_layout.addWidget(self.ai_select_status)
-        ai_select_card.setLayout(ai_layout)
-        rail_lay.addWidget(ai_select_card)
-
-        # 指定人物（可选）
-        person = Card("指定人物（可选）")
-        self.person_hint = label("当前素材不在项目里：按画面里全部人脸处理", "PageSub", wrap=True)
-        person.box.addWidget(self.person_hint)
-        self.person_flow = QHBoxLayout()
-        self.person_flow.setSpacing(T.SPACE_S)
-        self.person_flow.addStretch(1)
-        person.box.addLayout(self.person_flow)
-        self.person_checks: dict[int, QCheckBox] = {}
-        self._person_owner = ""
-        self._busy = False
-        self._loading_spins = False
-        rail_lay.addWidget(person)
-
-        # 预览/结果都在中央舞台；左栏缩略图只做快速确认
-        self.row_source.edit.editingFinished.connect(self._update_media_preview)
-        self.row_target.edit.editingFinished.connect(self._update_media_preview)
-        # 「浏览」写入路径只触发 textChanged；如果只监听 editingFinished，
-        # 选完文件要等回车/失焦才刷新预览。这里做 180ms 防抖，兼顾手输路径。
-        self._media_preview_timer = QTimer(self)
-        self._media_preview_timer.setSingleShot(True)
-        self._media_preview_timer.timeout.connect(self._update_media_preview)
-        self.row_source.changed.connect(lambda _v: self._media_preview_timer.start(180))
-        self.row_target.changed.connect(lambda _v: self._media_preview_timer.start(180))
-
-        # 参数卡：只放安全参数和画质选项，执行动作在底部操作条
-        opts = Card("参数")
-        opts_l = opts.box
-        opts_l.setSpacing(T.SPACE_S)
-        rail_lay.addWidget(opts)
-
+        self.need_card.box.addLayout(row)
         self.chk_full_quality = QCheckBox("全帧质评（短视频逐帧，最多 600 帧）")
         self.chk_full_quality.setToolTip(
             "默认只抽 6–9 帧；勾选后逐帧质评并输出每帧质量明细，适合 100 帧以内短片")
-        opts_l.addWidget(self.chk_full_quality)
-        self.row_target.edit.editingFinished.connect(self._sync_persons)
+        self.need_card.box.addWidget(self.chk_full_quality)
+        rail_lay.addWidget(self.need_card)
 
-        # 方案预览时可改的安全参数；执行前仍会过策略层
+        # ---- 窗口 3：做图 AI 选择列表（6 个选项，分 2 类）----
+        self.ai_select_card = Card("做图 AI 选择列表",
+                                   "API 接口类型（云端，需密钥激活）与本地部署类型（本地，需下载模型）")
+        self.ai_select_layout = self.ai_select_card.box
+        self.ai_select_layout.setSpacing(T.SPACE_S)
+
+        api_group = QGroupBox("API 接口类型")
+        api_layout = QVBoxLayout(api_group)
+        api_layout.setSpacing(T.SPACE_S)
+        self.ai_type_buttons: dict[str, QPushButton] = {}
+        for item in image_ai.api_types():
+            btn = QPushButton(item.label)
+            btn.setToolTip(f"{item.label}（{item.provider} 接口）：{item.note}")
+            btn.setCheckable(True)
+            btn.setMinimumHeight(30)
+            btn.setToolTip(item.note)
+            btn.clicked.connect(lambda _=False, key=item.key: self._on_ai_type_selected(key))
+            api_layout.addWidget(btn)
+            self.ai_type_buttons[item.key] = btn
+        # API 密钥输入区：只展开当前选中的一个
+        self.api_key_box = QWidget()
+        key_lay = QVBoxLayout(self.api_key_box)
+        key_lay.setContentsMargins(0, 0, 0, 0)
+        key_lay.setSpacing(6)
+        self.api_key_status = label("未设置", "Muted2", wrap=True)
+        key_lay.addWidget(self.api_key_status)
+        key_row = QHBoxLayout()
+        key_row.setSpacing(T.SPACE_S)
+        self.api_key_edit = QLineEdit()
+        self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key_edit.setPlaceholderText("粘贴 API 密钥；激活后加密保存，界面不回显")
+        self.btn_api_activate = QPushButton("激活")
+        self.btn_api_activate.setObjectName("Primary")
+        self.btn_api_activate.setToolTip("先做连接测试，测试通过后才加密保存并标记为已激活")
+        self.btn_api_activate.clicked.connect(self._activate_api_key)
+        key_row.addWidget(self.api_key_edit, 1)
+        key_row.addWidget(self.btn_api_activate)
+        key_lay.addLayout(key_row)
+        api_layout.addWidget(self.api_key_box)
+        self.ai_select_layout.addWidget(api_group)
+
+        local_group = QGroupBox("本地部署类型")
+        local_layout = QVBoxLayout(local_group)
+        local_layout.setSpacing(T.SPACE_S)
+        self.ai_local_buttons: dict[str, tuple[QPushButton, QPushButton]] = {}
+        for item in image_ai.local_types():
+            line = QHBoxLayout()
+            line.setSpacing(T.SPACE_S)
+            btn = QPushButton(item.label)
+            btn.setToolTip(f"{item.label}：{item.components_text}｜{item.note}")
+            btn.setCheckable(True)
+            btn.setMinimumHeight(30)
+            btn.setToolTip(item.note)
+            btn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_selected(key))
+            dbtn = QPushButton("一键下载")
+            dbtn.setObjectName("Ghost")
+            dbtn.setToolTip("查看配置提示并一键下载模型；下载完成后自动校验 SHA256")
+            dbtn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_download(key))
+            line.addWidget(btn, 1)
+            line.addWidget(dbtn)
+            local_layout.addLayout(line)
+            self.ai_local_buttons[item.key] = (btn, dbtn)
+        self.ai_select_layout.addWidget(local_group)
+
+        self.ai_select_status = label("请选择用于生成图片或视频的 AI 模型", "Muted2", wrap=True)
+        self.ai_select_layout.addWidget(self.ai_select_status)
+        rail_lay.addWidget(self.ai_select_card)
+
+        # ---- 窗口 4：生成方案反馈 ----
+        self.plan_card = Card("生成方案反馈",
+                              "AI 分析完成后展示方案（文字说明 + 处理参数 + 预估耗时），可补充后重新分析")
+        self.plan_human = label("还没有方案", "PageSub", wrap=True)
+        self.plan_card.box.addWidget(self.plan_human)
+        self.question_box = QWidget()
+        qlay = QVBoxLayout(self.question_box)
+        qlay.setContentsMargins(0, 4, 0, 0)
+        qlay.setSpacing(6)
+        self.question_label = label("", "PageSub", wrap=True)
+        qlay.addWidget(self.question_label)
+        qrow2 = QHBoxLayout()
+        self.answer = QLineEdit()
+        self.answer.setPlaceholderText("补充你的选择或要求，例如：仍然继续 / 换成另一张素材")
+        self.btn_answer = QPushButton("补充后重新分析")
+        self.btn_answer.setObjectName("Ghost")
+        self.btn_answer.clicked.connect(self._answer_questions)
+        qrow2.addWidget(self.answer, 1)
+        qrow2.addWidget(self.btn_answer)
+        qlay.addLayout(qrow2)
+        self.question_box.hide()
+        self.plan_card.box.addWidget(self.question_box)
+        self.plan_view = QPlainTextEdit()
+        self.plan_view.setReadOnly(True)
+        self.plan_view.setMinimumHeight(110)
+        self.plan_view.setPlaceholderText("方案参数会显示在这里")
+        self.plan_view.hide()
+        self.plan_card.box.addWidget(self.plan_view)
+        self.btn_plan_detail = QPushButton("查看技术参数")
+        self.btn_plan_detail.setObjectName("Ghost")
+        self.btn_plan_detail.setCheckable(True)
+        self.btn_plan_detail.toggled.connect(self.plan_view.setVisible)
+        self.plan_card.box.addWidget(self.btn_plan_detail)
+        # 方案里的安全参数可在确认前微调
         prow = QHBoxLayout()
         prow.setSpacing(6)
         prow.addWidget(label("相似度阈值", "PageSub"))
@@ -452,17 +442,40 @@ class AiPage(BasePage):
         self.spin_feather.setToolTip("生成方案后可改；越大边缘越柔和，过大可能糊")
         prow.addWidget(self.spin_feather)
         prow.addStretch(1)
-        opts_l.addLayout(prow)
-        # 与场景参数双向同步：AI 页改完后参数中心/下次预览看到同一组值
+        self.plan_card.box.addLayout(prow)
         self.spin_threshold.valueChanged.connect(self._sync_spins_to_scene)
         self.spin_feather.valueChanged.connect(self._sync_spins_to_scene)
-
         self.cost_hint = label("", "Muted2", wrap=True)
         self.cost_hint.setToolTip(
             "按当前换脸模型、像素增强、是否修复估算；CPU 实测基线，实际会随素材与机器波动")
-        opts_l.addWidget(self.cost_hint)
+        self.plan_card.box.addWidget(self.cost_hint)
+        # 引擎状态（紧凑一行）+ 许可提示：放在方案卡底部，不额外占一个窗口
+        self.engine_pills: dict[str, Pill] = {}
+        eng_grid = QGridLayout()
+        eng_grid.setHorizontalSpacing(T.SPACE_XS)
+        eng_grid.setVerticalSpacing(T.SPACE_XS)
+        eng_grid.addWidget(label("引擎状态", "Muted2"), 0, 0)
+        for i, d in enumerate(registry.describe_all()):
+            pill = Pill(d["name"], "warn" if (d.get("blocked") or not d["available"]) else "ok")
+            pill.setToolTip(self._engine_tooltip(d))
+            self.engine_pills[d["id"]] = pill
+            eng_grid.addWidget(pill, (i // 3) + 1, i % 3)
+        for col in range(3):
+            eng_grid.setColumnStretch(col, 0)
+        eng_grid.setColumnStretch(3, 1)
+        self.plan_card.box.addLayout(eng_grid)
+        self.ai_license_hint = label("", "Muted2", wrap=True)
+        self.plan_card.box.addWidget(self.ai_license_hint)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMinimumHeight(70)
+        self.log_view.setMaximumHeight(110)
+        self.log_view.setPlaceholderText("执行过程会显示在这里")
+        self.plan_card.box.addWidget(self.log_view)
+        rail_lay.addWidget(self.plan_card)
+        rail_lay.addStretch(1)
 
-        # ---- 中央舞台：目标素材可直接播放；输出结果在同一画框里查看 ----
+        # ---- 窗口 5：最终效果窗口（中央舞台）----
         self.stage_preview = PreviewArea()
         self.stage_preview.setMinimumHeight(T.STUDIO_STAGE_MIN_H)
         # AI 工作台的素材和结果可能是横图/任意比例；统一画框仍用于确定
@@ -476,23 +489,78 @@ class AiPage(BasePage):
         sv.setSpacing(T.SPACE_S)
         stage_head = QHBoxLayout()
         stage_head.setSpacing(T.SPACE_S)
-        stage_head.addWidget(label("预览", "CardTitle"))
-        self.stage_hint = label("目标素材支持视频播放；结果按统一画框呈现", "Muted2")
+        stage_head.addWidget(label("最终效果窗口", "CardTitle"))
+        self.stage_hint = label("生成完成后的图片或视频会显示在这里，支持播放、缩放、保存", "Muted2")
         stage_head.addWidget(self.stage_hint, 1)
         sv.addLayout(stage_head)
+        # 目标素材（可选）：本地生成流程的目标画面；API 生成时可不填
+        target_row = QHBoxLayout()
+        target_row.setSpacing(T.SPACE_S)
+        self.target_thumb = FrameCanvas("目标首帧", min_height=84, role="thumb")
+        self.target_thumb.setMaximumWidth(150)
+        target_row.addWidget(self.target_thumb)
+        self.row_target = PathRow(
+            "目标素材（可选）", "", "file",
+            "图片或视频 (*.jpg *.jpeg *.png *.webp *.bmp *.mp4 *.mov *.mkv *.avi)")
+        self.row_target.edit.setPlaceholderText(
+            "本地生成：要处理的图片或视频（视频会逐帧处理）；API 生成可不填")
+        target_row.addWidget(self.row_target, 1)
+        sv.addLayout(target_row)
         sv.addWidget(self.stage_preview, 1)
 
-        # ---- 底部操作条：主操作、取消、输出目录、进度与状态 ----
+        # 结果摘要（挂在舞台底部，属于最终效果窗口的一部分）
+        self.res_card = Card("最终效果")
+        self.res_text = label("还没有结果", "PageSub", wrap=True)
+        self.res_card.box.addWidget(self.res_text)
+        btns = QHBoxLayout()
+        btns.setSpacing(T.SPACE_S)
+        self.btn_result = QPushButton("打开结果")
+        self.btn_result.setObjectName("Ghost")
+        self.btn_result.clicked.connect(self._open_result)
+        self.btn_report = QPushButton("打开报告")
+        self.btn_report.setObjectName("Ghost")
+        self.btn_report.clicked.connect(self._open_report)
+        self.btn_diag = QPushButton("诊断这次任务")
+        self.btn_diag.setObjectName("Ghost")
+        self.btn_diag.setToolTip("让本地 AI 读任务台账，解释哪里出了问题、下一步怎么办")
+        self.btn_diag.clicked.connect(self._diagnose)
+        for b in (self.btn_result, self.btn_report, self.btn_diag):
+            b.setEnabled(False)
+            btns.addWidget(b)
+        btns.addStretch(1)
+        self.res_card.box.addLayout(btns)
+        deep_row = QHBoxLayout()
+        deep_row.setSpacing(T.SPACE_S)
+        self.btn_deep = QPushButton("AI 深度优化")
+        self.btn_deep.setObjectName("Primary")
+        self.btn_deep.setToolTip(
+            "让大模型自己调用工具（重新融合、补修复、换背景等）继续优化当前结果")
+        self.btn_deep.setEnabled(False)
+        self.btn_deep.clicked.connect(self._deep_optimize)
+        deep_row.addWidget(self.btn_deep)
+        deep_row.addStretch(1)
+        self.chk_model_opt = QCheckBox("允许大模型调用工具优化")
+        self.chk_model_opt.setChecked(bool(settings.get("ai_optimize_use_model", False)))
+        self.chk_model_opt.setToolTip(
+            "开启后，图片任务在导出前会追加一轮大模型工具调用；工具与参数仍受策略层审计")
+        self.chk_model_opt.toggled.connect(
+            lambda on: settings.set("ai_optimize_use_model", bool(on)))
+        deep_row.addWidget(self.chk_model_opt)
+        self.res_card.box.addLayout(deep_row)
+        sv.addWidget(self.res_card)
+
+        # ---- 底部操作条：生成方案 / 确认并生成 / 取消 / 输出目录 / 进度 ----
         action = StudioActionBar()
         self.btn_run = QPushButton("生成方案")
         self.btn_run.setObjectName("Primary")
         self.btn_run.setMinimumHeight(38)
+        self.btn_run.setToolTip("先用基础分析 AI 生成方案；确认无误后再点「确认并生成」")
         self.btn_run.clicked.connect(self._start)
         action.add(self.btn_run, 2)
-        self.btn_execute = QPushButton("确认并执行")
+        self.btn_execute = QPushButton("确认并生成")
         self.btn_execute.setObjectName("Primary")
         self.btn_execute.setMinimumHeight(38)
-        self.btn_execute.setToolTip("方案确认无误后点这里，开始实际换脸处理")
+        self.btn_execute.setToolTip("方案确认无误后点这里，开始实际生成")
         self.btn_execute.clicked.connect(self._start)
         self.btn_execute.hide()
         action.add(self.btn_execute, 2)
@@ -531,93 +599,16 @@ class AiPage(BasePage):
         self.area = shell.scroll
         self.v.addWidget(shell)
 
-        # 方案（左栏）：只做解释与确认，不重复放执行按钮
-        plan_card = Card("方案生成", "方案生成后点底部「确认并执行」才开始处理")
-        self.plan_human = label("还没有方案", "PageSub", wrap=True)
-        plan_card.box.addWidget(self.plan_human)
-        self.question_box = QWidget()
-        qlay = QVBoxLayout(self.question_box)
-        qlay.setContentsMargins(0, 4, 0, 0)
-        qlay.setSpacing(6)
-        self.question_label = label("", "PageSub", wrap=True)
-        qlay.addWidget(self.question_label)
-        qrow2 = QHBoxLayout()
-        self.answer = QLineEdit()
-        self.answer.setPlaceholderText("补充你的选择或要求，例如：仍然继续 / 换成另一张素材")
-        self.btn_answer = QPushButton("补充后重新分析")
-        self.btn_answer.setObjectName("Ghost")
-        self.btn_answer.clicked.connect(self._answer_questions)
-        qrow2.addWidget(self.answer, 1)
-        qrow2.addWidget(self.btn_answer)
-        qlay.addLayout(qrow2)
-        self.question_box.hide()
-        plan_card.box.addWidget(self.question_box)
-        self.plan_view = QPlainTextEdit()
-        self.plan_view.setReadOnly(True)
-        self.plan_view.setMinimumHeight(120)
-        self.plan_view.setPlaceholderText("方案参数会显示在这里")
-        self.plan_view.hide()
-        plan_card.box.addWidget(self.plan_view)
-        self.btn_plan_detail = QPushButton("查看技术参数")
-        self.btn_plan_detail.setObjectName("Ghost")
-        self.btn_plan_detail.setCheckable(True)
-        self.btn_plan_detail.toggled.connect(self.plan_view.setVisible)
-        plan_card.box.addWidget(self.btn_plan_detail)
-        rail_lay.addWidget(plan_card)
-
-        # 日志（左栏，限高；完整过程仍写日志文件）
-        log_card = Card("执行过程")
-        self.log_view = QPlainTextEdit()
-        self.log_view.setReadOnly(True)
-        self.log_view.setMinimumHeight(96)
-        self.log_view.setMaximumHeight(160)
-        log_card.box.addWidget(self.log_view)
-        rail_lay.addWidget(log_card)
-
-        # 结果摘要（左栏）；画面在中央舞台的「最终输出」页
-        self.res_card = Card("处理结果")
-        self.res_text = label("还没有结果", "PageSub", wrap=True)
-        self.res_card.box.addWidget(self.res_text)
-        btns = QHBoxLayout()
-        btns.setSpacing(T.SPACE_S)
-        self.btn_result = QPushButton("打开结果")
-        self.btn_result.setObjectName("Ghost")
-        self.btn_result.clicked.connect(self._open_result)
-        self.btn_report = QPushButton("打开报告")
-        self.btn_report.setObjectName("Ghost")
-        self.btn_report.clicked.connect(self._open_report)
-        self.btn_diag = QPushButton("诊断这次任务")
-        self.btn_diag.setObjectName("Ghost")
-        self.btn_diag.setEnabled(False)
-        self.btn_diag.setToolTip("让本地 AI 读任务台账，解释哪里出了问题、下一步怎么办")
-        self.btn_diag.clicked.connect(self._diagnose)
-        for b in (self.btn_result, self.btn_report, self.btn_diag):
-            b.setEnabled(False)
-            btns.addWidget(b)
-        btns.addStretch(1)
-        self.res_card.box.addLayout(btns)
-
-        # 深度优化与开关单独一行：窄栏里不跟上面三个按钮挤在一起
-        deep_row = QHBoxLayout()
-        deep_row.setSpacing(T.SPACE_S)
-        self.btn_deep = QPushButton("AI 深度优化")
-        self.btn_deep.setObjectName("Primary")
-        self.btn_deep.setToolTip(
-            "让大模型自己调用工具（重新融合、补修复、换背景等）继续优化当前结果")
-        self.btn_deep.setEnabled(False)
-        self.btn_deep.clicked.connect(self._deep_optimize)
-        deep_row.addWidget(self.btn_deep)
-        deep_row.addStretch(1)
-        self.chk_model_opt = QCheckBox("允许大模型调用工具优化")
-        self.chk_model_opt.setChecked(bool(settings.get("ai_optimize_use_model", False)))
-        self.chk_model_opt.setToolTip(
-            "开启后，图片任务在导出前会追加一轮大模型工具调用；工具与参数仍受策略层审计")
-        self.chk_model_opt.toggled.connect(
-            lambda on: settings.set("ai_optimize_use_model", bool(on)))
-        deep_row.addWidget(self.chk_model_opt)
-        self.res_card.box.addLayout(deep_row)
-        rail_lay.addWidget(self.res_card)
-        rail_lay.addStretch(1)
+        # 预览/结果都在中央舞台；左栏缩略图只做快速确认
+        self.row_source.edit.editingFinished.connect(self._update_media_preview)
+        self.row_target.edit.editingFinished.connect(self._update_media_preview)
+        # 「浏览」写入路径只触发 textChanged；如果只监听 editingFinished，
+        # 选完文件要等回车/失焦才刷新预览。这里做 180ms 防抖，兼顾手输路径。
+        self._media_preview_timer = QTimer(self)
+        self._media_preview_timer.setSingleShot(True)
+        self._media_preview_timer.timeout.connect(self._update_media_preview)
+        self.row_source.changed.connect(lambda _v: self._media_preview_timer.start(180))
+        self.row_target.changed.connect(lambda _v: self._media_preview_timer.start(180))
 
         # ---- 运行态初始化（只能执行一次；以前误放在 resizeEvent 里会重置任务状态）----
         self._sync_ai_btn(True)
@@ -627,20 +618,40 @@ class AiPage(BasePage):
         self._worker: _Worker | None = None
         self._preview_worker: _PreviewWorker | None = None
         self._preview: dict | None = None
-        self._preview_key = ""
+        self._preview_key = None
         self._force_restore = False
         self._resume_worker: _ResumeWorker | None = None
         self._opt: _OptWorker | None = None
+        self._api_worker = None
+        self._enhance_worker = None
         self._resume_items: list[dict] = []
         self._ai_job = None
         self._resume_job = None
+        self._busy = False
+        self._loading_spins = False
+        self.person_checks: dict[int, QCheckBox] = {}
+        self.person_flow = QHBoxLayout()
+        self.person_hint = label("", "Muted2", wrap=True)
+        self._person_owner = ""
         self._refresh_ai_pill()
+        self._refresh_image_ai_list()
         self._refresh_resume()
         self._sync_persons()
+        self._update_media_preview()
         try:
             self.mw.jobs.changed.connect(self._on_job_changed)
         except Exception:
             pass
+
+    @staticmethod
+    def _engine_tooltip(d: dict) -> str:
+        model = d.get("model_version") or ""
+        sha = (d.get("sha256") or "")[:12]
+        return (f"{d['desc']}｜版本 {d.get('version') or '-'}"
+                + (f"｜模型 {model}" if model else "")
+                + (f"｜SHA {sha}…" if sha else "")
+                + f"｜可热更换 {'是' if d.get('hot_swap') else '否'}"
+                + f"｜许可 {d.get('license') or '-'}｜{d.get('block_reason') or d['reason']}")
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -650,19 +661,121 @@ class AiPage(BasePage):
 
     # ------------------------------------------------------------------
     def _sync_ai_btn(self, on: bool) -> None:
-        self.chk_ai.setText("使用 AI 规划（开）" if on else "使用 AI 规划（关，走规则}")
+        self.chk_ai.setText("使用基础分析 AI 规划（开）" if on else "使用基础分析 AI 规划（关，走规则）")
         # 切换 AI 规划模式
         if on:
-            # 开启 AI 规划：使用 llama.cpp 本地推理或 API 模式
-            from ..ai import llama_cpp_client as ollama_client
             available, msg = ollama_client.available()
             if available:
-                self.status.setText("AI 规划就绪，使用 llama.cpp 本地推理")
+                self.status.setText("基础分析 AI 就绪：llama.cpp 本地推理")
             else:
-                self.status.setText(f"AI 规划不可用: {msg}；将使用规则引擎")
+                self.status.setText(f"基础分析 AI 未就绪：{msg}；先用规则引擎生成方案")
         else:
-            # 关闭 AI 规划：使用传统规则引擎
             self.status.setText("已切换至规则引擎模式")
+
+    # ------------------------------------------------------------------
+    # 做图 AI 选择列表：6 个选项，API（需密钥激活）/ 本地（需下载模型）
+    # ------------------------------------------------------------------
+    def _refresh_image_ai_list(self) -> None:
+        """刷新 6 个做图 AI 的选中态与状态提示。"""
+        kind, key = image_ai.selected()
+        api_status = image_ai.api_status()
+        local_status = image_ai.local_status()
+        for name, btn in getattr(self, "ai_type_buttons", {}).items():
+            info = api_status.get(name) or {}
+            btn.blockSignals(True)
+            btn.setChecked(kind == "api" and name == key)
+            btn.blockSignals(False)
+            btn.setText(f"{info.get('label') or name}"
+                        + (" ✔已激活" if info.get("activated") else ""))
+        for name, pair in getattr(self, "ai_local_buttons", {}).items():
+            btn, dbtn = pair
+            info = local_status.get(name) or {}
+            btn.blockSignals(True)
+            btn.setChecked(kind == "local" and name == key)
+            btn.blockSignals(False)
+            btn.setText(f"{info.get('label') or name}"
+                        + (" ✔已安装" if info.get("installed") else ""))
+            dbtn.setText("已安装" if info.get("installed") else "一键下载")
+        if hasattr(self, "api_key_box"):
+            self.api_key_box.setVisible(kind == "api")
+        if hasattr(self, "api_key_status"):
+            self.api_key_status.setText(image_ai.masked_key(key))
+        ok, msg = image_ai.readiness(key)
+        if hasattr(self, "ai_select_status"):
+            self.ai_select_status.setText(("已就绪：" if ok else "未就绪：") + msg)
+        if hasattr(self, "api_key_status"):
+            api = image_ai.get_api(key)
+            if api:
+                self.api_key_edit.setPlaceholderText(
+                    f"粘贴 {api.label}（{api.provider} 接口）API 密钥；激活后加密保存，界面不回显")
+
+    def _selected_image_ai(self) -> str:
+        return image_ai.selected()[1]
+
+    def _on_ai_type_selected(self, key: str) -> None:
+        image_ai.set_selected("api", key)
+        self._refresh_image_ai_list()
+
+    def _on_local_model_selected(self, key: str) -> None:
+        image_ai.set_selected("local", key)
+        self._refresh_image_ai_list()
+
+    def _activate_api_key(self) -> None:
+        key = self._selected_image_ai()
+        api = image_ai.get_api(key)
+        if not api:
+            QMessageBox.information(self, "作图 AI", "请先在列表中选择一个 API 接口类型的作图 AI。")
+            return
+        secret = self.api_key_edit.text().strip()
+        if not secret:
+            QMessageBox.information(self, "缺少 API 密钥", "请先粘贴 API 密钥，再点击「激活」。")
+            return
+        self.btn_api_activate.setEnabled(False)
+        self.btn_api_activate.setText("测试中…")
+        QApplication.processEvents()
+        try:
+            ok, msg = image_ai.activate_api(key, secret)
+        finally:
+            self.btn_api_activate.setEnabled(True)
+            self.btn_api_activate.setText("激活")
+        if ok:
+            self.api_key_edit.clear()
+            self.mw.status_message(msg)
+            QMessageBox.information(self, "已激活", msg)
+        else:
+            QMessageBox.warning(self, "激活失败", msg)
+        self._refresh_image_ai_list()
+
+    def _on_local_model_download(self, key: str) -> None:
+        model = model_download.get(key)
+        if not model:
+            return
+        image_ai.set_selected("local", key)
+        self._refresh_image_ai_list()
+        installed = model_download.is_installed(key)
+        check = model_download.hardware_check(key)
+        lines = [
+            f"{model.label}：{model.components_text}",
+            f"最低运行模型配置：{model.min_config_text}",
+            f"项目总运行配置提示：{model.total_config_text}",
+            check.get("detail", ""),
+        ]
+        for w in check.get("warnings") or []:
+            lines.append("⚠ " + w)
+        if installed:
+            lines.append("当前状态：已安装并校验通过，可用于生成。")
+        else:
+            lines.append("点击「一键下载」后在后台下载模型，完成后自动校验 SHA256。")
+        if not QMessageBox.question(
+                self, "本地 YL 模型配置提示", "\n".join(x for x in lines if x),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes if check.get("ok") else QMessageBox.StandardButton.No
+        ) == QMessageBox.StandardButton.Yes:
+            return
+        if installed:
+            return
+        from .model_download_dialog import start_local_model_download
+        start_local_model_download(self, self.mw, key)
 
     def _sync_spins_to_scene(self, _value: float = 0.0) -> None:
         """把 AI 页的阈值/羽化写回当前场景，避免两套参数各说各话。"""
@@ -843,6 +956,7 @@ class AiPage(BasePage):
         self._fill_rows_from_scene()
         self._load_spins_from_scene()
         self._refresh_ai_pill()
+        self._refresh_image_ai_list()
         self._refresh_resume()
         self._sync_persons()
         self._update_media_preview()
@@ -874,8 +988,9 @@ class AiPage(BasePage):
             self.ai_license_hint.setStyleSheet("color:#8B99AC;")
             if not self._ai_busy() and not (self._preview or {}).get("questions"):
                 self.btn_run.setEnabled(True)
-                if self.btn_run.text() in ("许可限制下已禁用", "生成方案"):
-                    self.btn_run.setText("生成方案")
+                if self.btn_run.text() in ("许可限制下已禁用", "生成方案", "确认并生成"):
+                    pending = bool(self._preview) and not (self._preview or {}).get("questions")
+                    self.btn_run.setText("确认并生成" if pending else "生成方案")
 
     def _refresh_resume(self) -> None:
         self._resume_items = assistant.find_resumable(str(OUTPUTS_DIR))
@@ -907,11 +1022,13 @@ class AiPage(BasePage):
         return None
 
     def _sync_persons(self) -> None:
+        """v6.0.0：不再提供手动勾选人物，按画面里全部人脸自动处理。
+
+        保留 ``person_checks`` / ``person_flow`` / ``person_hint`` 以兼容
+        历史调用与自测脚本；界面不显示勾选框。
+        """
         path = self.row_target.value().strip()
         owner = os.path.normcase(os.path.abspath(path)) if path else ""
-        # 同一目标素材刷新时保留已有勾选；换了素材才清空，避免把别人的人 id 套过来
-        keep = ({pid for pid, cb in self.person_checks.items() if cb.isChecked()}
-                if owner == self._person_owner else set())
         for cb in self.person_checks.values():
             self.person_flow.removeWidget(cb)
             cb.deleteLater()
@@ -921,18 +1038,11 @@ class AiPage(BasePage):
         persons = sorted((rec or {}).get("persons") or [],
                          key=lambda p: int(p.get("pid") or 0))
         if not persons:
-            self.person_hint.setText("当前素材不在项目里（或还没分析人物）：按画面里全部人脸处理")
-            return
-        self.person_hint.setText("勾选后只换这些人；不勾 = 全部人脸。人物来自项目分析结果")
-        for p in persons:
-            pid = int(p.get("pid") or 0)
-            cb = QCheckBox(f"人物 {pid:02d}")
-            cb.setToolTip(os.path.basename(p.get("thumb", "")) or "项目人物缩略图")
-            cb.setChecked(pid in keep)
-            cb.setEnabled(not getattr(self, "_busy", False))
-            cb.toggled.connect(lambda _=False: self._refresh_cost_hint())
-            self.person_flow.insertWidget(self.person_flow.count() - 1, cb)
-            self.person_checks[pid] = cb
+            self.person_hint.setText(
+                "参考照片会自动识别人脸并裁出大头照；目标画面按全部人脸自动处理")
+        else:
+            self.person_hint.setText(
+                f"自动识别到 {len(persons)} 个人物：生成时按画面里全部人脸自动处理")
         self._refresh_cost_hint()
 
     def _person_thumbs(self) -> dict[int, str]:
@@ -1006,7 +1116,9 @@ class AiPage(BasePage):
     def _ai_busy(self) -> bool:
         return bool(self._worker and self._worker.isRunning()) or bool(
             self._resume_worker and self._resume_worker.isRunning()) or bool(
-            self._preview_worker and self._preview_worker.isRunning()) or any(
+            self._preview_worker and self._preview_worker.isRunning()) or bool(
+            self._api_worker and self._api_worker.isRunning()) or bool(
+            self._enhance_worker and self._enhance_worker.isRunning()) or any(
             getattr(j, "status", "") in ("排队中", "处理中")
             for j in getattr(self.mw, "jobs").jobs)
 
@@ -1055,25 +1167,55 @@ class AiPage(BasePage):
                 bool(self._force_restore), self._restore_requested(),
                 tuple(sorted(self._person_thumbs().items())))
 
+    def _effective_inputs(self) -> tuple[str, str, str]:
+        """v6.0.0 输入合并：参考照片可选、目标素材可选，返回 (src, tgt, 模式)。
+
+        模式：
+        - ``swap``：参考照片 + 目标素材都有 → 本地换脸合成；
+        - ``enhance``：只给了参考照片或只给了目标素材 → 对素材做增强/修复生成；
+        - ``api``：只有文字描述 → 走 API 类型作图 AI 生成。
+        """
+        src = self.row_source.value().strip()
+        tgt = self.row_target.value().strip()
+        src_ok = bool(src) and os.path.exists(src)
+        tgt_ok = bool(tgt) and os.path.exists(tgt)
+        if src_ok and tgt_ok:
+            return src, tgt, "swap"
+        if src_ok:
+            return src, src, "enhance"
+        if tgt_ok:
+            return tgt, tgt, "enhance"
+        return "", "", "api"
+
     @button_guard("ai_start", cooldown_ms=1000)
     def _start(self) -> None:
         block = models.model_block_reason("inswapper") or models.model_block_reason("arcface")
         if block:
             QMessageBox.warning(self, "许可限制", block)
             return
+        text = self.req.text().strip()
+        if not text:
+            QMessageBox.warning(self, "缺少文字描述", "请在「文字描述输入窗口」写下要做的事。")
+            return
+        src, tgt, mode = self._effective_inputs()
+        if mode == "api":
+            # 只有文字描述：直接用 API 类型作图 AI 生成
+            kind, key = image_ai.selected()
+            if kind != "api":
+                QMessageBox.warning(
+                    self, "缺少素材",
+                    "本地生成流程需要参考照片或目标素材；只写文字时请选择 API 类型作图 AI。")
+                return
+            self._generate_with_api(key, text)
+            return
         # 模型就绪检查：未就绪时弹引导对话框，跳转设置页检查随包模型
         if not require_model_ready(self, self.mw.engine,
                                    lambda: self.mw.navigate("settings")):
             return
-        src = self.row_source.value()
-        tgt = self.row_target.value()
-        if not src or not os.path.exists(src):
-            QMessageBox.warning(self, "缺少来源照片", "请先选择一张作为身份来源的照片。")
-            return
-        if not tgt or not os.path.exists(tgt):
-            QMessageBox.warning(self, "缺少目标素材", "请选择要处理的图片或视频。")
-            return
-        problem = self._check_inputs(src, tgt)
+        if mode == "swap":
+            problem = self._check_inputs(src, tgt)
+        else:
+            problem = self._check_single_material(src)
         if problem:
             QMessageBox.warning(self, "素材检查未通过", problem)
             return
@@ -1084,13 +1226,88 @@ class AiPage(BasePage):
             return
 
         key = self._preview_signature(src, tgt)
-        # 第一次只生成方案，不执行；用户可改阈值/羽化，再点“确认并执行”
+        # 第一次只生成方案，不执行；用户可改阈值/羽化，再点“确认并生成”
         if not self._preview or self._preview_key != key:
             self._preview = None
             self._preview_key = key
             self._do_preview(src, tgt, key)
             return
         self._execute_preview(src, tgt)
+
+    def _check_single_material(self, path: str) -> str:
+        """单素材（只有参考照片或只有目标素材）格式与可写性检查。"""
+        ext = Path(path).suffix.lower()
+        if ext not in IMAGE_EXT + VIDEO_EXT:
+            return (f"素材格式不支持：{ext or '（无扩展名）'}。"
+                    "请用 JPG / PNG / WEBP / BMP，或 MP4 / MOV / MKV / AVI。")
+        try:
+            os.makedirs(OUTPUTS_DIR, exist_ok=True)
+            probe = Path(OUTPUTS_DIR) / ".write_test"
+            probe.write_text("ok", "utf-8")
+            probe.unlink()
+        except Exception as exc:
+            return f"输出目录不可写：{exc}。请检查磁盘空间或权限。"
+        return ""
+
+    def _generate_with_api(self, key: str, text: str) -> None:
+        """只有文字描述时：用 API 类型作图 AI 直接生成图片。"""
+        ok, msg = image_ai.readiness(key)
+        if not ok:
+            QMessageBox.warning(
+                self, "作图 AI 未就绪",
+                msg + "\n\n请在「做图 AI 选择列表」填写密钥并点击「激活」。")
+            return
+        if self._ai_busy():
+            QMessageBox.information(self, "任务队列正忙", "当前有任务在运行或排队，请稍候。")
+            return
+        api = image_ai.get_api(key)
+        os.makedirs(OUTPUTS_DIR, exist_ok=True)
+        self._lock_inputs(True)
+        self.log_view.clear()
+        self.bar.setValue(0)
+        self.btn_run.setEnabled(False)
+        self.btn_cancel.setEnabled(False)
+        self.status.setText(f"正在调用 {api.label if api else key} 生成……")
+        self.log_view.appendPlainText(f"作图 AI：{api.label if api else key}（{api.provider if api else ''} 接口）")
+        self._api_worker = _ApiGenWorker(key, text, str(OUTPUTS_DIR), self)
+        self._api_worker.done.connect(self._on_api_done)
+        self._api_worker.failed.connect(self._on_api_failed)
+        self._api_worker.start()
+
+    def _on_api_done(self, ok: bool, msg: str) -> None:
+        self._api_worker = None
+        self._lock_inputs(False)
+        self.btn_run.setEnabled(True)
+        if not ok:
+            self._on_api_failed(msg)
+            return
+        out = msg
+        self.bar.setValue(100)
+        self._result = {"output": out, "kind": "image", "api": True}
+        self.res_text.setText(f"最终效果：{Path(out).name}\n生成方式：API 类型作图 AI")
+        if out and os.path.exists(out):
+            self.stage_preview.show_output(out, "最终效果")
+            self.stage_preview.tabs.setCurrentIndex(2)
+            self.res_img.show()
+        self.btn_result.setEnabled(bool(out))
+        self.log_view.appendPlainText(f"生成完成：{Path(out).name}")
+        self.status.setText(f"生成完成：{Path(out).name}")
+        self.mw.status_message(f"AI 自动合成完成：{Path(out).name}")
+        try:
+            self.mw.register_output("image", out, "AI自动合成工作台｜API 生成", "final")
+        except Exception as exc:
+            self.log_view.appendPlainText(f"登记输出历史失败：{exc}")
+        self._refresh_image_ai_list()
+
+    def _on_api_failed(self, msg: str) -> None:
+        self._api_worker = None
+        self._lock_inputs(False)
+        self.bar.setValue(0)
+        self.btn_run.setEnabled(True)
+        self.status.setText("API 生成失败，请查看提示")
+        self.log_view.appendPlainText(f"API 生成失败：{msg}")
+        QMessageBox.warning(self, "生成失败", msg)
+
 
     def _do_preview(self, src: str, tgt: str, key: tuple) -> None:
         self._lock_inputs(True)
@@ -1143,8 +1360,8 @@ class AiPage(BasePage):
                 self.btn_execute.hide()
             else:
                 self.btn_run.setEnabled(True)
-                # 只保留底部操作条这一个主按钮，避免同屏两个「确认并执行」
-                self.btn_run.setText("确认并执行")
+                # 只保留底部操作条这一个主按钮，避免同屏两个「确认并生成」
+                self.btn_run.setText("确认并生成")
                 self.btn_execute.hide()
             return
         self.question_label.setText("先确认这几件事：\n· " + "\n· ".join(questions))
@@ -1215,6 +1432,24 @@ class AiPage(BasePage):
             QMessageBox.information(self, "还缺确认", "请先回答方案里的问题，再确认执行。")
             self.question_box.show()
             return
+        # v6.0.0：确认并生成前必须确认所选作图 AI 已就绪（API 已激活 / 本地模型已安装）
+        kind, ai_key = image_ai.selected()
+        ready, ready_msg = image_ai.readiness(ai_key)
+        if not ready:
+            if kind == "api":
+                QMessageBox.warning(
+                    self, "作图 AI 未就绪",
+                    ready_msg + "\n\n请在「做图 AI 选择列表」填写密钥并点击「激活」。")
+            else:
+                QMessageBox.warning(
+                    self, "本地模型未安装",
+                    ready_msg + "\n\n请在做图 AI 选择列表点击「一键下载」，下载并校验通过后再生成。")
+            return
+        self.log_view.appendPlainText(f"作图 AI：{ready_msg}")
+        _mode = "swap" if os.path.abspath(src) != os.path.abspath(tgt) else "enhance"
+        if _mode == "enhance":
+            self._run_enhance(src)
+            return
         plan["threshold"] = float(self.spin_threshold.value())
         for s in plan.get("steps") or []:
             if s.get("engine") in ("swap_faces", "blend_fusion"):
@@ -1269,6 +1504,66 @@ class AiPage(BasePage):
             return
         self.status.setText("已确认方案，任务已加入统一队列，轮到后开始执行……")
         self.btn_cancel.setEnabled(True)
+
+    def _run_enhance(self, path: str) -> None:
+        """单素材（只有参考照片或只有目标素材）：用本地 AI 做增强/修复生成。"""
+        if self._enhance_worker is not None and self._enhance_worker.isRunning():
+            return
+        os.makedirs(OUTPUTS_DIR, exist_ok=True)
+        self._lock_inputs(True)
+        self.log_view.clear()
+        self.log_view.appendPlainText("本地生成：仅提供一项素材，对素材执行增强 / 修复 / 质评")
+        self.bar.setValue(0)
+        self.btn_run.setText("生成中…")
+        self.btn_run.setEnabled(False)
+        self.btn_execute.hide()
+        self._result = {}
+        self.status.setText("本地生成中：增强 / 修复素材……")
+        self.plan_view.setPlainText(json.dumps(
+            {"mode": "enhance", "material": Path(path).name,
+             "request": self.req.text().strip()}, ensure_ascii=False, indent=2))
+        self._enhance_worker = _OptWorker(
+            path, source_path=path, goal=self.req.text().strip() or "让结果更清晰自然",
+            out_dir=str(OUTPUTS_DIR), use_ai=bool(self.chk_ai.isChecked()), parent=self)
+        self._enhance_worker.progress.connect(self._on_progress)
+        self._enhance_worker.done.connect(self._on_enhance_done)
+        self._enhance_worker.failed.connect(self._on_enhance_failed)
+        self._enhance_worker.start()
+
+    def _on_enhance_done(self, res: dict) -> None:
+        self._enhance_worker = None
+        self._lock_inputs(False)
+        self.bar.setValue(100)
+        self.btn_run.setText("确认并生成")
+        self.btn_run.setEnabled(True)
+        out = str(res.get("output") or "")
+        note = str(res.get("note") or "")
+        if not out and self._preview:
+            out = str(self.row_source.value() or self.row_target.value())
+        self._result = {**res, "output": out, "kind": "image"}
+        self.res_text.setText(f"最终效果：{Path(out).name if out else '未生成'}\n本地生成说明：{note}")
+        if out and os.path.exists(out):
+            self.stage_preview.show_output(out, "最终效果")
+            self.stage_preview.tabs.setCurrentIndex(2)
+            self.res_img.show()
+            try:
+                self.mw.register_output("image", out, "AI自动合成工作台｜本地生成", "final")
+            except Exception as exc:
+                self.log_view.appendPlainText(f"登记输出历史失败：{exc}")
+        self.btn_result.setEnabled(bool(out))
+        self.status.setText("生成完成")
+        self.log_view.appendPlainText(f"本地生成完成：{note}")
+        self._refresh_image_ai_list()
+
+    def _on_enhance_failed(self, msg: str) -> None:
+        self._enhance_worker = None
+        self._lock_inputs(False)
+        self.bar.setValue(0)
+        self.btn_run.setText("确认并生成")
+        self.btn_run.setEnabled(True)
+        self.status.setText("本地生成失败")
+        self.log_view.appendPlainText(f"本地生成失败：{msg}")
+        QMessageBox.warning(self, "生成失败", msg)
 
     def _on_progress(self, pct: int, msg: str) -> None:
         self.bar.setValue(pct)

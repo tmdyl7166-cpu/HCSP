@@ -8,7 +8,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.ai import assistant, ollama_client, planner  # noqa: E402
+from app.ai import assistant, llama_cpp_client, planner  # noqa: E402
 from app.engines import registry  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,12 +21,12 @@ def main() -> int:
         flag = "就绪" if d["available"] else f"不可用：{d['reason']}"
         print(f"{d['id']:16s} {d['name']:6s} {flag:20s} {d['desc']}")
 
-    ok, msg = ollama_client.available()
-    print(f"\nOllama：{msg}")
+    ok, msg = llama_cpp_client.available()
+    print(f"\n基础分析 AI（llama.cpp）：{msg}")
     if ok:
         t0 = time.time()
         print("预热模型……", end="", flush=True)
-        sec = ollama_client.warmup()
+        sec = llama_cpp_client.warmup()
         print(f" {sec}s（总 {time.time() - t0:.1f}s）")
 
     src = os.path.join(ROOT, "assets", "demo", "source_face.jpg")

@@ -42,8 +42,8 @@ from .timeline import TimelineWidget
 
 NAV = [
     ("overview", "项目概览"),
-    ("ai", "AI智能合成工作台"),
-    ("ar", "AR手动合成"),
+    ("ai", "AI 自动合成工作台"),
+    ("ar", "AR 自动合成"),
     ("outputs", "成果内容"),
     ("camera", "虚拟摄像头"),
     ("settings", "系统设置"),

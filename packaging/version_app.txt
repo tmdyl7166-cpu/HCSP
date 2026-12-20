@@ -1,7 +1,7 @@
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(5, 2, 2, 0),
-    prodvers=(5, 2, 2, 0),
+    filevers=(6, 0, 0, 0),
+    prodvers=(6, 0, 0, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -14,11 +14,11 @@ VSVersionInfo(
       StringTable('080404b0', [
         StringStruct('CompanyName', 'NightSpirit Studio'),
         StringStruct('FileDescription', '夜灵 AI Face Studio'),
-        StringStruct('FileVersion', '5.2.2.0'),
+        StringStruct('FileVersion', '6.0.0.0'),
         StringStruct('InternalName', 'NightSpiritAIFaceStudio'),
         StringStruct('OriginalFilename', '夜灵 AI Face Studio.exe'),
         StringStruct('ProductName', '夜灵 AI Face Studio'),
-        StringStruct('ProductVersion', '5.2.2.0')
+        StringStruct('ProductVersion', '6.0.0.0')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [2052, 1200])])

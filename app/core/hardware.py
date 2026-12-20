@@ -243,4 +243,37 @@ def recommendation(has_cloud_key: bool) -> Recommendation:
 
 def short_line(has_cloud_key: bool) -> str:
     rec = recommendation(has_cloud_key)
+
+
+def fits_generation(min_ram_gb: float, min_vram_gb: float, disk_free_gb: float = 0.0,
+                    min_disk_gb: float = 0.0,
+                    profile: HardwareProfile | None = None) -> dict:
+    """v6.0.0：本地生成型模型（FLUX/Wan）的最低配置检测辅助。
+
+    只回答“这台电脑是否达到最低运行配置”，不替用户决定是否下载；
+    返回 ``{ok, title, detail, warnings, profile}``，界面据此给出中文提示。
+    """
+    p = profile or detect()
+    warnings: list[str] = []
+    ram = float(p.ram_gb or 0)
+    vram = float(p.vram_gb or 0)
+    if ram and ram < float(min_ram_gb or 0):
+        warnings.append(f"内存 {ram:.1f} GB 低于最低要求 {min_ram_gb:.0f} GB")
+    if vram and vram < float(min_vram_gb or 0):
+        warnings.append(f"显存 {vram:.1f} GB 低于最低要求 {min_vram_gb:.0f} GB")
+    if not p.cuda and vram <= 0 and float(min_vram_gb or 0) > 0:
+        warnings.append("未检测到 NVIDIA 显卡加速，生成速度会很慢")
+    if disk_free_gb and min_disk_gb and disk_free_gb < float(min_disk_gb):
+        warnings.append(f"磁盘剩余 {disk_free_gb:.1f} GB 低于最低要求 {min_disk_gb:.0f} GB")
+    ok = not warnings
+    return {
+        "ok": ok,
+        "title": "满足最低配置" if ok else "配置不足（仍可自行决定）",
+        "detail": (f"{p.summary}；当前磁盘剩余 {disk_free_gb:.1f} GB。"
+                   f"最低要求：内存 {min_ram_gb:.0f} GB / 显存 {min_vram_gb:.0f} GB / "
+                   f"磁盘 {min_disk_gb:.0f} GB。"),
+        "warnings": warnings,
+        "profile": p,
+    }
+
     return f"{rec.title} · {rec.profile.tier_label}配置"

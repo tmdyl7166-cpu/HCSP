@@ -1,24 +1,30 @@
-"""可选的本机 AI 模型预设：官方模型名、体积、硬件门槛与兼容判定。
+"""基础分析 AI 预设：llama.cpp + Qwen3-VL-2B（v6.0.0）。
 
-程序不内置模型，只登记“可安装的选择”。所有模型名与体积都来自 Ollama 官方库；
-界面只展示普通用户能理解的名字和档位，底层 tag 放在详情里，避免用户手抄命令。
+v6.0.0 起彻底移除 Ollama：基础分析 AI 固定为 llama.cpp 本地推理的
+Qwen3-VL-2B（GGUF 量化模型），首次启动自动安装到 ``Models/llama/``。
+本模块只登记这个预设的体积、硬件门槛与兼容判定，界面据此展示
+「是否已安装 / 能否安装 / 可用性」，不触发真实下载。
 
 注意：
-- Molmo 3 官方页面明确写明“目前仅支持 Mac”，Windows 上不能假装可安装；
-- 27B / 31B 不是“下载了就能跑”，必须同时满足内存与磁盘，低配电脑应优先云端；
-- 体积取官方页面给出的上限，磁盘检查再额外留 25% 余量。
+- 模型不随安装包内置（约 4.5 GB），由程序内置下载器按需下载；
+- 下载失败不影响程序启动，AI 自动工作台会提示「基础分析 AI 未就绪」；
+- 所有下载与推理都在本机完成，不上传素材到云端。
 """
 from __future__ import annotations
 
-import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from .hardware import HardwareProfile, detect
+from .paths import MODELS_DIR
 
 # 1 GB = 1024^3，界面与磁盘检查使用同一口径
 GB = 1073741824
+
+# llama.cpp 模型目录（与 app/ai/llama_cpp_client.py 保持一致）
+LLAMA_MODELS_DIR = MODELS_DIR / "llama"
+QWEN3_VL_2B_FILENAME = "qwen3-vl-2b.Q4_K_M.gguf"
 
 
 @dataclass(frozen=True)
@@ -34,7 +40,6 @@ class LocalModelPreset:
     min_ram_gb: float
     note: str
     platforms: tuple[str, ...] = ("windows", "macos", "linux")
-    min_ollama: str = ""
 
     @property
     def size_text(self) -> str:
@@ -44,7 +49,7 @@ class LocalModelPreset:
 
     @property
     def required_free_gb(self) -> float:
-        """下载前至少要留出的空间：模型体积上限 + 25%（解包与临时文件）。"""
+        """下载前至少要留出的空间：模型体积上限 + 25%（临时文件与解包余量）。"""
         return round(self.size_max_gb * 1.25, 1)
 
     @property
@@ -53,115 +58,23 @@ class LocalModelPreset:
 
     @property
     def config_label(self) -> str:
-        """按基础硬件配置命名，供概览页选择模型时展示（不暴露模型名）。
-
-        例如：i7 集成显卡 + 16G RAM（基础款模型）。
-        """
-        ram = int(self.min_ram_gb)
-        if ram <= 8:
-            hw = "集成显卡 + 8G RAM"
-        elif ram <= 12:
-            hw = "集成显卡 + 12G RAM"
-        elif ram <= 16:
-            hw = "i5/独显 + 16G RAM"
-        else:
-            hw = "i7/独显 + 32G RAM"
-        tier_text = {
-            "低配": "低配模型",
-            "中低配": "中低配模型",
-            "基础款": "基础款模型",
-            "高配": "高配模型",
-        }.get(self.tier, f"{self.tier}模型")
-        return f"{hw}（{tier_text}）"
+        """界面展示名（不暴露底层文件名）。"""
+        return f"基础分析 AI（{self.name} · llama.cpp）"
 
 
-# 用户指定的 7 个档位，顺序即界面顺序。模型 tag 全部来自 Ollama 官方库。
+# v6.0.0：基础分析 AI 只有一个预设，顺序即界面顺序。
 PRESETS: tuple[LocalModelPreset, ...] = (
     LocalModelPreset(
-        key="qwen35_2b",
-        name="Qwen3.5 2B",
-        tier="低配",
-        tag="qwen3.5:2b",
-        size_min_gb=2.7,
-        size_max_gb=3.1,
-        context="256K",
+        key="qwen3vl_2b",
+        name="Qwen3-VL-2B",
+        tier="基础款",
+        tag="qwen3-vl-2b",
+        size_min_gb=4.0,
+        size_max_gb=4.5,
+        context="8K",
         capabilities="文字 + 图片",
         min_ram_gb=8,
-        note="最轻量，适合 8 GB 以上内存；能读懂需求文字和图片，速度优先。",
-    ),
-    LocalModelPreset(
-        key="qwen35_4b",
-        name="Qwen3.5 4B",
-        tier="中低配",
-        tag="qwen3.5:4b",
-        size_min_gb=3.3,
-        size_max_gb=4.0,
-        context="256K",
-        capabilities="文字 + 图片",
-        min_ram_gb=12,
-        note="比 2B 更稳，适合 12 GB 以上内存；日常方案生成够用。",
-    ),
-    LocalModelPreset(
-        key="qwen3vl_8b",
-        name="Qwen3-VL 8B",
-        tier="基础款",
-        tag="qwen3-vl:8b",
-        size_min_gb=6.2,
-        size_max_gb=6.2,
-        context="256K",
-        capabilities="文字 + 图片",
-        min_ram_gb=16,
-        note="视觉理解更强，适合分析素材画面；需要 Ollama 0.12.7 以上。",
-        min_ollama="0.12.7",
-    ),
-    LocalModelPreset(
-        key="molmo3_8b",
-        name="Molmo3 8B",
-        tier="基础款",
-        tag="molmo3:8b",
-        size_min_gb=7.4,
-        size_max_gb=7.4,
-        context="16K",
-        capabilities="文字 + 图片",
-        min_ram_gb=16,
-        note="官方说明目前仅支持 Mac，Windows 暂不能安装；保留为跨平台选项。",
-        platforms=("macos",),
-    ),
-    LocalModelPreset(
-        key="qwen35_9b",
-        name="Qwen3.5 9B",
-        tier="基础款",
-        tag="qwen3.5:9b",
-        size_min_gb=6.6,
-        size_max_gb=7.6,
-        context="256K",
-        capabilities="文字 + 图片",
-        min_ram_gb=16,
-        note="效果与体积平衡，适合 16 GB 以上内存；基础款里的稳妥选择。",
-    ),
-    LocalModelPreset(
-        key="qwen35_27b",
-        name="Qwen3.5 27B",
-        tier="高配",
-        tag="qwen3.5:27b",
-        size_min_gb=17.0,
-        size_max_gb=20.0,
-        context="256K",
-        capabilities="文字 + 图片",
-        min_ram_gb=32,
-        note="需要 32 GB 以上内存；CPU 推理会偏慢，最好有独立显卡。",
-    ),
-    LocalModelPreset(
-        key="gemma4_31b",
-        name="Gemma 4 31B",
-        tier="高配",
-        tag="gemma4:31b",
-        size_min_gb=19.0,
-        size_max_gb=20.0,
-        context="256K",
-        capabilities="文字 + 图片",
-        min_ram_gb=32,
-        note="需要 32 GB 以上内存；31B 稠密模型，低配电脑不建议下载。",
+        note="llama.cpp 本地推理；首次启动自动安装，用于需求理解、参考图片分析与方案生成。",
     ),
 )
 
@@ -174,18 +87,18 @@ def get(key: str) -> LocalModelPreset | None:
 
 
 def by_tag(tag: str) -> LocalModelPreset | None:
-    norm = str(tag or "").strip()
+    norm = str(tag or "").strip().lower()
     for item in PRESETS:
-        if item.tag == norm:
+        if item.tag.lower() == norm:
             return item
     return None
 
 
 def installed(tag: str, names: list[str] | None) -> bool:
-    """已安装判断：完全同名，或同名带量化后缀（如 :q4_K_M）。"""
-    norm = str(tag or "").strip()
+    """已安装判断：完全同名，或同名带量化后缀（如 -q4_K_M）。"""
+    norm = str(tag or "").strip().lower()
     for name in names or []:
-        candidate = str(name or "").strip()
+        candidate = str(name or "").strip().lower()
         if candidate == norm:
             return True
         if candidate.startswith(norm + "-"):
@@ -194,11 +107,12 @@ def installed(tag: str, names: list[str] | None) -> bool:
 
 
 def models_dir() -> Path:
-    """Ollama 的模型目录；优先使用用户显式设置的 OLLAMA_MODELS。"""
-    env = str(os.environ.get("OLLAMA_MODELS", "") or "").strip()
-    if env:
-        return Path(env).expanduser()
-    return Path.home() / ".ollama" / "models"
+    """llama.cpp 模型目录。"""
+    return LLAMA_MODELS_DIR
+
+
+def model_file() -> Path:
+    return models_dir() / QWEN3_VL_2B_FILENAME
 
 
 def free_disk_gb(path: Path | None = None) -> float:
@@ -224,25 +138,26 @@ class Assessment:
     detail: str
 
 
+def _platform_key(os_name: str) -> str:
+    current = (os_name or "").lower()
+    if "win" in current:
+        return "windows"
+    if "darwin" in current or "mac" in current:
+        return "macos"
+    return "linux"
+
+
 def assess(preset: LocalModelPreset, profile: HardwareProfile | None = None,
            free_gb: float | None = None, is_installed: bool = False,
            os_name: str | None = None) -> Assessment:
     """判断这台电脑能不能装、能不能用；不替用户做“偷偷下载”的决定。"""
     p = profile or detect()
-    current_os = (os_name or p.os_name or "").lower()
-    # os_name 可能是 Windows-10-... / Linux / Darwin，按关键字识别
-    if "win" in current_os:
-        platform_key = "windows"
-    elif "darwin" in current_os or "mac" in current_os:
-        platform_key = "macos"
-    else:
-        platform_key = "linux"
-
-    if platform_key not in preset.platforms:
+    if os_name is None:
+        os_name = p.os_name or ""
+    if _platform_key(os_name) not in preset.platforms:
         return Assessment(
             False, False, "err", "当前系统不支持",
-            "官方说明 Molmo 3 目前仅支持 Mac；Windows 上无法安装这个模型，"
-            "可以改用 Qwen3.5 或 Qwen3-VL。")
+            f"{preset.name} 不支持当前系统；请改用 Windows 10/11 x64。")
 
     if free_gb is None:
         free_gb = free_disk_gb()
@@ -250,7 +165,7 @@ def assess(preset: LocalModelPreset, profile: HardwareProfile | None = None,
         return Assessment(
             False, is_installed, "err", "磁盘空间不足",
             f"需要约 {preset.required_free_gb:.1f} GB 可用空间，当前只有 "
-            f"{free_gb:.1f} GB。请先清理磁盘，或改用更小的模型。")
+            f"{free_gb:.1f} GB。请先清理磁盘，或稍后再安装。")
 
     ram = float(p.ram_gb or 0)
     if ram and ram < preset.min_ram_gb:
@@ -262,31 +177,19 @@ def assess(preset: LocalModelPreset, profile: HardwareProfile | None = None,
         return Assessment(
             False, False, "err", "内存不足",
             f"这个模型建议 {preset.min_ram_gb:.0f} GB 内存，当前 {ram:.1f} GB。"
-            "低配电脑建议先用 Qwen3.5 2B，或改用云端 API。")
+            "低配电脑可先只使用本地换脸流程，或关闭其他大型程序后再安装。")
 
-    if preset.min_ram_gb >= 32:
-        return Assessment(
-            True, True, "warn", "高配模型",
-            f"下载后约占 {preset.size_max_gb:.0f} GB 磁盘和 {preset.min_ram_gb:.0f} GB 内存；"
-            "运行时请关闭其他大型程序。")
     if p.tier == "low":
         return Assessment(
             True, True, "warn", "低配可用",
-            f"可以安装，但会占用约 {preset.size_max_gb:.1f} GB 内存；"
-            "如果同时处理视频，建议优先使用云端 API。")
+            f"可以安装（约 {preset.size_text}）；轻量配置下本地分析会偏慢，"
+            "处理视频时建议先关闭其他大型程序。")
     return Assessment(
         True, True, "ok", "适配这台电脑",
-        f"约 {preset.size_text}，运行门槛 {preset.min_ram_gb:.0f} GB 内存，当前配置满足。")
+        f"约 {preset.size_text}，运行门槛 {preset.min_ram_gb:.0f} GB 内存，当前配置满足。"
+        "模型在本机推理，不上传素材到云端。")
 
 
 def recommend(profile: HardwareProfile | None = None) -> LocalModelPreset:
-    """按内存给一个“本机模型”建议；低配仍建议云端，这里只回答装哪个。"""
-    p = profile or detect()
-    ram = float(p.ram_gb or 0)
-    if ram >= 32:
-        return get("qwen35_27b") or PRESETS[-2]
-    if ram >= 16:
-        return get("qwen35_9b") or PRESETS[4]
-    if ram >= 12:
-        return get("qwen35_4b") or PRESETS[1]
+    """v6.0.0 只有 Qwen3-VL-2B 一个基础分析 AI 预设。"""
     return PRESETS[0]

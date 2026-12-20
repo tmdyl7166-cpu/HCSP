@@ -273,6 +273,33 @@ def main() -> int:
 
     QTimer.singleShot(8000, _stage_artifacts_clean)
 
+    # v6.0.0：首次启动自动安装基础分析 AI（llama.cpp + Qwen3-VL-2B）。
+    # 放到 12 秒后并在后台线程执行：下载失败不影响启动，设置页可重试。
+    def _stage_ai_auto_install() -> None:
+        if shot_mode:
+            return
+        try:
+            if not settings.get("ai_analysis_auto_install", True):
+                return
+            from app.ai import llama_cpp_client
+            ok, msg = llama_cpp_client.available()
+            if ok:
+                return
+        except Exception:
+            return
+
+        def work() -> None:
+            try:
+                from app.ai import llama_cpp_client
+                ok, msg = llama_cpp_client.ensure_installed()
+                log(f"基础分析 AI 自动安装：{msg}")
+            except Exception as exc:
+                log(f"基础分析 AI 自动安装失败：{exc}")
+
+        threading.Thread(target=work, name="ai-auto-install", daemon=True).start()
+
+    QTimer.singleShot(12000, _stage_ai_auto_install)
+
     # 模型预热由主窗口负责（QTimer 6s 后后台执行并在状态栏反馈），
     # 这里不再重复启动第二个预热线程，避免同一批 Session 被并发加载两遍。
 

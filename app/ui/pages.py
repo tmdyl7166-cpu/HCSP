@@ -362,7 +362,8 @@ class OverviewPage(BasePage):
         if not tag:
             return
         self.mw.settings.set("ai_model", tag)
-        self.mw.status_message(f"AI 本地模型已选择：{tag}")
+        self.mw.settings.set("ai_analysis_model", tag)
+        self.mw.status_message(f"基础分析 AI 已选择：{tag}")
 
     def refresh(self) -> None:
         prj = self.mw.project
@@ -443,21 +444,19 @@ class OverviewPage(BasePage):
                   "开启" if self.mw.settings.get("perf_gfpgan_gate", True) else "关闭",
                   tooltip="遮挡严重时自动跳过 GFPGAN 修复，防止口罩/手/头发被“修复”成五官。实时模式下 GFPGAN 默认不加载。")
 
-        provider = str(self.mw.settings.get("ai_provider", "auto"))
-        local = str(self.mw.settings.get("ai_model", "qwen3.5:2b"))
-        cloud = str(self.mw.settings.get("ai_cloud_model", "gpt-4o-mini"))
+        local = str(self.mw.settings.get("ai_analysis_model", "qwen3-vl-2b")
+                    or "qwen3-vl-2b")
         self.ai_status.setText(
-            "当前方式：" + {"auto": "自动选择", "local": "本地 Ollama",
-                            "cloud": "云端兼容接口"}.get(provider, provider))
+            "当前方式：llama.cpp 本地推理（v6.0.0 起不再使用 Ollama）")
         try:
             _preset = ai_presets.by_tag(local) or ai_presets.get(local)
             local_label = _preset.config_label if _preset else local
         except Exception:
             local_label = local
         self.ai_hint.setText(
-            f"本机配置：{local_label}；云端模型：{cloud}。\n"
-            "选择本机模型后会写入配置；仅 Ollama 本机大模型需要按需下载，"
-            "人脸模型与运行工具已随包内置。")
+            f"基础分析 AI：{local_label}\n"
+            "首次启动自动安装 Qwen3-VL-2B；作图 AI（YL1/YL2/YL3 API 或本地 YL 模型）"
+            "在「AI 自动合成工作台 → 做图 AI 选择列表」中配置。人脸模型与运行工具已随包内置。")
         self.ai_model_combo.blockSignals(True)
         idx = self.ai_model_combo.findData(local)
         if idx < 0:

@@ -24,7 +24,7 @@ from ..core.settings import settings
 from ..core.swap import SwapEngine
 from ..pipeline import Ledger
 from ..engines import registry
-from . import diagnose, ollama_client, planner, policy, replanner
+from . import diagnose, llama_cpp_client as ollama_client, planner, policy, replanner
 from .planner import MaterialFacts, Plan, PlanStep
 
 Progress = Callable[[int, str], None]
