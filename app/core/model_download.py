@@ -23,7 +23,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import hardware
+from . import hardware, net_ssl
 from .paths import MODELS_DIR
 from .settings import settings
 
@@ -31,8 +31,8 @@ GB = 1073741824
 GEN_ROOT = MODELS_DIR / "generation"
 MANIFEST_NAME = "manifest.json"
 
-# 本地下载不走系统代理，避免代理拖慢或把大文件请求转发走
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# 本地下载不走系统代理，避免代理拖慢或把大文件请求转发走；追加随包 Amazon Root CA 1
+_OPENER = net_ssl.build_opener(urllib.request.ProxyHandler({}))
 
 
 @dataclass(frozen=True)
@@ -338,16 +338,6 @@ def remove(key: str) -> tuple[bool, str]:
     except Exception as exc:
         return False, f"删除失败：{exc}"
 
-    ok = not warnings
-    return {
-        "ok": ok,
-        "title": "满足最低配置" if ok else "配置提示",
-        "detail": (f"{p.summary}；当前磁盘剩余 {free_gb:.1f} GB。"
-                   f"最低运行配置：{item.min_config_text}；{item.total_config_text}。"),
-        "warnings": warnings,
-        "profile": p,
-        "item": item,
-    }
 
 def _file_target(key: str, rel: str) -> Path:
     return model_dir(key) / rel.replace("\\", "/")
@@ -366,16 +356,3 @@ def _save_manifest(key: str, data: dict) -> None:
     path = manifest_path(key)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
-
-    def components_text(self) -> str:
-        return " + ".join(self.components)
-
-    @property
-    def min_config_text(self) -> str:
-        return (f"内存 {self.min_ram_gb:.0f} GB+ / 显存 {self.min_vram_gb:.0f} GB+ / "
-                f"磁盘 {self.min_disk_gb:.0f} GB+")
-
-    @property
-    def total_config_text(self) -> str:
-        return (f"建议内存 {self.total_ram_gb:.0f} GB / 显存 {self.total_vram_gb:.0f} GB / "
-                f"磁盘 {self.total_disk_gb:.0f} GB")

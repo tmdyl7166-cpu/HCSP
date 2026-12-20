@@ -30,7 +30,10 @@ v6.2.3 变更：
 - 新增 ``YL4API``（provider=alibaba，Base ``https://maas-api.antdigital.com/v1``，Bearer 鉴权，
   只读探针 ``GET /models``）——此前只有 vidu/gemini/gpt 三类，Alibaba MaaS 密钥填进任一旧类型
   都会 401/403「密钥无效或没有权限」，表现为“密钥填进去以后无法激活”；
-- 失败提示里补全 4 个接口类型，明确“密钥必须与所点「激活」的接口类型匹配”。
+- 失败提示里补全 4 个接口类型，明确“密钥必须与所点「激活」的接口类型匹配”；
+- 修复“密钥里带中文 / 全角 / 零宽字符时被误报成网络不可达”：``clean_api_key()`` 去掉首尾空白、
+  全角空格与零宽字符，``api_key_problem()`` 在发请求前拦下非 ASCII 字符并给出明确提示，
+  ``_open_json()`` 显式捕获 ``UnicodeEncodeError``，不再落到“无法连接接口：请检查网络/代理”。
 
 v6.0.1 变更：
 - 端点按真实 API 文档修正（旧默认 ``https://api.vidu.cn/v1`` 是错的，且 vidu 使用 Token 头而非 Bearer）；
@@ -58,7 +61,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import model_download, secret_store
+from . import model_download, net_ssl, secret_store
 from .paths import APP_VERSION
 from .settings import settings
 
@@ -71,6 +74,14 @@ OPENAI_COMPATIBLE_PROVIDERS: tuple[str, ...] = ("gpt", "alibaba")
 # 密钥与接口类型不匹配时的统一提示（4 个 API 类型，v6.2.3 起含 YL4API）
 KEY_MATCH_HINT = ("请确认密钥与接口类型匹配："
                   "YL1API=vidu / YL2API=gemini / YL3API=GPT / YL4API=Alibaba MaaS")
+
+# 从网页/文档复制密钥时常被带上的不可见字符：零宽空格、零宽连接符、BOM、不换行空格
+_KEY_INVISIBLE_CHARS = "\u200b\u200c\u200d\u2060\ufeff\u00a0"
+# 非 ASCII 密钥（中文说明、全角字符）的统一建议（v6.2.3）
+KEY_ASCII_HINT = ("请只粘贴服务商「API Key」里的密钥本体（英文、数字、半角符号，通常形如 sk-…），"
+                  "不要把中文说明、全角字符或“密钥：”这类前缀一起粘贴进来，粘贴后再点「激活」")
+ENCODING_HINT = ("请求里有无法放进 HTTP 请求头的字符（常见原因：粘贴的 API 密钥带了中文说明、"
+                 "全角字符或零宽空格，或接口地址里含中文）；请重新粘贴纯英文/数字/半角符号的密钥后重试")
 
 
 @dataclass(frozen=True)
@@ -158,6 +169,30 @@ def get_local(key: str) -> model_download.GenerationModel | None:
 def api_key_setting(key: str) -> str:
     item = get_api(key)
     return item.key_setting if item else ""
+
+
+def clean_api_key(secret: str) -> str:
+    """规范化粘贴进来的 API 密钥：去掉首尾空白、全角空格与零宽/不可见字符。"""
+    text = str(secret or "")
+    for ch in _KEY_INVISIBLE_CHARS:
+        text = text.replace(ch, "")
+    return text.replace("\u3000", "").strip()
+
+
+def api_key_problem(secret: str) -> str:
+    """检查密钥能否放进 HTTP 请求头；返回中文问题，空串表示可用。
+
+    HTTP 请求头只能用 latin-1 字符：密钥里若有中文、全角或不可见字符，
+    urllib 在发送前会抛 UnicodeEncodeError，旧版本把它当成网络故障，
+    用户看到的是“无法连接接口：请检查网络、系统代理或 Base URL”，
+    实际是密钥内容问题（v6.2.3 修复）。
+    """
+    code = clean_api_key(secret)
+    for index, ch in enumerate(code, start=1):
+        if not (0x21 <= ord(ch) <= 0x7E):
+            return (f"API 密钥第 {index} 个字符是中文/全角或不可见字符（{ch!r}），"
+                    "无法放进 HTTP 请求头")
+    return ""
 
 
 def _dict_setting(name: str) -> dict:
@@ -256,7 +291,7 @@ def stored_key(key: str) -> str:
         value = str(settings.get(item.key_setting, "") or "")
         if not value:
             return ""
-        return secret_store.unprotect(value)
+        return clean_api_key(secret_store.unprotect(value))
     except Exception:
         return ""
 
@@ -300,18 +335,18 @@ def _build_opener(url: str):
     except Exception:
         host = ""
     if is_loopback_host(host):
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return net_ssl.build_opener(urllib.request.ProxyHandler({}))
     try:
         custom = str(settings.get("image_ai_proxy", "") or "").strip()
         use_system = bool(settings.get("image_ai_use_system_proxy", True))
     except Exception:
         custom, use_system = "", True
     if custom:
-        return urllib.request.build_opener(
+        return net_ssl.build_opener(
             urllib.request.ProxyHandler({"http": custom, "https": custom}))
     if not use_system:
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return urllib.request.build_opener()
+        return net_ssl.build_opener(urllib.request.ProxyHandler({}))
+    return net_ssl.build_opener()
 
 
 def _sanitize(text: str, secret: str = "") -> str:
@@ -377,6 +412,10 @@ def _open_json(url: str, *, method: str = "GET", headers: dict | None = None,
         return {"status": 0, "body": b"", "error": "请求超时", "reason": "timeout"}
     except ssl.SSLError as exc:
         return {"status": 0, "body": b"", "error": f"TLS 证书校验失败：{exc}", "reason": "ssl"}
+    except UnicodeEncodeError:
+        # 请求头/请求行里有中文或全角字符：不是网络问题，不能归到“无法连接接口”
+        return {"status": 0, "body": b"", "error": "请求包含中文、全角或不可见字符，无法发送",
+                "reason": "encoding"}
     except Exception as exc:
         return {"status": 0, "body": b"", "error": f"请求失败：{exc}", "reason": str(exc)}
 
@@ -396,6 +435,8 @@ def _network_hint(result: dict) -> str:
             return "连接超时：请检查网络/系统代理，或在「高级 → 代理」里设置可用代理"
         if "ssl" in reason or "certificate" in reason:
             return "TLS 证书校验失败：请检查系统时间/证书或代理设置"
+        if "encoding" in reason:
+            return ENCODING_HINT
         return "无法连接接口：请检查网络、系统代理或 Base URL 是否正确"
     return ""
 
@@ -461,10 +502,15 @@ def probe_api(key: str, secret: str, *, base_url: str | None = None,
     if not item:
         return {"ok": False, "kind": "config", "status": 0, "endpoint": "",
                 "message": f"未知的 API 类型：{key}", "hint": "", "provider": "", "key": ""}
-    code = str(secret or "").strip()
+    code = clean_api_key(secret)
     if not code:
         return {"ok": False, "kind": "invalid_key", "status": 0, "endpoint": "",
                 "message": "请先填写 API 密钥", "hint": "", "provider": item.provider, "key": item.key}
+    key_problem = api_key_problem(code)
+    if key_problem:
+        return {"ok": False, "kind": "invalid_key", "status": 0, "endpoint": "",
+                "message": key_problem, "hint": KEY_ASCII_HINT,
+                "provider": item.provider, "key": item.key}
     base = str(base_url if base_url is not None else api_base_url(item.key)).strip().rstrip("/")
     problem = validate_base_url(base)
     if problem:
@@ -522,7 +568,7 @@ def activate_api(key: str, secret: str, *, base_url: str | None = None,
     item = get_api(key)
     if not item:
         return False, f"未知的 API 类型：{key}"
-    code = str(secret or "").strip()
+    code = clean_api_key(secret)
     if not code:
         return False, "请先填写 API 密钥"
     res = probe_api(item.key, code, base_url=base_url, model=model, timeout=timeout)
@@ -564,9 +610,12 @@ def save_verified_key(key: str, secret: str, *, base_url: str | None = None,
     item = get_api(key)
     if not item:
         return False, f"未知的 API 类型：{key}"
-    code = str(secret or "").strip()
+    code = clean_api_key(secret)
     if not code:
         return False, "请先填写 API 密钥"
+    key_problem = api_key_problem(code)
+    if key_problem:
+        return False, key_problem
     try:
         settings.set(item.key_setting, secret_store.protect(code))
     except secret_store.SecretError as exc:

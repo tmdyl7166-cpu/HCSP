@@ -76,14 +76,34 @@ def cheek_polygon(landmark: np.ndarray, side: int = 1) -> np.ndarray:
 
 def analyze_face(frame: np.ndarray, box: list[float], landmark, score: float = 1.0,
                  skin: np.ndarray | None = None) -> dict:
-    """单张脸遮挡评分；侧脸/关键点不可靠时直接跳过，避免误报。"""
+    """单张脸遮挡评分；侧脸/关键点不可靠时直接跳过，避免误报。
+
+    未传入 ``skin`` 时只在人脸外扩 ROI 内做 YCrCb 肤色分割与多边形填充，
+    避免 1080p/4K 多人脸场景每张脸反复转换整张大图。
+    """
     lm = np.asarray(landmark if landmark is not None else [], dtype=np.float32)
     if lm.shape != (5, 2) or min(box[2], box[3]) < 24:
         return {"score": 0.0, "types": [], "parts": {}, "skipped": "landmark"}
     eye_dx = abs(float(lm[0][0] - lm[1][0])) / max(1.0, box[2])
     if eye_dx < 0.28:
         return {"score": 0.0, "types": [], "parts": {}, "skipped": "side"}
-    skin = skin if skin is not None else skin_mask(frame)
+    if skin is None:
+        fh, fw = frame.shape[:2]
+        bx, by, bw, bh = [float(v) for v in box[:4]]
+        mx, my = max(12.0, bw * 0.35), max(12.0, bh * 0.35)
+        x0 = max(0, int(np.floor(min(bx, float(lm[:, 0].min())) - mx)))
+        y0 = max(0, int(np.floor(min(by, float(lm[:, 1].min())) - my)))
+        x1 = min(fw, int(np.ceil(max(bx + bw, float(lm[:, 0].max())) + mx)))
+        y1 = min(fh, int(np.ceil(max(by + bh, float(lm[:, 1].max())) + my)))
+        if x1 - x0 >= 16 and y1 - y0 >= 16:
+            roi = frame[y0:y1, x0:x1]
+            skin = skin_mask(roi)
+            box = [bx - x0, by - y0, bw, bh]
+            lm = lm.copy()
+            lm[:, 0] -= x0
+            lm[:, 1] -= y0
+        else:
+            skin = skin_mask(frame)
     regs = regions(box, lm)
     parts = {k: round(_ratio(skin, p), 3) for k, p in regs.items()}
     areas = {k: max(0.0, float(cv2.contourArea(p))) for k, p in regs.items()}

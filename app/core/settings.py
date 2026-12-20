@@ -97,7 +97,8 @@ DEFAULTS: dict[str, Any] = {
     "restore_fidelity": 0.7,                # CodeFormer 保真度 weight：0=更激进修复，1=更贴近原脸
     "identity_guard_enabled": True,         # 换脸后身份一致性校验；低于阈值标记疑似身份丢失
     "identity_fallback_enabled": True,      # 身份丢失时回退到原帧（v6.2.1 起默认开启）
-    "identity_sim_threshold": 0.55,         # 身份相似度下限，多因子判定的参考值（非固定一票否决）
+    "identity_sim_threshold": 0.35,         # ArcFace 原始余弦相似度下限（-1~1，与 identity.py 一致）
+    "swap_grain_match": 0.18,               # 高频皮肤颗粒匹配强度（0=关闭，减轻“塑料脸”）
     "scene_change_threshold": 28.0,         # 场景切换检测阈值（灰度图下采样帧差，0-255）
     "smoother_alpha": 0.75,                 # 关键点/框 EMA 平滑强度；0=关闭
     "smoother_low_conf_alpha": 0.90,        # 低置信度时的平滑强度（更依赖历史）

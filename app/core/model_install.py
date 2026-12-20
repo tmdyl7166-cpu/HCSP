@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-from . import models
+from . import models, net_ssl
 from .paths import MODELS_DIR
 
 Progress = Callable[[str, float, float, float], None]  # 名称, 百分比, 已完成MB, 总量MB
@@ -52,7 +52,7 @@ def download(url: str, dst: Path, expect: int, label: str,
     if start:
         req.add_header("Range", f"bytes={start}-")
     try:
-        resp = urllib.request.urlopen(req, timeout=60)
+        resp = net_ssl.urlopen(req, timeout=60)
     except Exception:
         return False
 

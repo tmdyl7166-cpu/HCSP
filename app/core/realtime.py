@@ -62,9 +62,11 @@ class TemporalFuser:
         self._prev_gray = None
         self.resets += 1
 
-    def _scene_changed(self, frame: np.ndarray) -> bool:
+    def _scene_changed(self, frame: np.ndarray,
+                       gray: np.ndarray | None = None) -> bool:
         import cv2
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        if gray is None:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         small = cv2.resize(gray, (64, 36), interpolation=cv2.INTER_AREA).astype(np.float32)
         prev, self._prev_gray = self._prev_gray, small
         if prev is None:
@@ -76,9 +78,11 @@ class TemporalFuser:
         self._prev_faces = None
         self.resets += 1
 
-    def apply(self, frame: np.ndarray, faces: list) -> np.ndarray:
+    def apply(self, frame: np.ndarray, faces: list,
+              gray: np.ndarray | None = None) -> np.ndarray:
+        """只在每个人脸 ROI 内做运动补偿与融合，避免整帧 warpAffine 与浮点拷贝。"""
         import cv2
-        scene = self._scene_changed(frame)
+        scene = self._scene_changed(frame, gray=gray)
         if not faces:
             self._clear_history()
             return frame
@@ -91,7 +95,7 @@ class TemporalFuser:
         h, w = frame.shape[:2]
         out = frame.copy()
         fused = False
-        check_mask = np.zeros((h, w), np.float32)
+        check_deltas: list[float] = []
         for old, cur in zip(self._prev_faces, faces):
             old_lm = np.asarray(old.landmark, dtype=np.float32)
             cur_lm = np.asarray(cur.landmark, dtype=np.float32)
@@ -105,37 +109,54 @@ class TemporalFuser:
             residual = float(np.mean(np.linalg.norm(moved - cur_lm, axis=1)) / eye)
             if residual > self.max_residual:
                 continue
-            warped = cv2.warpAffine(self._prev_out, mat, (w, h),
-                                    flags=cv2.INTER_LINEAR,
-                                    borderMode=cv2.BORDER_REPLICATE)
+            bx, by, bw, bh = cur.box
+            pad = max(8.0, eye * 0.4)
+            x0 = max(0, int(np.floor(bx - pad)))
+            y0 = max(0, int(np.floor(by - pad)))
+            x1 = min(w, int(np.ceil(bx + bw + pad)))
+            y1 = min(h, int(np.ceil(by + bh + pad)))
+            rw, rh = x1 - x0, y1 - y0
+            if rw < 4 or rh < 4:
+                continue
+            # 平移仿射矩阵到目标 ROI 原点，只对人脸局部做 warpAffine
+            mat_roi = np.array(mat, dtype=np.float64, copy=True)
+            mat_roi[0, 2] -= x0
+            mat_roi[1, 2] -= y0
+            warped_roi = cv2.warpAffine(self._prev_out, mat_roi, (rw, rh),
+                                        flags=cv2.INTER_LINEAR,
+                                        borderMode=cv2.BORDER_REPLICATE)
             # 只在当前人脸椭圆内融合；眼、嘴单独挖空，不做任何平滑。
-            mask = np.zeros((h, w), np.float32)
-            cx, cy = cur.box[0] + cur.box[2] / 2, cur.box[1] + cur.box[3] / 2
+            mask = np.zeros((rh, rw), np.float32)
+            cx, cy = (bx + bw / 2) - x0, (by + bh / 2) - y0
             cv2.ellipse(mask, (int(cx), int(cy)),
-                        (max(2, int(cur.box[2] * 0.42)), max(2, int(cur.box[3] * 0.50))),
+                        (max(2, int(bw * 0.42)), max(2, int(bh * 0.50))),
                         0, 0, 360, 1.0, -1)
             for pt, rx, ry in ((cur_lm[0], 0.18, 0.11), (cur_lm[1], 0.18, 0.11),
                                (cur_lm[3:5].mean(axis=0), 0.30, 0.16)):
-                cv2.ellipse(mask, (int(pt[0]), int(pt[1])),
+                cv2.ellipse(mask, (int(pt[0] - x0), int(pt[1] - y0)),
                             (max(1, int(eye * rx)), max(1, int(eye * ry))),
                             0, 0, 360, 0.0, -1)
-            check_mask = np.maximum(check_mask, mask)
             a = (mask * self.alpha)[..., None]
-            out = (warped.astype(np.float32) * a
-                   + out.astype(np.float32) * (1.0 - a)).clip(0, 255).astype(np.uint8)
+            cur_roi = out[y0:y1, x0:x1].astype(np.float32)
+            blended_roi = (warped_roi.astype(np.float32) * a
+                           + cur_roi * (1.0 - a)).clip(0, 255).astype(np.uint8)
+            out[y0:y1, x0:x1] = blended_roi
             fused = True
+            if self.quality_gate:
+                region = mask > 0.5
+                if bool(region.any()):
+                    orig_roi = frame[y0:y1, x0:x1].astype(np.float32)
+                    check_deltas.append(float(np.mean(
+                        np.abs(blended_roi.astype(np.float32) - orig_roi)[region])))
         if fused:
             self.fused_frames += 1
-        if fused and self.quality_gate:
-            region = check_mask > 0.5
-            if bool(region.any()):
-                delta = float(np.mean(np.abs(out.astype(np.float32) - frame.astype(np.float32))[region]))
-                if delta > self.quality_max_delta:
-                    # 融合把脸/背景拖出明显差异时，直接回退到未融合的原始帧，
-                    # 旧算法永远保留在下面，不用“新算法覆盖旧结果”。
-                    self.quality_fallbacks += 1
-                    self._clear_history()
-                    return frame
+        if fused and self.quality_gate and check_deltas:
+            if max(check_deltas) > self.quality_max_delta:
+                # 融合把脸/背景拖出明显差异时，直接回退到未融合的原始帧，
+                # 旧算法永远保留在下面，不用“新算法覆盖旧结果”。
+                self.quality_fallbacks += 1
+                self._clear_history()
+                return frame
         self._prev_out = out.copy()
         self._prev_faces = list(faces)
         return out
@@ -182,9 +203,6 @@ class LiveSwapper(QThread):
             alpha=float(settings.get("smoother_alpha", 0.75)),
             low_conf_alpha=float(settings.get("smoother_low_conf_alpha", 0.90)),
             max_lost_frames=int(settings.get("smoother_max_lost_frames", 5)))
-        # M3.3 Track ID 稳定绑定：缓存每个 track_id 对应的 SourceFace，避免身份跳变
-        self._track_source_cache: dict[int, SourceFace] = {}
-        self._track_lost_counts: dict[int, int] = {}
         self._temporal = True
         self._prewarmed = False
         self._frame_idx = 0
@@ -239,9 +257,6 @@ class LiveSwapper(QThread):
     # ---- 配置 ----
     def set_source(self, source: SourceFace | None) -> None:
         self._source = source
-        # M3.3 来源变更时清空 track_id 缓存，避免身份跳变
-        self._track_source_cache.clear()
-        self._track_lost_counts.clear()
 
     def set_options(self, restore: bool = False, color: bool = True,
                     feather: float = 0.22, max_side: int | None = None,
@@ -346,14 +361,9 @@ class LiveSwapper(QThread):
                 scene_changed, _ = self._scene.detect(gray)
                 if scene_changed:
                     self.scene_change_count += 1
-                    self._tracker = TrackedDetector(
-                        self.engine.detect,
-                        key_every=_tracking_key_every(), max_missed=2)
+                    self._tracker.reset()
                     self._fuser.reset()
                     self._smoother.reset()
-                    # M3.3 场景切换时清空 track_id 缓存，避免旧场景身份污染新场景
-                    self._track_source_cache.clear()
-                    self._track_lost_counts.clear()
                 prev_detect = float(self._tracker.stats.get("detect_ms", 0.0))
                 prev_track = float(self._tracker.stats.get("track_ms", 0.0))
                 faces = self._tracker.detect(frame, gray=gray)
@@ -374,6 +384,8 @@ class LiveSwapper(QThread):
                 # v6.2.1：实时也按素材条件触发解析与光照匹配（每 4 帧探测一次）
                 parse_arg, illum_arg = self._adaptive_modules(
                     frame, active_faces, scene_changed=scene_changed)
+                # 实时模式按关键帧抽检身份（每 8 帧或场景切换），避免每帧多跑一次 ArcFace
+                guard_this = (self._frame_idx % 8 == 0) or scene_changed
                 out, n = self.engine.swap(
                     frame, source, None, restore=self._restore,
                     color=self._color, feather=self._feather,
@@ -384,10 +396,11 @@ class LiveSwapper(QThread):
                     track_ms=float(stats.get("track_ms", 0.0)) - prev_track,
                     restore_strength=self._restore_strength,
                     face_parsing=parse_arg,
-                    illumination_strength=illum_arg)
+                    illumination_strength=illum_arg,
+                    identity_guard=guard_this)
                 self._frame_idx += 1
                 if self._temporal and n > 0:
-                    out = self._fuser.apply(out, active_faces)
+                    out = self._fuser.apply(out, active_faces, gray=gray)
                 if scale != 1.0:
                     out = _resize(out, 1.0 / scale)
             except Exception as exc:  # 单帧失败不终止整条链路，保留上一帧避免虚拟摄像头蓝屏

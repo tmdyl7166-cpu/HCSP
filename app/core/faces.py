@@ -192,6 +192,18 @@ class TrackedDetector:
         """跟踪状态：init / tracking / holding（短暂丢失保持）/ lost / recovered。"""
         return self._state
 
+    def reset(self) -> None:
+        """重置轨迹与缓存状态（场景切换时调用），保留配置与累计 stats。"""
+        self._prev_gray = None
+        self._prev_small = None
+        self._tracks = []
+        self._hold = []
+        self._hold_age = 0
+        self._state = "init"
+        self._last_full = -10**9
+        self._empty_scene = False
+        self._last_track_missed = 0
+
     def _full(self, frame: np.ndarray, gray: np.ndarray) -> list[TrackedFace]:
         import time
         t0 = time.perf_counter()

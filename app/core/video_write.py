@@ -153,7 +153,6 @@ class FFmpegWriter:
                              f"{self.size[0]}x{self.size[1]} 不一致")
         try:
             self._proc.stdin.write(data.tobytes())
-            self._proc.stdin.flush()
         except (BrokenPipeError, OSError) as exc:
             raise RuntimeError(f"ffmpeg 写入中断：{self._tail()}") from exc
         self._frames += 1

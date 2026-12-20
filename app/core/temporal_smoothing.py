@@ -26,7 +26,11 @@ class FaceSmoother:
     def update(self, box: tuple[float, float, float, float],
                landmark: np.ndarray,
                score: float = 1.0) -> tuple[tuple[float, float, float, float], np.ndarray]:
-        """用当前帧检测结果更新平滑状态，返回平滑后的 box 和 landmark。"""
+        """用当前帧检测结果更新平滑状态，返回平滑后的 box 和 landmark。
+
+        运动自适应平滑：静止/小抖动时维持 ``alpha`` 防抖；快速转头/大幅位移时
+        （按双眼距归一化位移）平滑降低历史权重，消除低帧率下的拖尾与延迟。
+        """
         cur_box = np.array([box[0], box[1], box[2], box[3]], dtype=np.float32)
         cur_lm = np.asarray(landmark, dtype=np.float32).reshape(5, 2)
         a = self.low_conf_alpha if score < 0.40 else self.alpha
@@ -37,7 +41,15 @@ class FaceSmoother:
             self._initialized = True
             return (float(cur_box[0]), float(cur_box[1]), float(cur_box[2]), float(cur_box[3])), cur_lm.copy()
 
-        # EMA 平滑
+        # 按双眼距离归一化位移估计运动速度（>=0.35 眼距时大幅降低历史权重）
+        eye_d = max(4.0, float(np.linalg.norm(cur_lm[1] - cur_lm[0])))
+        motion = float(np.mean(np.linalg.norm(cur_lm - self._lm, axis=1))) / eye_d
+        if motion > 0.05:
+            # 0.05 -> 保持原 alpha；0.35+ -> 降到 0.15 跟手
+            t = min(1.0, (motion - 0.05) / 0.30)
+            a = a * (1.0 - t) + 0.15 * t
+
+        # 自适应 EMA 平滑
         self._box = a * self._box + (1.0 - a) * cur_box
         self._lm = a * self._lm + (1.0 - a) * cur_lm
         return (float(self._box[0]), float(self._box[1]),

@@ -104,7 +104,7 @@ def c_app_archive() -> str:
     names = toc_names(payload_app())
     joined = "\n".join(names)
     must = ["ffmpeg", "obs-virtualcam-module64.dll", "Qt6Core.dll", "onnxruntime",
-            "功能说明书.html"]
+            "功能说明书.html", "AmazonRootCA1.pem"]
     missing = [m for m in must if m not in joined]
     assert not missing, f"主程序归档缺少：{missing}"
     cv2_ok = any("cv2" in n or "opencv" in n for n in names)

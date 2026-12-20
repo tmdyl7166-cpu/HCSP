@@ -53,6 +53,23 @@ def _ensure_runtime() -> None:
         pass
 
 
+_TILE_POOL_LOCK = Lock()
+_TILE_POOL: ThreadPoolExecutor | None = None
+_TILE_POOL_WORKERS = 0
+
+
+def _get_tile_pool(workers: int) -> ThreadPoolExecutor:
+    """模块级复用线程池，避免每帧每脸创建/销毁 OS 线程。"""
+    global _TILE_POOL, _TILE_POOL_WORKERS
+    with _TILE_POOL_LOCK:
+        if _TILE_POOL is None or _TILE_POOL_WORKERS != workers:
+            if _TILE_POOL is not None:
+                _TILE_POOL.shutdown(wait=False)
+            _TILE_POOL = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tile-ort")
+            _TILE_POOL_WORKERS = workers
+        return _TILE_POOL
+
+
 def _template_points(template: str, size: int) -> np.ndarray:
     """按模板名返回目标对齐点（单位：像素）。
 
@@ -233,7 +250,7 @@ class SwapEngine:
         self._occlusion_skip_count = 0
         self._identity_guard_enabled = bool(settings.get("identity_guard_enabled", True))
         self._identity_fallback_enabled = bool(settings.get("identity_fallback_enabled", True))
-        self._identity_sim_threshold = float(settings.get("identity_sim_threshold", 0.55))
+        self._identity_sim_threshold = float(settings.get("identity_sim_threshold", 0.35))
         self._identity_fallback_count = 0
         self._identity_sim_mean = 1.0
         # v6.1：人脸解析遮罩（保护头发/眼镜）与关键点姿态分析
@@ -297,10 +314,11 @@ class SwapEngine:
                 return {"similarity": 0.0, "passed": False,
                         "reason": "align_failed"}
             emb = self._embedding(crop112)
-            # 余弦相似度
+            # 原始 ArcFace 余弦相似度（-1~1，与 app/core/identity.py 保持一致）
+            # 修复：不再用 (cos+1)/2 压缩，避免无关人脸（cos=0.10）被映成 0.55 误放行。
             sim = float(np.dot(emb, source_latent.reshape(-1)) /
                         (np.linalg.norm(emb) * np.linalg.norm(source_latent) + 1e-9))
-            sim = max(0.0, min(1.0, (sim + 1.0) / 2.0))  # 归一化到 0-1
+            sim = max(-1.0, min(1.0, sim))
 
             # 多因子判定：相似度低 + 无严重遮挡 + 对齐成功 → 疑似身份丢失
             passed = True
@@ -308,9 +326,9 @@ class SwapEngine:
             if sim < self._identity_sim_threshold:
                 if occlusion_score < 0.30:  # 无严重遮挡，低相似度更可疑
                     passed = False
-                    reasons.append(f"sim={sim:.2f}<{self._identity_sim_threshold}")
+                    reasons.append(f"cos={sim:.2f}<{self._identity_sim_threshold:.2f}")
                 else:
-                    reasons.append(f"sim={sim:.2f}低但有遮挡(抑制误报)")
+                    reasons.append(f"cos={sim:.2f}低但有遮挡(抑制误报)")
 
             if passed:
                 result["similarity"] = sim
@@ -590,7 +608,8 @@ class SwapEngine:
             blob = (cv2.cvtColor(crop112, cv2.COLOR_BGR2RGB).astype(np.float32) / 127.5 - 1.0)
             blob = blob.transpose(2, 0, 1)[None]
             sess = self._session("arcface")
-            emb = model_manager.run("arcface", {sess.get_inputs()[0].name: blob})[0][0] \
+            inp_name = self._io_names(sess)[0]
+            emb = model_manager.run("arcface", {inp_name: blob})[0][0] \
                 .astype(np.float32)
             if not normalize:
                 return emb
@@ -631,6 +650,55 @@ class SwapEngine:
             self._source_cache[key] = face
         return face
 
+    def prepare_source_multi(
+            self, images: list[np.ndarray | str | Path],
+            boxes: list[tuple[float, float, float, float] | None] | None = None,
+    ) -> SourceFace | None:
+        """多参考照身份融合：提取多张照片 ArcFace 向量并按检测置信度加权平均。
+
+        显著提升侧脸、跨光照、不同表情下的身份像真度；单张可用时自动退化为单照结果。
+        """
+        if not images:
+            return None
+        if not self.ensure_loaded():
+            return None
+        raws: list[np.ndarray] = []
+        weights: list[float] = []
+        first_box: tuple[float, float, float, float] = (0, 0, 0, 0)
+        first_preview: np.ndarray | None = None
+        from .media import imread_unicode
+        for idx, item in enumerate(images):
+            img = imread_unicode(str(item)) if isinstance(item, (str, Path)) else item
+            if img is None:
+                continue
+            faces = self.detect(img)
+            if not faces:
+                continue
+            box = boxes[idx] if boxes and idx < len(boxes) else None
+            picked = _pick_face(faces, box, img.shape)
+            crop112, _ = self._align(img, picked.landmark, 112)
+            if crop112 is None:
+                continue
+            raw = self._embedding(crop112, normalize=False).reshape(-1)
+            normed = raw / (np.linalg.norm(raw) + 1e-9)
+            w = max(0.2, float(getattr(picked, "score", 0.5) or 0.5))
+            raws.append(normed)
+            weights.append(w)
+            if first_preview is None:
+                first_box = picked.box
+                first_preview = crop112
+        if not raws:
+            return None
+        wt = np.asarray(weights, np.float32)
+        wt = wt / max(1e-9, float(wt.sum()))
+        merged = np.zeros_like(raws[0], dtype=np.float32)
+        for vec, w in zip(raws, wt):
+            merged += vec * w
+        normed = merged / (np.linalg.norm(merged) + 1e-9)
+        latent = self._latent(normed) if EMAP_PATH.exists() else normed
+        return SourceFace(latent=latent, box=first_box, preview=first_preview,
+                          raw=merged, normed=normed)
+
     # ---------- 换脸 ----------
     def swap(self, frame: np.ndarray, source: SourceFace,
              targets: list[tuple[float, float, float, float]] | None = None,
@@ -647,7 +715,8 @@ class SwapEngine:
              pixel_boost: int | None = None,
              face_parsing: bool | None = None,
              illumination_strength: float | None = None,
-             use_landmarker: bool | None = None) -> tuple[np.ndarray, int]:
+             use_landmarker: bool | None = None,
+             identity_guard: bool | None = None) -> tuple[np.ndarray, int]:
         """对 frame 中的人脸换脸。targets 为空表示画面里所有可用人脸。
 
         faces 可传入已经检测好的人脸，避免调用方为“按人物筛选”再检测一遍。
@@ -672,7 +741,8 @@ class SwapEngine:
                                             mode=selected_mode,
                                             face_parsing=face_parsing,
                                             illumination_strength=illumination_strength,
-                                            use_landmarker=use_landmarker)
+                                            use_landmarker=use_landmarker,
+                                            identity_guard=identity_guard)
             except Exception as exc:
                 # 实时线程不能被单帧推理异常打断；离线保持抛错，避免静默产出坏结果。
                 self._last_error = str(exc)
@@ -722,7 +792,8 @@ class SwapEngine:
                    pixel_boost: int | None = None, mode=None,
                    face_parsing: bool | None = None,
                    illumination_strength: float | None = None,
-                   use_landmarker: bool | None = None):
+                   use_landmarker: bool | None = None,
+                   identity_guard: bool | None = None):
         profile = {"detect_ms": 0.0, "align_ms": 0.0, "swap_ms": 0.0,
                    "blend_ms": 0.0, "restore_ms": 0.0, "parsing_ms": 0.0,
                    "restore_skipped": 0, "restore_failed": 0,
@@ -764,14 +835,17 @@ class SwapEngine:
         if not chosen:
             return frame, 0
 
-        out, done = frame, 0
+        out = frame.copy()
+        done = 0
         fh, fw = frame.shape[:2]
         for f in chosen:
-            # 遮挡质量门禁：遮挡严重时不贴换脸结果，保留原帧该人脸区域
+            # 遮挡质量门禁：单脸只算一次并复用到修复门禁（ROI 内计算）
+            occ_checked = False
             occ_score = 0.0
             if self._occlusion_gate_enabled:
                 occ = occlusion.analyze_face(
                     out, list(f.box), f.landmark, float(getattr(f, "score", 0.0)))
+                occ_checked = True
                 occ_score = float(occ.get("score") or 0.0)
                 if occ_score >= self._occlusion_threshold:
                     self._occlusion_skip_count += 1
@@ -791,10 +865,12 @@ class SwapEngine:
             try:
                 res = self._swap_one(out, f.landmark, source, spec, boost, color, feather,
                                      face_ratio=face_ratio, face_parsing=parsing_on,
-                                     illumination_strength=illumination_strength)
+                                     illumination_strength=illumination_strength,
+                                     in_place=True)
             except TypeError as exc:
                 # 兼容旧替身/旧调用点：只接受旧参数签名时退回旧调用方式
-                if "face_parsing" in str(exc) or "illumination_strength" in str(exc):
+                if ("face_parsing" in str(exc) or "illumination_strength" in str(exc)
+                        or "in_place" in str(exc)):
                     res = self._swap_one(out, f.landmark, source, spec, boost, color,
                                          feather, face_ratio=face_ratio)
                 else:
@@ -810,8 +886,10 @@ class SwapEngine:
             if times.get("illumination"):
                 profile["illumination"] = dict(times["illumination"])
             # 身份一致性校验：换脸后再次提取该人脸 embedding，与来源对比
+            guard_on = self._identity_guard_enabled if identity_guard is None else (
+                self._identity_guard_enabled and bool(identity_guard))
             guard = {"similarity": 1.0, "passed": True, "reason": "identity_guard_disabled"}
-            if self._identity_guard_enabled:
+            if guard_on:
                 guard = self._identity_guard(
                     out, f.landmark,
                     source.normed if source.normed is not None else source.latent,
@@ -820,34 +898,45 @@ class SwapEngine:
                 # 累加到全局均值（简单滑动）
                 self._identity_sim_mean = (self._identity_sim_mean * 0.9 + sim * 0.1)
                 if not guard["passed"] and self._identity_fallback_enabled:
-                    # 回退：用原始帧的人脸区域覆盖换脸结果，避免花脸
+                    # 回退：用原始帧的人脸区域覆盖换脸结果，避免花脸（修复边缘裁切偏移）
                     import cv2
                     x, y, bw, bh = [int(v) for v in f.box]
                     x0, y0 = max(0, x), max(0, y)
                     x1, y1 = min(out.shape[1], x + bw), min(out.shape[0], y + bh)
-                    if x1 > x0 and y1 > y0:
+                    if x1 > x0 and y1 > y0 and bw > 0 and bh > 0:
                         mask = np.zeros((y1 - y0, x1 - x0), np.float32)
-                        cv2.ellipse(mask, (bw // 2, bh // 2),
-                                    (int(bw * 0.35), int(bh * 0.42)), 0, 0, 360, 1.0, -1)
+                        cx = (bw // 2) - (x0 - x)
+                        cy = (bh // 2) - (y0 - y)
+                        cv2.ellipse(mask, (cx, cy),
+                                    (max(1, int(bw * 0.35)), max(1, int(bh * 0.42))),
+                                    0, 0, 360, 1.0, -1)
                         mask = cv2.GaussianBlur(mask, (0, 0), max(bw, bh) * 0.1)[..., None]
                         region = out[y0:y1, x0:x1].astype(np.float32)
                         orig = frame[y0:y1, x0:x1].astype(np.float32)
                         out[y0:y1, x0:x1] = (region * (1 - mask) + orig * mask).astype(np.uint8)
                         self._identity_fallback_count += 1
             if restore:
-                # 遮挡门禁：大面积遮挡时 GFPGAN 会把遮挡物“修复”成五官，必须先跳过。
-                # perf_gfpgan_gate=False 时回到旧行为：只要请求修复就全部修复。
+                # 遮挡门禁：复用单脸已算的遮挡分，不再整帧重复跑第二遍
                 skip = False
                 if bool(settings.get("perf_gfpgan_gate", True)):
-                    occ = occlusion.analyze_face(
-                        out, list(f.box), f.landmark, float(getattr(f, "score", 0.0)))
-                    if float(occ.get("score") or 0.0) > 0.45:
+                    if not occ_checked:
+                        occ = occlusion.analyze_face(
+                            out, list(f.box), f.landmark, float(getattr(f, "score", 0.0)))
+                        occ_score = float(occ.get("score") or 0.0)
+                    if occ_score >= self._occlusion_threshold or occ_score > 0.45:
                         skip = True
                 if skip:
                     profile["restore_skipped"] += 1
                 else:
                     t = perf_counter()
                     try:
+                        # 复用原目标人脸保护遮罩（防止修复把眼镜/刘海涂糊）
+                        prot = times.get("_protected_mask")
+                        out = self._restore_one(
+                            out, f.landmark, strength=self._restore_strength,
+                            protected=prot, in_place=True)
+                        profile["restore_ms"] += (perf_counter() - t) * 1000.0
+                    except TypeError:
                         out = self._restore_one(out, f.landmark, strength=self._restore_strength)
                         profile["restore_ms"] += (perf_counter() - t) * 1000.0
                     except Exception as exc:
@@ -858,11 +947,11 @@ class SwapEngine:
         return out, done
 
     def _run_tiles(self, tiles, spec, target_name, source_name, source_input):
-        """逐块推理换脸模型；``perf_parallel_tiles`` 开启时按 CPU 核数并行。
+        """逐块推理换脸模型；仅在不会过度订阅 CPU 核时使用常驻线程池并行。
 
-        ONNX Runtime 的 ``Session.run`` 本身线程安全，切块之间没有共享可变状态，
-        并行只重叠各块的前处理与推理调度，拼回顺序严格按传入下标，画面结果与
-        串行实现逐像素一致。切块数 <= 1 或设置关闭时走原串行路径。
+        旧实现每帧每脸重建 ThreadPoolExecutor，并与 ORT 内部 intra_op_num_threads
+        （上限 6）叠加造成最多 24 线程争抢 4 核。现仅当 ORT 核内线程 <= 2 且
+        切块数 > 1 时复用模块级线程池并行。
         """
 
         def _one(tile):
@@ -871,23 +960,30 @@ class SwapEngine:
 
         if len(tiles) <= 1 or not bool(settings.get("perf_parallel_tiles", True)):
             return [_one(tile) for tile in tiles]
-        workers = min(4, len(tiles), max(1, (os.cpu_count() or 4)))
+        intra = int(getattr(model_manager.runtime, "intra_op_threads", 0) or 0)
+        if intra <= 0:
+            intra = min(6, max(1, os.cpu_count() or 4))
+        if intra >= 3 and self.status.device == "CPU":
+            return [_one(tile) for tile in tiles]
+        workers = min(4, len(tiles), max(1, (os.cpu_count() or 4) // max(1, intra)))
+        if workers <= 1:
+            return [_one(tile) for tile in tiles]
+        pool = _get_tile_pool(workers)
+        futures = {pool.submit(_one, tile): i for i, tile in enumerate(tiles)}
         outs: list = [None] * len(tiles)
-        with ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = {executor.submit(_one, tile): i for i, tile in enumerate(tiles)}
-            for future in as_completed(futures):
-                outs[futures[future]] = future.result()
+        for future in as_completed(futures):
+            outs[futures[future]] = future.result()
         return outs
 
     def _swap_one(self, frame, lm, source, spec, boost, color, feather,
                   face_ratio: float | None = None, face_parsing: bool = False,
-                  illumination_strength: float | None = None):
+                  illumination_strength: float | None = None,
+                  in_place: bool = False):
         """单张脸：对齐到 ``boost`` → 按模型原生尺寸分块推理 → 拼回 → 羽化贴回。
 
-        分块（pixel boost）是画质的关键：128 模型只在 128 像素里生成五官，
-        切成 2×2/4×4 后每块仍以原生分辨率推理，拼回的脸细节明显更多；
-        256 模型配合 512 裁切同理。切块顺序与 FaceFusion implode_pixel_boost 一致。
-        v6.1：贴回时可按人脸解析遮罩保护头发/眼镜，并用 LAB 光照匹配协调肤色。
+        v6.1+ 关键修复：``parse_source=crop`` 传换脸前的**原目标裁切图**给
+        ``face_parsing.protected_mask``，确保检测的是原目标的眼镜/刘海/帽子，
+        而不是换脸模型已抹除后的生成脸。
         """
         t = perf_counter()
         template_pts = _template_points(spec.template, boost)
@@ -905,13 +1001,16 @@ class SwapEngine:
         outs = self._run_tiles(tiles, spec, target_name, source_name, source_input)
         swap_ms = (perf_counter() - t) * 1000.0
         merged = _explode_tiles([_postprocess_tile(o, spec) for o in outs], spec.size)
+        grain_strength = float(settings.get("swap_grain_match", 0.18) or 0.0)
         t = perf_counter()
         stats: dict = {}
         blended = _paste_back(frame, merged, mat, boost, feather, color=color,
                               face_ratio=face_ratio, use_parsing=bool(face_parsing),
-                              parse_landmarks=template_pts, stats=stats,
+                              parse_landmarks=template_pts, parse_source=crop,
+                              stats=stats,
                               color_strength=illumination_strength,
-                              use_lab=True)
+                              use_lab=True, in_place=in_place,
+                              grain_match=grain_strength)
         blend_ms = (perf_counter() - t) * 1000.0
         parsing_stats = dict(stats.get("parsing") or {})
         illum_stats = dict(stats.get("illumination") or {})
@@ -919,16 +1018,20 @@ class SwapEngine:
             "align_ms": align_ms, "swap_ms": swap_ms, "blend_ms": blend_ms,
             "parsing_ms": float(stats.get("parsing_ms", 0.0)),
             "parsing": parsing_stats, "illumination": illum_stats,
+            "_protected_mask": stats.get("_protected_mask"),
             "tiles": len(tiles), "boost": boost}
 
-    def _restore_one(self, frame, lm, strength: float = 1.0):
+    def _restore_one(self, frame, lm, strength: float = 1.0,
+                     protected: np.ndarray | None = None,
+                     in_place: bool = False):
         """单脸 GFPGAN 修复。
 
         默认 1.0：调用方（``engines/registry._restore``）会再按用户强度做一次混合，
         这里若默认 0 会让整条修复链路“调用成功但画面没变”（v4.5 之前的静默缺陷）。
         """
         with self._run_lock:
-            return self._restore_one_impl(frame, lm, strength=strength)
+            return self._restore_one_impl(frame, lm, strength=strength,
+                                          protected=protected, in_place=in_place)
 
     def restore_spec(self) -> restore_models.RestoreModelSpec | None:
         """当前修复模型族（GFPGAN / CodeFormer / GPEN…）；判断不出来返回 None。
@@ -948,7 +1051,9 @@ class SwapEngine:
                 pass
         return model_specs.active_restore_spec()
 
-    def _restore_one_impl(self, frame, lm, strength: float = 0.0):
+    def _restore_one_impl(self, frame, lm, strength: float = 0.0,
+                          protected: np.ndarray | None = None,
+                          in_place: bool = False):
         """人脸修复：按当前修复模型族对齐、推理、贴回，再按 strength 混合。
 
         支持 GFPGAN / CodeFormer（额外 weight 输入）/ GPEN，规格见
@@ -996,7 +1101,9 @@ class SwapEngine:
                 np.float64)
         out = model_manager.run("gfpgan", feed, version=ver)[0][0]
         fixed = _postprocess_restore(out, spec)
-        return _paste_back_restore(frame, fixed, mat, size, template, strength)
+        return _paste_back_restore(frame, fixed, mat, size, template, strength,
+                                   protected=protected, color_match_strength=0.35,
+                                   in_place=in_place)
 
     def swap_image(self, image: np.ndarray, source: SourceFace, targets: list | None = None,
                    restore: bool | None = None, color: bool = True,
@@ -1111,23 +1218,45 @@ def _shift_inv(inv: np.ndarray, dx: int, dy: int) -> np.ndarray:
     return out
 
 
+def _match_skin_grain(swapped: np.ndarray, original: np.ndarray,
+                      mask_2d: np.ndarray, strength: float) -> np.ndarray:
+    """高频皮肤颗粒匹配：估测原目标 ROI 的高频亮度残差并按比例注入，减轻“塑料脸”。"""
+    import cv2
+    sel = mask_2d > 0.35
+    if int(sel.sum()) < 64:
+        return swapped
+    tgt_y = cv2.cvtColor(original, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    src_y = cv2.cvtColor(swapped, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    tgt_hp = tgt_y - cv2.GaussianBlur(tgt_y, (5, 5), 1.0)
+    src_hp = src_y - cv2.GaussianBlur(src_y, (5, 5), 1.0)
+    tgt_std = float(np.std(tgt_hp[sel]))
+    src_std = float(np.std(src_hp[sel]))
+    delta_std = tgt_std - src_std
+    if delta_std <= 0.35:
+        return swapped
+    # 只注入上限温和的亮度高频残差（确定性使用目标高频噪声，避免帧间闪烁）
+    sigma = min(delta_std * strength, 4.5)
+    scale = sigma / max(1e-3, tgt_std)
+    grain = np.clip(tgt_hp * scale, -8.0, 8.0) * np.clip(mask_2d, 0.0, 1.0)
+    out = swapped.astype(np.float32) + grain[..., None]
+    return np.clip(out, 0.0, 255.0).astype(np.uint8)
+
+
 def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
                 feather: float, color: bool = True,
                 face_ratio: float | None = None,
                 use_parsing: bool = False, parse_landmarks=None,
+                parse_source: np.ndarray | None = None,
                 stats: dict | None = None,
                 color_strength: float | None = None,
-                use_lab: bool = False) -> np.ndarray:
-    """把 ``size×size`` 的对齐脸图贴回 ``frame``：羽化 + 可选色彩匹配 + 混合。
+                use_lab: bool = False,
+                in_place: bool = False,
+                grain_match: float = 0.0) -> np.ndarray:
+    """把 ``size×size`` 的对齐脸图贴回 ``frame``：羽化 + 可选色彩匹配 + 颗粒匹配 + 混合。
 
-    只在该脸的目标 ROI 内做 warp / float32 混合 / 色彩统计。整帧做的话
-    1080p 每张脸要分配 6 次 24MB 临时数组（背景像素全部白算），ROI 一般
-    只有 256–512 见方，这部分开销能降两个数量级；掩膜外的像素本来 alpha=0，
-    结果与整帧实现逐像素一致（数值差异仅在插值边界的 ±1 LSB）。
-
-    ``face_ratio`` 给定时按人脸在画面中的占比放大羽化半径（小脸更锐利）。
-    v6.1：``use_parsing=True`` 时用解析遮罩扣除头发/眼镜等保护区域；
-    ``stats`` 给定时回填解析与光照匹配指标。
+    ``parse_source`` 应为换脸前的**原目标对齐裁切图**；缺省时回退到 ``face``。
+    ``in_place=True`` 时直接写 ``frame`` 的 ROI 切片（调用方保证已复制原帧），
+    避免多人脸场景每张脸分配一次整帧拷贝。
     """
     import cv2
     stats = stats if stats is not None else {}
@@ -1139,7 +1268,7 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
     h, w = frame.shape[:2]
     roi = _dest_roi(inv, size, size, w, h)
     if roi is None:                     # 脸完全在画面外：返回副本，保持“总是新数组”的契约
-        return frame.copy()
+        return frame if in_place else frame.copy()
     x0, y0, x1, y1 = roi
     rw, rh = x1 - x0, y1 - y0
     inv_roi = _shift_inv(inv, x0, y0)
@@ -1148,13 +1277,15 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
     if use_parsing:
         t0 = perf_counter()
         try:
+            src_for_parse = parse_source if parse_source is not None else face
             prot, pinfo = face_parsing.protected_mask(
-                face, parse_landmarks, base_mask=base_mask)
+                src_for_parse, parse_landmarks, base_mask=base_mask)
             if float(pinfo.get("protected_ratio") or 0.0) > 0.0 \
                     and not pinfo.get("skipped"):
                 mask = np.clip(base_mask * (1.0 - prot), 0.0, 1.0)
                 k = max(3, int(round(size * 0.006 * 3)) * 2 + 1)
                 mask = cv2.GaussianBlur(mask, (k, k), 0)
+                stats["_protected_mask"] = prot
             stats["parsing"] = dict(pinfo)
         except Exception as exc:
             stats["parsing"] = {"backend": "error", "skipped": True,
@@ -1164,6 +1295,7 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
                             borderMode=cv2.BORDER_REPLICATE)
     alpha = np.clip(cv2.warpAffine(mask, inv_roi, (rw, rh))[..., None], 0, 1)
     base = frame[y0:y1, x0:x1]
+    base_f = base.astype(np.float32)
     if color:
         # 局部色彩匹配：仅在人脸 alpha 区域内做色调对齐，背景不干扰
         if color_strength is not None and float(color_strength) <= 0.0:
@@ -1172,24 +1304,31 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
             illum_stats: dict = {}
             if use_lab:
                 matched = _local_color_match_lab(
-                    warped, base.astype(np.float32), alpha[..., 0],
+                    warped, base_f, alpha[..., 0],
                     stats=illum_stats, strength=color_strength)
+                # 平滑混合替代硬阈值 alpha > 0.1，避免过渡圈跳变
+                warped = matched
             else:
                 matched = _local_color_match(
-                    warped, base.astype(np.float32), alpha[..., 0])
+                    warped, base_f, alpha[..., 0])
+                warped = np.where(alpha > 0.1, matched, warped)
             if illum_stats:
                 stats["illumination"] = illum_stats
-            warped = np.where(alpha > 0.1, matched, warped)
-    blended = base.astype(np.float32) * (1 - alpha) + warped.astype(np.float32) * alpha
-    out = frame.copy()
+    if grain_match > 0.0:
+        warped = _match_skin_grain(warped, base, alpha[..., 0], float(grain_match))
+    blended = base_f * (1 - alpha) + warped.astype(np.float32) * alpha
+    out = frame if in_place else frame.copy()
     out[y0:y1, x0:x1] = blended.clip(0, 255).astype(np.uint8)
     return out
 
 
 def _paste_back_restore(frame: np.ndarray, fixed: np.ndarray, mat: np.ndarray,
                         size: int, template: np.ndarray | None,
-                        strength: float) -> np.ndarray:
-    """修复结果贴回：同为 ROI 运算，再按 ``strength`` 与原帧混合。"""
+                        strength: float,
+                        protected: np.ndarray | None = None,
+                        color_match_strength: float = 0.0,
+                        in_place: bool = False) -> np.ndarray:
+    """修复结果贴回：同为 ROI 运算，可选保护遮罩 + 轻量 LAB 颜色回对齐 + 强度混合。"""
     import cv2
     inv = cv2.invertAffineTransform(mat)
     h, w = frame.shape[:2]
@@ -1199,17 +1338,29 @@ def _paste_back_restore(frame: np.ndarray, fixed: np.ndarray, mat: np.ndarray,
     x0, y0, x1, y1 = roi
     rw, rh = x1 - x0, y1 - y0
     inv_roi = _shift_inv(inv, x0, y0)
+    mask = _face_mask(size, 0.18, template=template)
+    if protected is not None and getattr(protected, "size", 0) > 0:
+        prot = np.asarray(protected, dtype=np.float32)
+        if prot.shape[:2] != (size, size):
+            prot = cv2.resize(prot, (size, size), interpolation=cv2.INTER_LINEAR)
+        mask = np.clip(mask * (1.0 - np.clip(prot, 0.0, 1.0)), 0.0, 1.0)
     warped = cv2.warpAffine(fixed, inv_roi, (rw, rh), flags=cv2.INTER_LINEAR,
                             borderMode=cv2.BORDER_REPLICATE)
-    alpha = np.clip(cv2.warpAffine(_face_mask(size, 0.18, template=template),
-                                   inv_roi, (rw, rh))[..., None], 0, 1)
+    alpha = np.clip(cv2.warpAffine(mask, inv_roi, (rw, rh))[..., None], 0, 1)
     base = frame[y0:y1, x0:x1]
-    gfpgan_result = (base.astype(np.float32) * (1 - alpha)
+    base_f = base.astype(np.float32)
+    if color_match_strength > 0.0 and illumination_match.enabled():
+        try:
+            warped, _ = illumination_match.match_local(
+                warped, base, alpha[..., 0], strength=float(color_match_strength))
+        except Exception:
+            pass
+    gfpgan_result = (base_f * (1 - alpha)
                      + warped.astype(np.float32) * alpha).clip(0, 255).astype(np.uint8)
     # 按强度混合：strength=0 保留换脸结果，strength=1 完全使用修复结果
-    blended = (base.astype(np.float32) * (1.0 - strength)
+    blended = (base_f * (1.0 - strength)
                + gfpgan_result.astype(np.float32) * strength)
-    out = frame.copy()
+    out = frame if in_place else frame.copy()
     out[y0:y1, x0:x1] = blended.clip(0, 255).astype(np.uint8)
     return out
 

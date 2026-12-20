@@ -158,13 +158,38 @@ def _chroma_match(chan: np.ndarray, tgt: np.ndarray, w: np.ndarray) -> np.ndarra
     return chan + (matched - chan) * 0.90
 
 
+def _skin_stat_weights(tgt: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, bool]:
+    """统计色彩增益时优先采样纯皮肤区域，避免眉毛/头发/牙齿/眼镜拉偏肤色。
+
+    仅当皮肤像素与掩膜交集足够充分（>=128 像素且 >=有效区域 20%）时启用，
+    否则退回原权重 ``w``，确保暗光或合成色块场景同样稳定。
+    """
+    try:
+        from . import occlusion
+
+        tgt_u8 = tgt if tgt.dtype == np.uint8 else np.clip(tgt, 0, 255).astype(np.uint8)
+        skin = (occlusion.skin_mask(tgt_u8) > 0).astype(np.float32)
+        base_cnt = float((w > 0.2).sum())
+        if base_cnt < 128.0:
+            return w, False
+        sw = w * skin
+        skin_cnt = float((sw > 0.2).sum())
+        if skin_cnt >= 128.0 and skin_cnt >= base_cnt * 0.20:
+            return sw, True
+    except Exception:
+        pass
+    return w, False
+
+
 def match_local(swapped: np.ndarray, target: np.ndarray, mask=None, *,
                 strength: float | None = None,
-                shadow_aware: bool | None = None) -> tuple[np.ndarray, dict]:
+                shadow_aware: bool | None = None,
+                use_skin_stats: bool = True) -> tuple[np.ndarray, dict]:
     """在 mask 覆盖的人脸区域做 Lab 颜色与光照匹配。
 
     返回 ``(匹配后的 BGR uint8 图, 统计信息)``；不修改输入。
     统计中含匹配前后 ΔE、亮度增益、阴影增益、色度缩放等，供报告记录。
+    ``use_skin_stats=True`` 时优先只在皮肤区域统计增益，再平滑作用于整个掩膜。
     """
     if swapped is None or getattr(swapped, "size", 0) == 0:
         return swapped, {"applied": False, "reason": "empty"}
@@ -186,21 +211,24 @@ def match_local(swapped: np.ndarray, target: np.ndarray, mask=None, *,
     try:
         lab_src = _to_lab(src)
         lab_tgt = _to_lab(tgt)
-        before = _delta_e(lab_src, lab_tgt, w)
+        stat_w, used_skin = (_skin_stat_weights(tgt, w) if use_skin_stats
+                             else (w, False))
+        before = _delta_e(lab_src, lab_tgt, stat_w)
         out = lab_src.copy()
         src_l, tgt_l = lab_src[..., 0], lab_tgt[..., 0]
-        gain, offset, info = _luminance_map(src_l, tgt_l, w, _shadow_aware(shadow_aware))
+        gain, offset, info = _luminance_map(src_l, tgt_l, stat_w, _shadow_aware(shadow_aware))
         out[..., 0] = np.clip(src_l * gain + offset, 0.0, 100.0)
-        out[..., 1] = np.clip(_chroma_match(lab_src[..., 1], lab_tgt[..., 1], w),
+        out[..., 1] = np.clip(_chroma_match(lab_src[..., 1], lab_tgt[..., 1], stat_w),
                               -127.0, 127.0)
-        out[..., 2] = np.clip(_chroma_match(lab_src[..., 2], lab_tgt[..., 2], w),
+        out[..., 2] = np.clip(_chroma_match(lab_src[..., 2], lab_tgt[..., 2], stat_w),
                               -127.0, 127.0)
         alpha = (w * strength_v)[..., None]
         blended = lab_src * (1.0 - alpha) + out * alpha
         result = _from_lab(blended)
-        after = _delta_e(blended, lab_tgt, w)
+        after = _delta_e(blended, lab_tgt, stat_w)
         stats = {"applied": True, "pixels": int((w > 0.05).sum()),
                  "strength": round(strength_v, 3),
+                 "skin_stats": bool(used_skin),
                  "delta_e_before": round(before, 2),
                  "delta_e_after": round(after, 2),
                  "delta_e_gain": round(before - after, 2),

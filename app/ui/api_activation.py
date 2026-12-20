@@ -155,7 +155,7 @@ def run_api_activation(parent, mw, key: str, secret: str, *,
     """统一入口：验证真实密钥 → 通过才激活；返回结构化结果。"""
     api = image_ai.get_api(key)
     label = api.label if api else key
-    code = str(secret or "").strip()
+    code = image_ai.clean_api_key(secret)
     if not code:
         res = {"ok": False, "saved": False, "message": "请先填写 API 密钥",
                "hint": "", "kind": "invalid_key", "status": 0}

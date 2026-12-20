@@ -7,7 +7,7 @@
 设计：
 - 优先使用 llama-cpp-python 本地推理 Qwen3-VL-2B（首次启动自动安装）；
 - 若本地 llama.cpp 不可用，降级为“模型未就绪”提示，不影响程序启动；
-- 云端 API 接口（YL1/YL2/YL3）保留在配置层，此模块只负责本地分析 AI。
+- 云端 API 接口（YL1/YL2/YL3/YL4）保留在配置层，此模块只负责本地分析 AI。
 
 安全：
 - API Key 只在发送请求时从 DPAPI 解密，不写入日志、不返回给界面；
@@ -18,12 +18,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from ..core import hardware, secret_store
+from ..core import hardware, net_ssl, secret_store
 from ..core.settings import settings
 
 # llama.cpp 本地推理：若环境未安装 llama-cpp-python，则标记为不可用，
@@ -40,7 +41,7 @@ DEFAULT_MODEL = os.environ.get("LLAMA_MODEL", "qwen3-vl-2b")
 
 # 云端预设（供 YL1/YL2/YL3/YL4 API 选项参考，本模块不直接使用）
 CLOUD_PRESETS = [
-    ("YL1API (vidu)", "https://api.vidu.cn/v1", "vidu"),
+    ("YL1API (vidu)", "https://api.vidu.com/ent/v2", "vidu"),
     ("YL2API (gemini)", "https://generativelanguage.googleapis.com/v1beta", "gemini-pro"),
     ("YL3API (GPT)", "https://api.openai.com/v1", "gpt-4o-mini"),
     ("YL4API (alibaba)", "https://maas-api.antdigital.com/v1", "qwen-image"),  # v6.2.3
@@ -60,6 +61,43 @@ QWEN3_VL_2B_URL = (
     "resolve/main/qwen3-vl-2b-Q4_K_M.gguf"
 )
 QWEN3_VL_2B_EXPECTED_GB = 4.5
+
+_LLM_LOCK = threading.RLock()
+_LLM_INSTANCE = None
+_LLM_MODEL_PATH = ""
+
+
+def _llm_threads() -> int:
+    try:
+        from ..core.hardware import physical_cores
+        cores = int(physical_cores() or 0)
+    except Exception:
+        cores = 0
+    if cores <= 0:
+        cores = int(os.cpu_count() or 4)
+    return max(1, min(6, cores))
+
+
+def _get_llm():
+    """缓存 llama_cpp.Llama 实例，避免每次规划/对话都重新加载数 GB GGUF 权重。"""
+    global _LLM_INSTANCE, _LLM_MODEL_PATH
+    path_str = str(QWEN3_VL_2B_PATH)
+    with _LLM_LOCK:
+        if _LLM_INSTANCE is not None and _LLM_MODEL_PATH == path_str:
+            return _LLM_INSTANCE
+        import llama_cpp  # type: ignore
+        _LLM_INSTANCE = llama_cpp.Llama(
+            path_str, n_ctx=2048, n_threads=_llm_threads(), verbose=False)
+        _LLM_MODEL_PATH = path_str
+        return _LLM_INSTANCE
+
+
+def release_llm() -> None:
+    """释放缓存的 llama.cpp 实例以回收内存。"""
+    global _LLM_INSTANCE, _LLM_MODEL_PATH
+    with _LLM_LOCK:
+        _LLM_INSTANCE = None
+        _LLM_MODEL_PATH = ""
 
 LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -157,15 +195,17 @@ def pull_model(model: str, base: str | None = None,
     if start:
         req.add_header("Range", f"bytes={start}-")
     try:
-        resp = urllib.request.urlopen(req, timeout=60)
+        resp = net_ssl.urlopen(req, timeout=60)
     except Exception as exc:
         return False, f"无法连接模型下载源：{exc}"
 
-    total = int(expected_gb or QWEN3_VL_2B_EXPECTED_GB) * 1073741824
+    total = int((expected_gb or QWEN3_VL_2B_EXPECTED_GB) * 1073741824)
+    has_content_length = False
     try:
         length = int(resp.headers.get("Content-Length") or 0)
         if length:
             total = length + start
+            has_content_length = True
     except Exception:
         pass
 
@@ -191,7 +231,9 @@ def pull_model(model: str, base: str | None = None,
     except Exception as exc:
         return False, f"下载中断：{exc}"
 
-    if part.stat().st_size < int(total * 0.92):
+    # 仅在服务端提供了 Content-Length 时按 92% 校验，避免回退估测值误杀合法量化权重
+    min_bytes = int(total * 0.92) if has_content_length else 1024 * 1024 * 100
+    if part.stat().st_size < min_bytes:
         return False, "下载文件不完整，请重试"
 
     part.replace(dst)
@@ -229,13 +271,11 @@ def generate_json(prompt: str, system: str = "", model: str | None = None,
     if not ok:
         raise RuntimeError(msg)
     try:
-        import llama_cpp  # type: ignore
-        llm = llama_cpp.Llama(str(QWEN3_VL_2B_PATH),
-                              n_ctx=2048, n_threads=os.cpu_count() or 4,
-                              verbose=False)
-        full_prompt = f"{system}\n{prompt}" if system else prompt
-        res = llm(full_prompt, max_tokens=int(num_predict or 600),
-                  temperature=temperature, echo=False)
+        with _LLM_LOCK:
+            llm = _get_llm()
+            full_prompt = f"{system}\n{prompt}" if system else prompt
+            res = llm(full_prompt, max_tokens=int(num_predict or 600),
+                      temperature=temperature, echo=False)
         text = res.get("choices", [{}])[0].get("text", "") if isinstance(res, dict) else str(res)
     except Exception as exc:
         # llama_cpp 导入或推理失败时，给出明确错误
@@ -262,12 +302,10 @@ def chat(prompt: str, system: str = "", model: str | None = None,
     if not ok:
         raise RuntimeError(msg)
     try:
-        import llama_cpp  # type: ignore
-        llm = llama_cpp.Llama(str(QWEN3_VL_2B_PATH),
-                              n_ctx=2048, n_threads=os.cpu_count() or 4,
-                              verbose=False)
-        full_prompt = f"{system}\n{prompt}" if system else prompt
-        res = llm(full_prompt, max_tokens=512, temperature=0.4, echo=False)
+        with _LLM_LOCK:
+            llm = _get_llm()
+            full_prompt = f"{system}\n{prompt}" if system else prompt
+            res = llm(full_prompt, max_tokens=512, temperature=0.4, echo=False)
         text = res.get("choices", [{}])[0].get("text", "") if isinstance(res, dict) else str(res)
     except Exception as exc:
         raise RuntimeError(f"llama.cpp 对话失败：{exc}") from exc

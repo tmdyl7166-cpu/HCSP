@@ -114,9 +114,21 @@ def check_tools() -> None:
     dll = ROOT / "vendor" / "obs-virtualcam" / "obs-virtualcam-module64.dll"
     check(dll.is_file() and dll.stat().st_size > 0, "OBS 虚拟摄像头 DLL",
           f"{dll.stat().st_size} 字节" if dll.is_file() else "文件缺失")
-    for rel in ("app/resources/功能说明书.html", "app/resources/licenses/manifest.json"):
+    for rel in ("app/resources/功能说明书.html",
+                "app/resources/certs/AmazonRootCA1.pem",
+                "app/resources/licenses/manifest.json"):
         path = ROOT / rel
         check(path.is_file(), f"内置资源 {rel}", "存在" if path.is_file() else "文件缺失")
+    from app.core import net_ssl
+    from app.core.paths import APP_VERSION
+    pem = net_ssl.load_extra_ca_pem()
+    check(bool(pem), "Amazon Root CA 1 PEM 有效",
+          f"{len(pem)} 字节" if pem else "缺失或格式无效")
+    html_path = ROOT / "app" / "resources" / "功能说明书.html"
+    if html_path.is_file():
+        html_text = html_path.read_text("utf-8", errors="ignore")
+        check(f"v{APP_VERSION}" in html_text, "功能说明书版本与 APP_VERSION 一致",
+              f"v{APP_VERSION}" if f"v{APP_VERSION}" in html_text else f"缺少 v{APP_VERSION}")
 
 
 def check_packaging() -> None:
@@ -124,6 +136,7 @@ def check_packaging() -> None:
     check('collect_data_files("imageio_ffmpeg")' in app_spec,
           "app.spec 收集 imageio-ffmpeg", "已配置")
     check('"vendor" / "obs-virtualcam"' in app_spec, "app.spec 收集虚拟摄像头", "已配置")
+    check('"app/resources/certs"' in app_spec, "app.spec 收集根证书", "已配置")
     installer_spec = (ROOT / "packaging" / "installer.spec").read_text("utf-8")
     check('PAYLOAD / "Models"' in installer_spec, "installer.spec 收集 Models", "已配置")
 

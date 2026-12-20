@@ -60,7 +60,17 @@ REGION_IDS: dict[str, tuple[int, ...]] = {
 _LOCK = threading.Lock()
 _SESSION = None
 _SESSION_PATH: str = ""
+_SESSION_INPUT_NAME: str = ""
 _SESSION_ERROR = ""
+
+
+def release_session() -> None:
+    """释放 BiSeNet 会话（低内存回收或切换 ORT 运行参数时调用）。"""
+    global _SESSION, _SESSION_PATH, _SESSION_INPUT_NAME
+    with _LOCK:
+        _SESSION = None
+        _SESSION_PATH = ""
+        _SESSION_INPUT_NAME = ""
 
 
 def model_path() -> Path | None:
@@ -81,8 +91,8 @@ def status() -> dict:
 
 
 def _get_session():
-    """懒加载 BiSeNet ONNX 会话；失败返回 (None, 原因)。"""
-    global _SESSION, _SESSION_PATH, _SESSION_ERROR
+    """懒加载 BiSeNet ONNX 会话（统一复用 model_manager 的 ORT 配置与降级链）。"""
+    global _SESSION, _SESSION_PATH, _SESSION_INPUT_NAME, _SESSION_ERROR
     path = model_path()
     if path is None:
         return None, "未找到 BiSeNet 模型"
@@ -91,19 +101,32 @@ def _get_session():
         if _SESSION is not None and _SESSION_PATH == key:
             return _SESSION, ""
         try:
-            from .model_manager import _ensure_ort
+            from .model_manager import _ensure_ort, manager as model_manager
 
             ort = _ensure_ort()
-            providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider")
-                         if p in ort.get_available_providers()]
-            so = ort.SessionOptions()
-            so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            _SESSION = ort.InferenceSession(key, sess_options=so,
-                                            providers=providers or ["CPUExecutionProvider"])
+            candidates = model_manager._provider_candidates()
+            last_exc: Exception | None = None
+            sess = None
+            for providers in candidates:
+                try:
+                    sess = ort.InferenceSession(key, model_manager._options(),
+                                                providers=providers)
+                    if providers != candidates[0]:
+                        model_manager._note_provider_fallback(
+                            candidates[0], list(sess.get_providers()),
+                            "BiSeNet 会话创建失败，已降级")
+                    break
+                except Exception as exc:
+                    last_exc = exc
+            if sess is None:
+                raise last_exc or RuntimeError("BiSeNet 会话创建失败")
+            _SESSION = sess
             _SESSION_PATH = key
+            _SESSION_INPUT_NAME = str(sess.get_inputs()[0].name)
             _SESSION_ERROR = ""
         except Exception as exc:
             _SESSION = None
+            _SESSION_INPUT_NAME = ""
             _SESSION_ERROR = f"{type(exc).__name__}: {exc}"
         return _SESSION, _SESSION_ERROR
 
@@ -120,8 +143,8 @@ def _run_bisenet(face: np.ndarray) -> np.ndarray | None:
                           interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
         blob = (blob - IMAGENET_MEAN) / IMAGENET_STD
         blob = blob.transpose(2, 0, 1)[None].astype(np.float32)
-        inp = sess.get_inputs()[0]
-        feed = {inp.name: blob}
+        inp_name = _SESSION_INPUT_NAME or str(sess.get_inputs()[0].name)
+        feed = {inp_name: blob}
         out = sess.run(None, feed)[0]
         arr = np.asarray(out)
         if arr.ndim == 4:

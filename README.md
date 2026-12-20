@@ -2,13 +2,13 @@
 
 **Windows 本地 AI 视频 / 图像换脸与修复工作台。** 选择素材、写一句需求，程序完成素材分析、方案规划、换脸与画质修复、质量检查、定向返工和报告输出；全程中文界面，普通用户无需接触命令行或 Python。
 
-- 产品版本：**v6.2.3**（源码版本 6.2.3 / 文件版本 6.2.3.0；v6.2.3 为源码版本 —— 新增 YL4API 与作图 AI 激活修复，安装包仍为 v6.2.2 构建，需重新打包）
+- 产品版本：**v6.2.3**（源码版本 6.2.3 / 文件版本 6.2.3.0；v6.2.3 = 新增作图 AI 接口 **YL4API = alibaba（Alibaba MaaS，`https://maas-api.antdigital.com/v1`）** + 修复“API 密钥填进去以后无法激活” + 随包内置 Amazon Root CA 1 根证书修复干净机器 HTTPS 校验）
 - 运行平台：Windows 10 / 11 x64（不支持 ARM64、32 位、Windows 7/8）
 - 当前安装包：`dist/夜灵 AI Face Studio 安装程序.exe`
-  - 构建时间：2026-12-20 23:49:20（M50 / onefile，v6.2.2 干净构建）；已通过构建前版本一致性门禁（6.2.2 / 6.2.2.0）、随包资源预检与 `_verify_w3_release.py` 5/5
-  - 体积：**1,190,859,254 字节（1135.7 MB）**
-  - SHA256：`a5ddb4d0d329bafdc872075c7cfdfa0c2a14d9bc5b7d232d1310b44873563f9c`（与 `dist/SHA256.txt` 一致）
-  - 自检：`selftest_v621.py` 16/16；`selftest_v61.py` 17/17；`selftest_ui_new.py` 71/71；`selftest_layout_fit.py` 181/181；`selftest_no_scroll.py` 142/142；`selftest_degradation.py` 12/12；`selftest_realtime_tracking.py` 12/12；`selftest_gfpgan_gate.py` 4/4；`selftest_identity.py` 7/7；`_verify_v600.py` 79/80（唯一 FAIL 为 v6.2.0 布局既有离屏时序项，见 [docs/v6/v6.2.2_optimization_record.md](docs/v6/v6.2.2_optimization_record.md) §6.1）；`_verify_w3_release.py` 5/5；`selftest_realtime.py` 换脸链路正常（未装内置虚拟摄像头，驱动项 exit 2）；冻结主程序 `--shot` exit 0（11.4 s、800×736、15,890 B）
+  - 构建时间：2026-12-21 02:47:54（onefile，v6.2.3 干净构建，用时 6m19s）；已通过构建前版本一致性门禁（6.2.3 / 6.2.3.0）、随包资源预检（`verify_bundled_assets` 32/32，含 Amazon Root CA 1 PEM 与打包收集检查）与 `_verify_w3_release.py` 5/5（文件版本 6.2.3.0、主程序归档 314 项含 `AmazonRootCA1.pem`）
+  - 体积：**1,190,864,906 字节（1135.7 MB）**
+  - SHA256：`9a265a055909a27c64c023ccf767ddf5f969ea6748d6c360853993530eed232a`（与 `dist/SHA256.txt` 一致）
+  - 自检：`net_ssl` 校验通过（系统 23 CA → 追加后 24 CA）；`selftest_v623.py` 24/24；`selftest_api_activation.py` 31/31；`verify_bundled_assets.py` 32/32；`_verify_w3_release.py` 5/5；冻结主程序 `--shot` exit 0（22.4 s、84,003 B）。前序完整回归（v6.2.3）：`selftest_v621.py` 16/16；`selftest_v61.py` 17/17；`selftest_ui_new.py` 71/71；`selftest_layout_fit.py` 181/181；`selftest_no_scroll.py` 142/142；`selftest_degradation.py` 12/12；`selftest_realtime_tracking.py` 12/12；`selftest_gfpgan_gate.py` 4/4；`selftest_identity.py` 7/7；`_verify_v600.py` 79/80（唯一 FAIL 为 v6.2.0 布局既有离屏时序项，见 [docs/v6/v6.2.2_optimization_record.md](docs/v6/v6.2.2_optimization_record.md) §6.1）；`selftest_realtime.py` 换脸链路正常（未装内置虚拟摄像头，驱动项 exit 2）
 - 开发者：**夜灵** · Telegram：<https://t.me/lygg666>
 
 > 内置功能说明书：程序顶部「功能说明书」按钮、安装器授权页、启动授权窗口三处均可打开 [app/resources/功能说明书.html](app/resources/功能说明书.html)。
@@ -308,21 +308,22 @@ vendor/obs-virtualcam/  内置 OBS 虚拟摄像头模块（GPL-2.0）
 | [docs/打包与发布.md](docs/打包与发布.md) | 构建命令、两种打包形态、产物与验证记录（含 v6.2.2 / v6.2.1 构建记录） |
 | [docs/v6/v6.0.0_final_state.md](docs/v6/v6.0.0_final_state.md) | **v6.0.0 需求基线** + §12 实现与验证状态 + §13 v6.0.1 变更注记 |
 | [docs/v6/v6.1_optimization_record.md](docs/v6/v6.1_optimization_record.md) | v6.1.0 质量增强与智能调度落地记录 |
+| [docs/v6/v6.2.3_optimization_record.md](docs/v6/v6.2.3_optimization_record.md) | **v6.2.3 增量记录**：新增作图 AI 接口 YL4API（Alibaba MaaS）、修复“API 密钥填进去以后无法激活”、7 选项与 2×2 网格、迁移与重打包 |
 | [docs/v6/v6.2.2_optimization_record.md](docs/v6/v6.2.2_optimization_record.md) | **v6.2.2 增量记录**：AR 左栏画布与窗口同宽铺满、版本号 6.2.2 / 6.2.2.0 同步、重打包与回归 |
 | [docs/v6/v6.2.1_optimization_record.md](docs/v6/v6.2.1_optimization_record.md) | **v6.2.1 优化落地记录**：默认值/迁移、调度修正、实时/视频触发、修复模型切换、ORT 物理核、低内存会话释放、UI 补齐与发布 |
 | [docs/内置化与离线交付.md](docs/内置化与离线交付.md) | 随包模型/工具清单、哈希、基础分析 AI / 本地生成模型例外与预检 |
-| [docs/本地模型预设与安装.md](docs/本地模型预设与安装.md) | llama.cpp + Qwen3-VL-2B 与作图 AI 6 个选项（API 真实验证 / 本地 YL 模型 1/2/3） |
-| [docs/手动验证清单.md](docs/手动验证清单.md) | 回归与真机人工验收步骤（§19 = v6.1.0，§20 = v6.2.1，§21 = v6.2.2） |
+| [docs/本地模型预设与安装.md](docs/本地模型预设与安装.md) | llama.cpp + Qwen3-VL-2B 与作图 AI 7 个选项（4 API 真实验证 / 本地 YL 模型 1/2/3） |
+| [docs/手动验证清单.md](docs/手动验证清单.md) | 回归与真机人工验收步骤（§19 = v6.1.0，§20 = v6.2.1，§21 = v6.2.2，§22 = v6.2.3） |
 | [docs/性能与画质基线.md](docs/性能与画质基线.md) | 帧级监控、ORT 基准、后端矩阵、实时跟踪与降级 |
-| [docs/界面布局优化.md](docs/界面布局优化.md) | 设计令牌、断点、三区工作台与响应式（§十四 = v6.2.2 AR 左栏画布） |
-| [docs/进度与差距评估.md](docs/进度与差距评估.md) | 当前状态、差距与路线（§6.12 = v6.2.1 / M49，§6.13 = v6.2.2 / M50） |
-| [docs/里程碑记录.md](docs/里程碑记录.md) | M1–M50 版本流水 |
-| [docs/前后端接口文档.md](docs/前后端接口文档.md) | UI 与 core 的接口、线程模型与配置键（含 §7.6 v6.2.1、§7.7 v6.2.2） |
+| [docs/界面布局优化.md](docs/界面布局优化.md) | 设计令牌、断点、三区工作台与响应式（§十四 = v6.2.2 AR 左栏画布，§十五 = v6.2.3 AI 页 2×2 网格） |
+| [docs/进度与差距评估.md](docs/进度与差距评估.md) | 当前状态、差距与路线（§6.12 = v6.2.1 / M49，§6.13 = v6.2.2 / M50，§6.14 = v6.2.3 / M51） |
+| [docs/里程碑记录.md](docs/里程碑记录.md) | M1–M51 版本流水 |
+| [docs/前后端接口文档.md](docs/前后端接口文档.md) | UI 与 core 的接口、线程模型与配置键（含 §7.6 v6.2.1、§7.7 v6.2.2、§7.8 v6.2.3） |
 | [docs/archive/](docs/archive/) | 历史归档：v5.x 报告、审计、发布操作手册与 v6.1 优化方案基线 |
-| [发布说明.md](发布说明.md) | 当前版本（v6.2.2）增量、构建/验证结果、已知问题（含 v6.2.1 / v6.1.0 历史） |
+| [发布说明.md](发布说明.md) | 当前版本（v6.2.3）增量、构建/验证结果、已知问题（含 v6.2.2 / v6.2.1 / v6.1.0 历史） |
 | [安装器GUI全流程验证记录.md](安装器GUI全流程验证记录.md) | 安装器 GUI 验证模板、当前状态与责任分工 |
 | [代码签名说明.md](代码签名说明.md) | 未签名状态说明与签名步骤 |
-| [回滚步骤.md](回滚步骤.md) | v6.2.2 / v6.2.1 / v6.1.0 / v6.0.x → v5.2.2 回滚步骤（含 v5.2.2 → v5.2.1） |
+| [回滚步骤.md](回滚步骤.md) | v6.2.3 / v6.2.2 / v6.2.1 / v6.1.0 / v6.0.x → v5.2.2 回滚步骤（含 v5.2.2 → v5.2.1） |
 | [新机器验收说明.md](新机器验收说明.md) | 新机器源码/安装包验收须知 |
 | [EULA.md](EULA.md) / [隐私说明.md](隐私说明.md) / [第三方与模型声明.md](第三方与模型声明.md) | 合规草稿（待法务审批） |
 

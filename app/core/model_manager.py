@@ -198,6 +198,7 @@ class ModelManager:
         self._sessions: dict[tuple[str, str], Any] = {}
         self._active: dict[str, str] = {}
         self._fallback: dict[str, tuple[str, Any]] = {}
+        self._hash_cache: dict[tuple[str, int, int], str] = {}
         self._generation = 0
         self.runtime = (runtime or runtime_from_settings()).normalized()
         self.last_provider_fallback: dict | None = None
@@ -393,15 +394,22 @@ class ModelManager:
     # ------------------------------------------------------------------
     # 校验/会话
     # ------------------------------------------------------------------
-    def verify_file(self, key: str, version: str | None = None) -> tuple[Path, str]:
+    def verify_file(self, key: str, version: str | None = None,
+                    *, force_hash: bool = False) -> tuple[Path, str]:
         entry = self.entry(key, version)
         path = _resolve(entry.get("path", ""))
         if not path.exists():
             raise ModelError(f"{key} {entry.get('version')} 文件不存在：{path}")
         expected = str(entry.get("sha256") or "")
         if expected:
-            actual = models.sha256_file(path)
+            stat = path.stat()
+            cache_key = (str(path.resolve()), int(stat.st_size), int(stat.st_mtime_ns))
+            actual = "" if force_hash else self._hash_cache.get(cache_key, "")
+            if not actual:
+                actual = models.sha256_file(path)
+                self._hash_cache[cache_key] = actual
             if actual.lower() != expected.lower():
+                self._hash_cache.pop(cache_key, None)
                 raise ModelError(
                     f"{key} {entry.get('version')} SHA256 不一致（清单 {expected[:12]}…，"
                     f"实际 {actual[:12]}…），拒绝热更换")
@@ -456,13 +464,21 @@ class ModelManager:
         return build_session_options(self.runtime)
 
     def set_runtime_config(self, runtime: RuntimeConfig) -> None:
-        """切换 ORT 参数；清空所有会话，下一次推理按新配置重建。"""
+        """切换 ORT 参数；配置未变化时直接跳过，避免无意义重建全部会话。"""
+        norm = runtime.normalized()
         with self._swap_lock:
             with self._lock:
+                if norm == self.runtime:
+                    return
                 self._sessions.clear()
                 self._fallback.clear()
-                self.runtime = runtime.normalized()
+                self.runtime = norm
                 self._generation += 1
+            try:
+                from . import face_parsing
+                face_parsing.release_session()
+            except Exception:
+                pass
             gc.collect()
 
     @property
@@ -482,6 +498,11 @@ class ModelManager:
                 self._sessions.clear()
                 self._fallback.clear()
                 self._generation += 1
+            try:
+                from . import face_parsing
+                face_parsing.release_session()
+            except Exception:
+                pass
             gc.collect()
             return count
 
@@ -596,7 +617,7 @@ class ModelManager:
                 # 先在旧 active 仍可用的情况下预加载新版本，失败不碰旧会话；
                 # 哈希/建会话可能耗时数秒，只短暂持状态锁，保证设置页仍能刷新。
                 self.entry(key, new_version)
-                path, digest = self.verify_file(key, new_version)
+                path, digest = self.verify_file(key, new_version, force_hash=True)
                 obj = self._build(key, path)
             except Exception as exc:
                 message = f"热更换失败，已回滚到 {old}：{exc}"
