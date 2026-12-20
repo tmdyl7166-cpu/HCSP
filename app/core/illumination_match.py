@@ -1,0 +1,253 @@
+"""人脸颜色与光照匹配（v6.1）。
+
+解决“换上去的脸和原目标画面肤色/亮度/阴影不一致”的问题：
+
+- 在 CIE Lab 空间做局部统计匹配（亮度 L + 色度 a/b 分开处理）；
+- 亮度按“阴影区 / 亮部区”分别估计增益，再用平滑权重过渡，
+  避免单一全局增益把暗部提亮成灰、或把亮部压暗；
+- 只在人脸掩膜内生效，背景不参与统计也不被修改；
+- 输出 ΔE（匹配前/后）与增益参数，供质量评估与报告记录。
+
+纯 OpenCV/numpy 实现，不依赖新模型；任何异常由调用方回退到旧算法。
+"""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+
+def _clamp(value: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, float(value)))
+
+
+def _to_lab(bgr: np.ndarray) -> np.ndarray:
+    arr = np.asarray(bgr, dtype=np.float32)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        raise ValueError("需要 BGR 三通道图像")
+    if float(arr.max()) > 1.5:
+        arr = arr / 255.0
+    return cv2.cvtColor(arr, cv2.COLOR_BGR2LAB)
+
+
+def _from_lab(lab: np.ndarray) -> np.ndarray:
+    bgr = cv2.cvtColor(lab.astype(np.float32), cv2.COLOR_LAB2BGR)
+    return (np.clip(bgr, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+
+
+def _weights(mask, shape) -> np.ndarray:
+    if mask is None:
+        return np.ones(shape[:2], np.float32)
+    arr = np.asarray(mask, dtype=np.float32)
+    if arr.ndim == 3:
+        arr = arr[..., 0]
+    if arr.shape[:2] != shape[:2]:
+        arr = cv2.resize(arr, (shape[1], shape[0]), interpolation=cv2.INTER_LINEAR)
+    return np.clip(arr, 0.0, 1.0)
+
+
+def _wstats(chan: np.ndarray, w: np.ndarray) -> tuple[float, float]:
+    # 只在掩膜非零像素上做归约：ROI 贴回与整帧贴回会得到逐位一致的统计量
+    sel = w > 1e-4
+    if int(sel.sum()) < 1:
+        return float(chan.mean()), float(chan.std() + 1e-6)
+    values = chan[sel]
+    weights = w[sel]
+    total = float(weights.sum())
+    if total < 1e-3:
+        return float(values.mean()), float(values.std() + 1e-6)
+    mean = float((values * weights).sum() / total)
+    var = float((((values - mean) ** 2) * weights).sum() / total)
+    return mean, float(np.sqrt(max(var, 0.0)) + 1e-6)
+
+
+def _delta_e(lab_a: np.ndarray, lab_b: np.ndarray, w: np.ndarray) -> float:
+    diff = lab_a - lab_b
+    de = np.sqrt((diff[..., 0] ** 2) + (diff[..., 1] ** 2) + (diff[..., 2] ** 2))
+    sel = w > 1e-4
+    if int(sel.sum()) < 1:
+        return float(de.mean())
+    values = de[sel]
+    weights = w[sel]
+    total = float(weights.sum())
+    if total < 1e-3:
+        return float(values.mean())
+    return float((values * weights).sum() / total)
+
+
+def enabled() -> bool:
+    try:
+        from .settings import settings
+
+        return bool(settings.get("illumination_match_enabled", True))
+    except Exception:
+        return True
+
+
+def _strength(value: float | None) -> float:
+    if value is None:
+        try:
+            from .settings import settings
+
+            value = settings.get("illumination_match_strength", 1.0)
+        except Exception:
+            value = 1.0
+    return _clamp(float(value if value is not None else 1.0), 0.0, 1.0)
+
+
+def _shadow_aware(value: bool | None) -> bool:
+    if value is not None:
+        return bool(value)
+    try:
+        from .settings import settings
+
+        return bool(settings.get("illumination_shadow_aware", True))
+    except Exception:
+        return True
+
+
+def _luminance_map(src_l: np.ndarray, tgt_l: np.ndarray, w: np.ndarray,
+                   shadow_aware: bool) -> tuple[np.ndarray | float, np.ndarray | float, dict]:
+    """估计亮度匹配曲线；阴影区与亮部分别估计增益并平滑过渡。"""
+    ma, sa = _wstats(src_l, w)
+    mb, sb = _wstats(tgt_l, w)
+    gain = _clamp(sb / sa, 0.65, 1.50)
+    offset = mb - ma * gain
+    info = {"luminance_gain": round(gain, 3),
+            "luminance_offset": round(offset, 2),
+            "shadow_gain": round(gain, 3),
+            "highlight_gain": round(gain, 3)}
+    if not shadow_aware or float((w > 0.2).sum()) < 64:
+        return gain, offset, info
+    sel = src_l[w > 0.2]
+    p_lo = float(np.percentile(sel, 25))
+    p_hi = float(np.percentile(sel, 75))
+    if p_hi - p_lo < 3.0:
+        return gain, offset, info
+    # 连续权重而不是硬阈值：避免 ROI/整帧 1 LSB 插值差异导致像素在阴影/亮部间跳变
+    p_min, p_max = float(sel.min()), float(sel.max())
+    dark_w = w * np.clip((p_lo - src_l) / max(1.0, p_lo - p_min), 0.0, 1.0)
+    bright_w = w * np.clip((src_l - p_hi) / max(1.0, p_max - p_hi), 0.0, 1.0)
+    if float(dark_w.sum()) < 16 or float(bright_w.sum()) < 16:
+        return gain, offset, info
+    dma, dsa = _wstats(src_l, dark_w)
+    dmb, dsb = _wstats(tgt_l, dark_w)
+    bma, bsa = _wstats(src_l, bright_w)
+    bmb, bsb = _wstats(tgt_l, bright_w)
+    g_dark = _clamp(dsb / dsa, 0.60, 1.60)
+    o_dark = dmb - dma * g_dark
+    g_bright = _clamp(bsb / bsa, 0.60, 1.60)
+    o_bright = bmb - bma * g_bright
+    info["shadow_gain"] = round(g_dark, 3)
+    info["highlight_gain"] = round(g_bright, 3)
+    t = np.clip((src_l - p_lo) / (p_hi - p_lo), 0.0, 1.0)
+    t = t * t * (3.0 - 2.0 * t)          # smoothstep：阴影/亮部平滑过渡
+    gain_map = g_dark * (1.0 - t) + g_bright * t
+    offset_map = o_dark * (1.0 - t) + o_bright * t
+    return gain_map.astype(np.float32), offset_map.astype(np.float32), info
+
+
+def _chroma_match(chan: np.ndarray, tgt: np.ndarray, w: np.ndarray) -> np.ndarray:
+    ma, sa = _wstats(chan, w)
+    mb, sb = _wstats(tgt, w)
+    scale = _clamp(sb / sa, 0.75, 1.30)
+    shift = mb - ma * scale
+    matched = chan * scale + shift
+    # 色度只做 90% 匹配：保留一点原图色偏，避免变成“塑料脸”
+    return chan + (matched - chan) * 0.90
+
+
+def match_local(swapped: np.ndarray, target: np.ndarray, mask=None, *,
+                strength: float | None = None,
+                shadow_aware: bool | None = None) -> tuple[np.ndarray, dict]:
+    """在 mask 覆盖的人脸区域做 Lab 颜色与光照匹配。
+
+    返回 ``(匹配后的 BGR uint8 图, 统计信息)``；不修改输入。
+    统计中含匹配前后 ΔE、亮度增益、阴影增益、色度缩放等，供报告记录。
+    """
+    if swapped is None or getattr(swapped, "size", 0) == 0:
+        return swapped, {"applied": False, "reason": "empty"}
+    if target is None or getattr(target, "size", 0) == 0:
+        return np.asarray(swapped, dtype=np.uint8), {"applied": False, "reason": "no_target"}
+    src = np.asarray(swapped, dtype=np.uint8)
+    tgt = np.asarray(target)
+    if tgt.shape[:2] != src.shape[:2]:
+        tgt = cv2.resize(tgt, (src.shape[1], src.shape[0]),
+                         interpolation=cv2.INTER_LINEAR)
+    w = _weights(mask, src.shape)
+    total = float(w.sum())
+    if total < 4.0:
+        return src.copy(), {"applied": False, "reason": "mask_too_small",
+                            "pixels": int(total)}
+    strength_v = _strength(strength)
+    if strength_v <= 0.0:
+        return src.copy(), {"applied": False, "reason": "strength_zero"}
+    try:
+        lab_src = _to_lab(src)
+        lab_tgt = _to_lab(tgt)
+        before = _delta_e(lab_src, lab_tgt, w)
+        out = lab_src.copy()
+        src_l, tgt_l = lab_src[..., 0], lab_tgt[..., 0]
+        gain, offset, info = _luminance_map(src_l, tgt_l, w, _shadow_aware(shadow_aware))
+        out[..., 0] = np.clip(src_l * gain + offset, 0.0, 100.0)
+        out[..., 1] = np.clip(_chroma_match(lab_src[..., 1], lab_tgt[..., 1], w),
+                              -127.0, 127.0)
+        out[..., 2] = np.clip(_chroma_match(lab_src[..., 2], lab_tgt[..., 2], w),
+                              -127.0, 127.0)
+        alpha = (w * strength_v)[..., None]
+        blended = lab_src * (1.0 - alpha) + out * alpha
+        result = _from_lab(blended)
+        after = _delta_e(blended, lab_tgt, w)
+        stats = {"applied": True, "pixels": int((w > 0.05).sum()),
+                 "strength": round(strength_v, 3),
+                 "delta_e_before": round(before, 2),
+                 "delta_e_after": round(after, 2),
+                 "delta_e_gain": round(before - after, 2),
+                 **info}
+        return result, stats
+    except Exception as exc:
+        return src.copy(), {"applied": False,
+                            "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def match(swapped: np.ndarray, target: np.ndarray, mask=None, *,
+          strength: float | None = None,
+          shadow_aware: bool | None = None) -> np.ndarray:
+    """只需要结果时的便捷入口。"""
+    out, _ = match_local(swapped, target, mask, strength=strength,
+                         shadow_aware=shadow_aware)
+    return out
+
+
+def analyze(swapped: np.ndarray, target: np.ndarray, mask=None) -> dict:
+    """评估肤色/光照一致性（不修改图像），返回 ΔE 与 0~1 颜色分数。"""
+    if swapped is None or target is None:
+        return {"available": False, "delta_e": 0.0, "color_score": 1.0}
+    src = np.asarray(swapped, dtype=np.uint8)
+    tgt = np.asarray(target)
+    if tgt.shape[:2] != src.shape[:2]:
+        tgt = cv2.resize(tgt, (src.shape[1], src.shape[0]))
+    w = _weights(mask, src.shape)
+    if float(w.sum()) < 4.0:
+        return {"available": False, "delta_e": 0.0, "color_score": 1.0}
+    try:
+        lab_src, lab_tgt = _to_lab(src), _to_lab(tgt)
+        de = _delta_e(lab_src, lab_tgt, w)
+        total = max(1e-3, float(w.sum()))
+        dl = float(((lab_src[..., 0] - lab_tgt[..., 0]) * w).sum() / total)
+        da = float(((lab_src[..., 1] - lab_tgt[..., 1]) * w).sum() / total)
+        db = float(((lab_src[..., 2] - lab_tgt[..., 2]) * w).sum() / total)
+        ml, sl = _wstats(lab_src[..., 0], w)
+        mt, st = _wstats(lab_tgt[..., 0], w)
+        return {"available": True, "delta_e": round(de, 2),
+                "delta_l": round(dl, 2), "delta_a": round(da, 2),
+                "delta_b": round(db, 2),
+                "luminance_ratio": round(ml / max(1.0, mt), 3),
+                "shadow_contrast_ratio": round(sl / max(1e-3, st), 3),
+                "color_score": round(_clamp(1.0 - de / 24.0, 0.0, 1.0), 3)}
+    except Exception as exc:
+        return {"available": False, "delta_e": 0.0, "color_score": 1.0,
+                "reason": f"{type(exc).__name__}: {exc}"}
+
+
+# 旧命名兼容
+match_roi = match_local

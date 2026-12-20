@@ -27,7 +27,8 @@ from time import perf_counter
 
 import numpy as np
 
-from . import models, model_specs, occlusion, restore_models, swap_models
+from . import (face_parsing, illumination_match, landmarker, models, model_specs,
+               occlusion, restore_models, swap_models)
 from .model_manager import _ensure_ort, manager as model_manager
 from .paths import MODELS_DIR
 from .performance_monitor import FrameMetric, ProcessingMode, monitor as perf_monitor
@@ -233,6 +234,13 @@ class SwapEngine:
         self._identity_sim_threshold = float(settings.get("identity_sim_threshold", 0.55))
         self._identity_fallback_count = 0
         self._identity_sim_mean = 1.0
+        # v6.1：人脸解析遮罩（保护头发/眼镜）与关键点姿态分析
+        self._face_parsing_enabled = bool(settings.get("swap_face_parsing", True))
+
+    def set_quality_modules(self, face_parsing_enabled: bool | None = None) -> None:
+        """运行期切换 v6.1 画质模块（设置页“应用画质设置”调用）。"""
+        if face_parsing_enabled is not None:
+            self._face_parsing_enabled = bool(face_parsing_enabled)
 
     def set_occlusion_gate(self, enabled: bool = True, threshold: float = 0.45) -> None:
         """开关与阈值：遮挡严重时跳过换脸，避免口罩/手/头发被贴上换脸贴图。"""
@@ -612,7 +620,10 @@ class SwapEngine:
              detect_ms: float | None = None,
              track_ms: float | None = None,
              restore_strength: float = 0.0,
-             pixel_boost: int | None = None) -> tuple[np.ndarray, int]:
+             pixel_boost: int | None = None,
+             face_parsing: bool | None = None,
+             illumination_strength: float | None = None,
+             use_landmarker: bool | None = None) -> tuple[np.ndarray, int]:
         """对 frame 中的人脸换脸。targets 为空表示画面里所有可用人脸。
 
         faces 可传入已经检测好的人脸，避免调用方为“按人物筛选”再检测一遍。
@@ -620,6 +631,9 @@ class SwapEngine:
         mode/queue_wait_ms 只用于性能监控，不改变换脸算法。
         restore_strength: GFPGAN 修复强度，0.0=不修复，1.0=全强度。
         pixel_boost: 像素增强边长；None=按设置/模型自动（实时模式不增强）。
+        face_parsing: 是否用解析遮罩保护头发/眼镜；None=按设置。
+        illumination_strength: LAB 光照匹配强度；None=按设置。
+        use_landmarker: 是否做关键点姿态分析；None=按设置。
         """
         started = perf_counter()
         selected_mode = ProcessingMode.normalize(mode or self.mode)
@@ -631,7 +645,10 @@ class SwapEngine:
                                             only_largest, faces,
                                             restore_strength=restore_strength,
                                             pixel_boost=pixel_boost,
-                                            mode=selected_mode)
+                                            mode=selected_mode,
+                                            face_parsing=face_parsing,
+                                            illumination_strength=illumination_strength,
+                                            use_landmarker=use_landmarker)
             except Exception as exc:
                 # 实时线程不能被单帧推理异常打断；离线保持抛错，避免静默产出坏结果。
                 self._last_error = str(exc)
@@ -649,9 +666,13 @@ class SwapEngine:
                 "restore_failed": int(profile.get("restore_failed", 0)),
                 "occlusion_skipped": int(profile.get("occlusion_skipped", 0)),
                 "restore_error": str(getattr(self, "_last_restore_error", "")),
+                "landmarker": str(profile.get("landmarker", "")),
+                "pose": dict(profile.get("pose") or {}),
+                "parsing": dict(profile.get("parsing") or {}),
+                "illumination": dict(profile.get("illumination") or {}),
                 "stage_ms": {k: round(float(profile.get(k, 0.0)), 2) for k in
                              ("detect_ms", "track_ms", "align_ms", "swap_ms",
-                              "blend_ms", "restore_ms")},
+                              "blend_ms", "restore_ms", "parsing_ms")},
             }
             self.monitor.record(FrameMetric(
                 mode=selected_mode.value,
@@ -674,13 +695,29 @@ class SwapEngine:
 
     def _swap_impl(self, frame, source, targets, restore, color, feather, only_largest,
                    faces=None, restore_strength: float = 0.0,
-                   pixel_boost: int | None = None, mode=None):
+                   pixel_boost: int | None = None, mode=None,
+                   face_parsing: bool | None = None,
+                   illumination_strength: float | None = None,
+                   use_landmarker: bool | None = None):
         profile = {"detect_ms": 0.0, "align_ms": 0.0, "swap_ms": 0.0,
-                   "blend_ms": 0.0, "restore_ms": 0.0, "restore_skipped": 0,
-                   "restore_failed": 0, "occlusion_skipped": 0}
+                   "blend_ms": 0.0, "restore_ms": 0.0, "parsing_ms": 0.0,
+                   "restore_skipped": 0, "restore_failed": 0,
+                   "occlusion_skipped": 0, "landmarker": "", "pose": {},
+                   "parsing": {}, "illumination": {}}
         self._last_profile = profile
         self._last_restore_error = ""
         self._restore_strength = max(0.0, min(1.0, float(restore_strength)))
+        if restore and self._restore_strength <= 0.0:
+            # v6.1 修复：调用方显式要求修复但没给强度时，不能静默变成“修复 0 强度”。
+            cfg = float(settings.get("swap_restore_strength", 0.0) or 0.0)
+            self._restore_strength = cfg if cfg > 0.0 else 0.6
+        parsing_on = self._face_parsing_enabled if face_parsing is None else bool(face_parsing)
+        if mode is not None and ProcessingMode.normalize(mode) is ProcessingMode.REALTIME \
+                and face_parsing is None:
+            # 实时默认关闭解析（避免额外耗时拖慢帧率），可在设置里显式开启
+            parsing_on = bool(settings.get("swap_face_parsing_realtime", False))
+        lm_on = bool(settings.get("landmarker_backend", "auto")) != "geometry" \
+            if use_landmarker is None else bool(use_landmarker)
         if source is None or not self.ensure_loaded():
             return frame, 0
         spec = self.active_spec()
@@ -716,16 +753,38 @@ class SwapEngine:
                     self._occlusion_skip_count += 1
                     profile["occlusion_skipped"] = int(profile.get("occlusion_skipped", 0)) + 1
                     continue
+            # 人脸姿态分析（v6.1）：侧脸/大角度会在报告里体现，便于解释质量波动
+            if lm_on and not profile.get("pose"):
+                try:
+                    lres = landmarker.analyze(out, list(f.box), f.landmark,
+                                              use_landmarker=True)
+                    profile["landmarker"] = lres.get("backend", "")
+                    profile["pose"] = dict(lres.get("pose") or {})
+                except Exception:
+                    pass
             # 人脸在原图中的相对占比，用于自适应 feather
             face_ratio = min(f.box[2], f.box[3]) / max(min(fh, fw), 1)
-            res = self._swap_one(out, f.landmark, source, spec, boost, color, feather,
-                                 face_ratio=face_ratio)
+            try:
+                res = self._swap_one(out, f.landmark, source, spec, boost, color, feather,
+                                     face_ratio=face_ratio, face_parsing=parsing_on,
+                                     illumination_strength=illumination_strength)
+            except TypeError as exc:
+                # 兼容旧替身/旧调用点：只接受旧参数签名时退回旧调用方式
+                if "face_parsing" in str(exc) or "illumination_strength" in str(exc):
+                    res = self._swap_one(out, f.landmark, source, spec, boost, color,
+                                         feather, face_ratio=face_ratio)
+                else:
+                    raise
             if res is None:
                 continue
             out, times = res
             done += 1
-            for k in ("align_ms", "swap_ms", "blend_ms"):
+            for k in ("align_ms", "swap_ms", "blend_ms", "parsing_ms"):
                 profile[k] += float(times.get(k, 0.0))
+            if times.get("parsing"):
+                profile["parsing"] = dict(times["parsing"])
+            if times.get("illumination"):
+                profile["illumination"] = dict(times["illumination"])
             # 身份一致性校验：换脸后再次提取该人脸 embedding，与来源对比
             guard = {"similarity": 1.0, "passed": True, "reason": "identity_guard_disabled"}
             if self._identity_guard_enabled:
@@ -797,15 +856,18 @@ class SwapEngine:
         return outs
 
     def _swap_one(self, frame, lm, source, spec, boost, color, feather,
-                  face_ratio: float | None = None):
+                  face_ratio: float | None = None, face_parsing: bool = False,
+                  illumination_strength: float | None = None):
         """单张脸：对齐到 ``boost`` → 按模型原生尺寸分块推理 → 拼回 → 羽化贴回。
 
         分块（pixel boost）是画质的关键：128 模型只在 128 像素里生成五官，
         切成 2×2/4×4 后每块仍以原生分辨率推理，拼回的脸细节明显更多；
         256 模型配合 512 裁切同理。切块顺序与 FaceFusion implode_pixel_boost 一致。
+        v6.1：贴回时可按人脸解析遮罩保护头发/眼镜，并用 LAB 光照匹配协调肤色。
         """
         t = perf_counter()
-        crop, mat = self._align(frame, lm, boost, _template_points(spec.template, boost))
+        template_pts = _template_points(spec.template, boost)
+        crop, mat = self._align(frame, lm, boost, template_pts)
         align_ms = (perf_counter() - t) * 1000.0
         if crop is None:
             return None
@@ -820,11 +882,19 @@ class SwapEngine:
         swap_ms = (perf_counter() - t) * 1000.0
         merged = _explode_tiles([_postprocess_tile(o, spec) for o in outs], spec.size)
         t = perf_counter()
+        stats: dict = {}
         blended = _paste_back(frame, merged, mat, boost, feather, color=color,
-                              face_ratio=face_ratio)
+                              face_ratio=face_ratio, use_parsing=bool(face_parsing),
+                              parse_landmarks=template_pts, stats=stats,
+                              color_strength=illumination_strength,
+                              use_lab=True)
         blend_ms = (perf_counter() - t) * 1000.0
+        parsing_stats = dict(stats.get("parsing") or {})
+        illum_stats = dict(stats.get("illumination") or {})
         return blended, {
             "align_ms": align_ms, "swap_ms": swap_ms, "blend_ms": blend_ms,
+            "parsing_ms": float(stats.get("parsing_ms", 0.0)),
+            "parsing": parsing_stats, "illumination": illum_stats,
             "tiles": len(tiles), "boost": boost}
 
     def _restore_one(self, frame, lm, strength: float = 1.0):
@@ -998,7 +1068,11 @@ def _shift_inv(inv: np.ndarray, dx: int, dy: int) -> np.ndarray:
 
 def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
                 feather: float, color: bool = True,
-                face_ratio: float | None = None) -> np.ndarray:
+                face_ratio: float | None = None,
+                use_parsing: bool = False, parse_landmarks=None,
+                stats: dict | None = None,
+                color_strength: float | None = None,
+                use_lab: bool = False) -> np.ndarray:
     """把 ``size×size`` 的对齐脸图贴回 ``frame``：羽化 + 可选色彩匹配 + 混合。
 
     只在该脸的目标 ROI 内做 warp / float32 混合 / 色彩统计。整帧做的话
@@ -1007,8 +1081,11 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
     结果与整帧实现逐像素一致（数值差异仅在插值边界的 ±1 LSB）。
 
     ``face_ratio`` 给定时按人脸在画面中的占比放大羽化半径（小脸更锐利）。
+    v6.1：``use_parsing=True`` 时用解析遮罩扣除头发/眼镜等保护区域；
+    ``stats`` 给定时回填解析与光照匹配指标。
     """
     import cv2
+    stats = stats if stats is not None else {}
     if face_ratio is not None:
         # face_ratio ≈ 人脸边长 / 画面短边，范围约 0.05–0.4
         feather = feather * (0.6 + 0.8 * min(face_ratio, 0.5))
@@ -1021,15 +1098,43 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
     x0, y0, x1, y1 = roi
     rw, rh = x1 - x0, y1 - y0
     inv_roi = _shift_inv(inv, x0, y0)
+    base_mask = _face_mask(size, feather)
+    mask = base_mask
+    if use_parsing:
+        t0 = perf_counter()
+        try:
+            prot, pinfo = face_parsing.protected_mask(
+                face, parse_landmarks, base_mask=base_mask)
+            if float(pinfo.get("protected_ratio") or 0.0) > 0.0 \
+                    and not pinfo.get("skipped"):
+                mask = np.clip(base_mask * (1.0 - prot), 0.0, 1.0)
+                k = max(3, int(round(size * 0.006 * 3)) * 2 + 1)
+                mask = cv2.GaussianBlur(mask, (k, k), 0)
+            stats["parsing"] = dict(pinfo)
+        except Exception as exc:
+            stats["parsing"] = {"backend": "error", "skipped": True,
+                                "reason": f"{type(exc).__name__}: {exc}"[:120]}
+        stats["parsing_ms"] = (perf_counter() - t0) * 1000.0
     warped = cv2.warpAffine(face, inv_roi, (rw, rh), flags=cv2.INTER_LINEAR,
                             borderMode=cv2.BORDER_REPLICATE)
-    alpha = np.clip(cv2.warpAffine(_face_mask(size, feather), inv_roi,
-                                   (rw, rh))[..., None], 0, 1)
+    alpha = np.clip(cv2.warpAffine(mask, inv_roi, (rw, rh))[..., None], 0, 1)
     base = frame[y0:y1, x0:x1]
     if color:
         # 局部色彩匹配：仅在人脸 alpha 区域内做色调对齐，背景不干扰
-        matched = _local_color_match(warped, base.astype(np.float32), alpha[..., 0])
-        warped = np.where(alpha > 0.1, matched, warped)
+        if color_strength is not None and float(color_strength) <= 0.0:
+            pass                     # 调度器判定差异很小：跳过匹配以节省耗时
+        else:
+            illum_stats: dict = {}
+            if use_lab:
+                matched = _local_color_match_lab(
+                    warped, base.astype(np.float32), alpha[..., 0],
+                    stats=illum_stats, strength=color_strength)
+            else:
+                matched = _local_color_match(
+                    warped, base.astype(np.float32), alpha[..., 0])
+            if illum_stats:
+                stats["illumination"] = illum_stats
+            warped = np.where(alpha > 0.1, matched, warped)
     blended = base.astype(np.float32) * (1 - alpha) + warped.astype(np.float32) * alpha
     out = frame.copy()
     out[y0:y1, x0:x1] = blended.clip(0, 255).astype(np.uint8)
@@ -1064,9 +1169,29 @@ def _paste_back_restore(frame: np.ndarray, fixed: np.ndarray, mat: np.ndarray,
     return out
 
 
+def _local_color_match_lab(swapped: np.ndarray, original_crop: np.ndarray,
+                           alpha_mask: np.ndarray, stats: dict | None = None,
+                           strength: float | None = None) -> np.ndarray:
+    """v6.1：LAB 空间肤色/光照匹配（阴影分区协调）；异常回退旧 RGB 实现。"""
+    if illumination_match.enabled():
+        try:
+            matched, info = illumination_match.match_local(
+                swapped, original_crop, alpha_mask, strength=strength)
+            if stats is not None:
+                stats.update(info)
+            return matched
+        except Exception as exc:
+            if stats is not None:
+                stats["fallback"] = f"{type(exc).__name__}: {exc}"[:120]
+    elif stats is not None:
+        stats["fallback"] = "illumination_match_disabled"
+    return _local_color_match(swapped, original_crop, alpha_mask)
+
+
 def _local_color_match(swapped: np.ndarray, original_crop: np.ndarray,
-                       alpha_mask: np.ndarray) -> np.ndarray:
-    """局部肤色与光照匹配：仅在 alpha_mask 覆盖的人脸区域内做色调匹配。
+                       alpha_mask: np.ndarray, stats: dict | None = None,
+                       strength: float | None = None) -> np.ndarray:
+    """局部肤色与光照匹配（旧 RGB 实现；v6.1 作为 LAB 匹配的兼容/回退路径）。
 
     不匹配背景区域，避免换脸结果的背景色污染原图周边，也避免
     原图背景色“染”进换脸的人脸内部。

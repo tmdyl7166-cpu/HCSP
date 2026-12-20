@@ -495,6 +495,11 @@ class PreviewArea(QWidget):
         head.setSpacing(8)
         self.scene_label = QLabel("未选择场景")
         self.scene_label.setObjectName("Muted")
+        # 窄屏（三栏/2:3 画布）下文件名可能超宽：允许换行并释放最小宽度，避免文字被裁切
+        self.scene_label.setWordWrap(True)
+        self.scene_label.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                       QSizePolicy.Policy.Preferred)
+        self.scene_label.setMinimumWidth(0)
         head.addWidget(self.scene_label)
         head.addStretch(1)
         self.box_check = QCheckBox("显示人脸框")

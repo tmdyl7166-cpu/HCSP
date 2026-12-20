@@ -41,7 +41,8 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 def core_checks() -> None:
     from app.core import ai_presets, hardware, image_ai, model_download, paths
 
-    check("APP_VERSION ≥ 6.0.0", paths.APP_VERSION.startswith("6.0."), paths.APP_VERSION)
+    ver_tuple = tuple(int(x) for x in paths.APP_VERSION.split(".")[:3])
+    check("APP_VERSION ≥ 6.0.0", ver_tuple >= (6, 0, 0), paths.APP_VERSION)
     for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
         text = (ROOT / "packaging" / name).read_text("utf-8")
         check(f"{name} 版本与 APP_VERSION 一致",

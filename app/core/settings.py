@@ -159,6 +159,27 @@ DEFAULTS: dict[str, Any] = {
         "本地YL模型2": "Models/generation/flux_dev_i2v_14b/",
         "本地YL模型3": "Models/generation/flux_dev_animate_14b/"
     },
+
+    # v6.1：人脸关键点 / 人脸解析 / 光照匹配 / 智能调度 / 质量报告
+    "landmarker_backend": "auto",              # auto=优先 MediaPipe，缺失时五点几何；geometry=强制几何
+    "face_parsing_backend": "auto",            # auto=优先 BiSeNet，缺失时启发式；heuristic=强制启发式
+    "swap_face_parsing": True,                  # 换脸贴回时使用人脸解析遮罩保护头发/眼镜区域
+    "swap_face_parsing_realtime": False,        # 实时模式是否启用解析遮罩（默认关闭保帧率）
+    "illumination_match_enabled": True,         # 换脸融合时使用 LAB 颜色与光照匹配
+    "illumination_match_strength": 1.0,         # 光照匹配强度 0~1
+    "illumination_shadow_aware": True,          # 阴影区分区亮度协调
+    "smart_scheduler_enabled": True,            # 智能工具调度：按素材条件决定是否调用增强模块
+    "quality_report_enabled": True,             # 输出多维度质量报告（写入任务报告）
+    "restore_auto_select": False,               # True=按人脸质量自动推荐 CodeFormer/GFPGAN
+    "restore_auto_trigger": True,               # 调度器检测到明显模糊但方案未要求时自动补适度修复
+    "upscale_auto": True,                       # 输出分辨率不足时自动建议/执行超分
+    "upscale_use_model": True,                  # True=优先 Real-ESRGAN；False=只用 Lanczos（非 AI）
+    "upscale_scale": 2,                         # 超分倍率 2/4
+    "segmentation_backend": "auto",             # auto=优先 SAM 2，缺失时 GrabCut；grabcut=强制 GrabCut
+    # v6.1：实时跟踪状态锁定与丢失恢复
+    "tracking_hold_frames": 6,                  # 人脸短暂丢失时保留跟踪状态的最大帧数（0=关闭）
+    "tracking_redetect_every": 4,               # 画面无人脸时每 N 帧重检一次，避免永久丢失
+    "realtime_quality_preview": True,           # 实时画面上报检测状态/质量/FPS/模型信息
 }
 
 

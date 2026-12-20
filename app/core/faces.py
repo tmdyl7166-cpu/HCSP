@@ -127,6 +127,7 @@ class TrackedFace:
     landmark: np.ndarray
     score: float = 0.0
     track_id: int = 0
+    held: bool = False           # v6.1：跟踪短暂丢失时保留的历史状态（不应用于换脸贴图）
 
     @property
     def area(self) -> float:
@@ -148,23 +149,48 @@ class TrackedDetector:
     """
 
     def __init__(self, detect_fn: Callable[[np.ndarray], list], key_every: int = 0,
-                 max_missed: int = 2, scene_threshold: float = 28.0) -> None:
+                 max_missed: int = 2, scene_threshold: float = 28.0,
+                 hold_frames: int | None = None,
+                 redetect_every: int | None = None) -> None:
         self.detect_fn = detect_fn
         # key_every<=0 表示完全自适应：只在场景切换/无轨迹/跟踪失败/
         # 置信度掉到 0.40 以下时重检；>0 时每 N 帧强制全图（可关闭优化回退旧策略）。
         self.key_every = max(0, int(key_every))
         self.max_missed = max(0, int(max_missed))
         self.scene_threshold = float(scene_threshold)
+        # v6.1：人脸短暂丢失时保留跟踪状态的最大帧数；画面无人脸时每 N 帧重检一次
+        if hold_frames is None or redetect_every is None:
+            try:
+                from .settings import settings
+
+                if hold_frames is None:
+                    hold_frames = int(settings.get("tracking_hold_frames", 6) or 0)
+                if redetect_every is None:
+                    redetect_every = int(settings.get("tracking_redetect_every", 4) or 4)
+            except Exception:
+                hold_frames = 6 if hold_frames is None else hold_frames
+                redetect_every = 4 if redetect_every is None else redetect_every
+        self.hold_frames = max(0, int(hold_frames))
+        self.redetect_every = max(1, int(redetect_every))
         self._prev_gray: np.ndarray | None = None
         self._prev_small: np.ndarray | None = None
         self._tracks: list[dict] = []
+        self._hold: list[TrackedFace] = []
+        self._hold_age = 0
+        self._state = "init"            # init | tracking | holding | lost | recovered
         self._frame_idx = 0
         self._last_full = -10**9
         self._empty_scene = False
         self._last_track_missed = 0
         self.stats = {"frames": 0, "full_detections": 0, "tracked_frames": 0,
                       "recoveries": 0, "fallbacks": 0, "detect_ms": 0.0,
-                      "track_ms": 0.0}
+                      "track_ms": 0.0, "held_frames": 0, "hold_events": 0,
+                      "lost_events": 0, "recover_events": 0}
+
+    @property
+    def state(self) -> str:
+        """跟踪状态：init / tracking / holding（短暂丢失保持）/ lost / recovered。"""
+        return self._state
 
     def _full(self, frame: np.ndarray, gray: np.ndarray) -> list[TrackedFace]:
         import time
@@ -243,11 +269,55 @@ class TrackedDetector:
         self.stats["tracked_frames"] += 1
         return out
 
+    def _held_faces(self) -> list[TrackedFace]:
+        """把最近一次有效结果包装成 held 副本（置信度略降，不参与换脸贴图）。"""
+        out: list[TrackedFace] = []
+        for f in self._hold:
+            out.append(TrackedFace(tuple(f.box), np.array(f.landmark, dtype=np.float32,
+                                                          copy=True),
+                                   max(0.30, float(f.score) * 0.9),
+                                   int(f.track_id), True))
+        return out
+
+    def _after(self, faces: list[TrackedFace]) -> list[TrackedFace]:
+        """统一维护跟踪状态机与短暂保持队列（v6.1）。"""
+        if faces:
+            self._hold = [TrackedFace(tuple(f.box),
+                                      np.array(f.landmark, dtype=np.float32, copy=True),
+                                      float(f.score), int(f.track_id), False)
+                          for f in faces]
+            self._hold_age = 0
+            self._empty_scene = False
+            if self._state in ("holding", "lost"):
+                self._state = "recovered"
+                self.stats["recover_events"] += 1
+            elif self._state != "recovered":
+                self._state = "tracking"
+            return faces
+        if self._hold and self.hold_frames > 0 and self._hold_age < self.hold_frames:
+            if self._state != "holding":
+                self.stats["hold_events"] += 1
+            self._state = "holding"
+            self._hold_age += 1
+            self._empty_scene = True
+            self.stats["held_frames"] += 1
+            return self._held_faces()
+        if self._state != "lost":
+            self.stats["lost_events"] += 1
+        self._state = "lost"
+        self._hold = []
+        self._empty_scene = True
+        return []
+
     def detect(self, frame: np.ndarray, gray: np.ndarray | None = None) -> list[TrackedFace]:
         """返回当前帧人脸；关键帧走全图检测，其余帧走光流跟踪。
 
         ``gray`` 可由调用方传入已算好的灰度图：实时链路每帧都要用灰度图做场景
         切换检测，这里再算一次纯属重复，CPU 上每帧能省 1–2ms。
+
+        v6.1 状态机：一次检测失败不会立刻清空全部人脸数据，而是在 ``hold_frames``
+        内保留历史跟踪状态（标记 ``held=True``）；画面无人脸时仍每
+        ``redetect_every`` 帧强制全图重检一次，避免“人脸消失后一直无法恢复”。
         """
         self._frame_idx += 1
         self.stats["frames"] += 1
@@ -256,8 +326,23 @@ class TrackedDetector:
         scene = self._scene_change(gray)
         if scene:
             self._empty_scene = False
-        if self._empty_scene:
+            self._hold = []
+            self._hold_age = 0
+            self._state = "init"
+        if self._empty_scene and not scene:
             self._prev_gray = gray
+            if self._frame_idx - self._last_full >= self.redetect_every:
+                # 周期重检：即使画面与上一帧差异不大，也要尝试恢复人脸
+                self.stats["recoveries"] += 1
+                return self._after(self._full(frame, gray))
+            if self._hold and self.hold_frames > 0 and self._hold_age < self.hold_frames:
+                self._state = "holding"
+                self._hold_age += 1
+                self.stats["held_frames"] += 1
+                return self._held_faces()
+            if self._state != "lost":
+                self.stats["lost_events"] += 1
+                self._state = "lost"
             return []
         # 自适应关键帧：场景切换、首帧、没有可跟踪轨迹时才全图；稳定跟踪时
         # 由下面的低置信度/跟踪失败分支即时重检，而不是固定帧数强制重检。
@@ -266,19 +351,19 @@ class TrackedDetector:
                  or (self.key_every > 0
                      and self._frame_idx - self._last_full >= self.key_every))
         if force:
-            return self._full(frame, gray)
+            return self._after(self._full(frame, gray))
         faces = self._track(gray)
         if not faces or self._last_track_missed:
             # 跟踪整体失败或任何一张脸丢失（遮挡/快速运动）：立即全图检测，
             # 不能只保留“还跟得住”的脸而丢掉其他人，质量优先。
             self.stats["recoveries"] += 1
-            return self._full(frame, gray)
+            return self._after(self._full(frame, gray))
         if any(f.score < 0.40 for f in faces):
             # 关键点漂移导致置信度掉下阈值：以全图检测重新锚定
             self.stats["recoveries"] += 1
-            return self._full(frame, gray)
+            return self._after(self._full(frame, gray))
         self._prev_gray = gray
-        return faces
+        return self._after(faces)
 
 
 def _nms(boxes: list[FaceBox], thr: float) -> list[FaceBox]:

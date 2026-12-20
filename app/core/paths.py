@@ -14,7 +14,7 @@ from pathlib import Path
 
 APP_NAME = "夜灵 AI Face Studio"
 APP_SUBTITLE = "Local AI Media Workspace"
-APP_VERSION = "6.0.1"
+APP_VERSION = "6.1.0"
 APP_BUILD_DATE = "2026-12-20"
 APP_ORGANIZATION = "NightSpirit Studio"
 

@@ -1,0 +1,345 @@
+"""智能工具调度（v6.1）：按素材条件决定是否调用增强模块。
+
+设计原则（对应 v6.1 方案第四章）：
+
+- 条件触发：只有检测到对应问题才调用工具（模糊→修复、眼镜/遮挡→解析、
+  色差→光照匹配、低分辨率→超分……）；
+- 资源管理：实时模式只启用轻量模块，修复/超分/模型对比一律跳过；
+- 模型选择：按人脸清晰度与可用模型给出推荐（CodeFormer / GFPGAN / USM）；
+- 效果验证与失败回退：每个模块都带 fallback 说明，由调用方在执行后复检；
+- 避免重复处理：已经足够清晰/光照一致时显式跳过，并写明原因；
+- Pixel Boost 与 Real-ESRGAN 严格区分：仅作为处理分辨率提升，不宣称 AI 超分。
+
+本模块只做“决策”，不直接执行模型；``assistant`` / ``swap`` 等调用方
+读取 ``SchedulePlan`` 后执行，并把决策写入任务台账。
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+
+@dataclass
+class Decision:
+    name: str                 # 模块名：landmarker / face_parsing / illumination_match ...
+    run: bool                 # 是否执行
+    reason: str               # 中文原因（界面/报告直接展示）
+    strength: float = 0.0     # 建议强度（0~1，模块不适用时为 0）
+    params: dict[str, Any] = field(default_factory=dict)
+    fallback: str = ""        # 失败时的降级路径
+    cost: str = "low"         # low | medium | high
+
+
+@dataclass
+class SchedulePlan:
+    mode: str = "offline"
+    decisions: list[Decision] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    resources: dict[str, Any] = field(default_factory=dict)
+
+    def get(self, name: str) -> Decision | None:
+        for d in self.decisions:
+            if d.name == name:
+                return d
+        return None
+
+    def enabled(self, name: str) -> bool:
+        d = self.get(name)
+        return bool(d and d.run)
+
+    def strength(self, name: str, default: float = 0.0) -> float:
+        d = self.get(name)
+        if d is None or not d.run:
+            return default
+        return float(d.strength if d.strength > 0 else default)
+
+    def summary(self) -> str:
+        if not self.decisions:
+            return "未调度任何增强模块"
+        bits = []
+        for d in self.decisions:
+            if d.name in ("quality_check",):
+                continue
+            bits.append(f"{d.name}={'执行' if d.run else '跳过'}（{d.reason}）")
+        return "；".join(bits)
+
+    def as_dict(self) -> dict:
+        return {"mode": self.mode,
+                "decisions": [asdict(d) for d in self.decisions],
+                "notes": list(self.notes), "resources": dict(self.resources),
+                "summary": self.summary()}
+
+
+def _num(ctx: dict, key: str, default: float = 0.0) -> float:
+    try:
+        value = ctx.get(key)
+        return float(default if value is None else value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _setting(key: str, default):
+    try:
+        from .settings import settings
+
+        return settings.get(key, default)
+    except Exception:
+        return default
+
+
+def _bool(value) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
+def decide(context: dict | None = None, *, mode: str = "offline",
+           resources: dict | None = None,
+           requested: set[str] | list[str] | None = None) -> SchedulePlan:
+    """根据素材分析结果生成工具调度计划。
+
+    context 支持字段（缺失按保守默认值处理）:
+      width/height/faces/min_face/sharpness/face_sharpness/source_sharpness/
+      source_issues/pose_score/yaw/occlusion_ratio/occlusion_score/
+      glasses_ratio/hair_ratio/color_delta_e/face_diff/edge_stop/seam_index/
+      color_step/restore_requested/upscale_requested/identity/
+      restore_available/gfpgan_available/codeformer_available/
+      parsing_available/landmarker_available/sam2_available/upscaler_available/
+      device/vram_gb/cpu_threads
+    """
+    ctx = dict(context or {})
+    mode_v = str(mode or "offline").lower()
+    realtime = mode_v == "realtime"
+    res = dict(resources or {})
+    req = set(str(x) for x in (requested or []))
+
+    w, h = int(_num(ctx, "width")), int(_num(ctx, "height"))
+    short = min(w, h) if w > 0 and h > 0 else int(_num(ctx, "resolution_short"))
+    faces = int(_num(ctx, "faces"))
+    min_face = _num(ctx, "min_face")
+    sharp = _num(ctx, "sharpness")
+    face_sharp = _num(ctx, "face_sharpness", sharp)
+    source_sharp = _num(ctx, "source_sharpness", 0.0)
+    source_issues = set(str(x) for x in (ctx.get("source_issues") or []))
+    pose_score = _num(ctx, "pose_score")
+    yaw = abs(_num(ctx, "yaw"))
+    occ = _num(ctx, "occlusion_ratio")
+    occ_score = _num(ctx, "occlusion_score")
+    glasses = _num(ctx, "glasses_ratio")
+    hair = _num(ctx, "hair_ratio")
+    color_de = _num(ctx, "color_delta_e")
+    face_diff = _num(ctx, "face_diff")
+    edge_stop = _num(ctx, "edge_stop")
+    seam_index = _num(ctx, "seam_index")
+    color_step = _num(ctx, "color_step")
+
+    restore_available = _bool(ctx.get("restore_available", True))
+    gfpgan_available = _bool(ctx.get("gfpgan_available", restore_available))
+    codeformer_available = _bool(ctx.get("codeformer_available", False))
+    parsing_available = _bool(ctx.get("parsing_available", True))
+    landmarker_available = _bool(ctx.get("landmarker_available", True))
+    sam2_available = _bool(ctx.get("sam2_available", False))
+    upscaler_available = _bool(ctx.get("upscaler_available", False))
+    device = str(ctx.get("device") or res.get("device") or "")
+    vram_gb = _num(ctx, "vram_gb", _num(res, "vram_gb"))
+    if device.upper() == "CPU" or (vram_gb and vram_gb < 1.0):
+        res.setdefault("device", device or "CPU")
+
+    plan = SchedulePlan(mode=mode_v, resources=res)
+    plan.notes.append("像素增强（Pixel Boost）只提高处理分辨率，不等同于 Real-ESRGAN 超分辨率")
+    if realtime:
+        plan.notes.append("实时模式优先保证帧率：修复、超分、模型对比与 SAM 2 默认不执行")
+
+    # 1) 质量检测：始终执行（成本低，结果写进台账/报告）
+    plan.decisions.append(Decision(
+        "quality_check", True,
+        "记录输入/输出质量评分" if faces > 0 else "画面里未检测到人脸，仍记录基础指标",
+        cost="low", fallback="指标缺失时跳过该维度，不影响主流程"))
+
+    # 2) 关键点/姿态：有脸就跑；侧脸时明确说明
+    if not landmarker_available:
+        plan.decisions.append(Decision(
+            "landmarker", False, "关键点后端不可用", fallback="回退五点几何估计"))
+    elif faces <= 0:
+        plan.decisions.append(Decision("landmarker", False, "没有检测到人脸，跳过姿态分析"))
+    else:
+        side = abs(yaw) > 12.0 or pose_score > 0.25
+        plan.decisions.append(Decision(
+            "landmarker", True,
+            "检测到侧脸/较大角度，启用三维关键点与姿态检测" if side
+            else "正脸素材，使用关键点做姿态匹配与质量评估",
+            cost="low",
+            fallback="MediaPipe 不可用时回退五点几何姿态估计"))
+
+    # 3) 人脸解析：眼镜 / 遮挡 / 边缘生硬 / 发际线明显 / 离线默认
+    edge_issue = edge_stop > 0.35 or seam_index > 1.2 or color_step > 0.12
+    if not parsing_available:
+        parse_dec = Decision("face_parsing", False, "人脸解析模块不可用",
+                             fallback="使用椭圆羽化遮罩")
+    elif faces <= 0:
+        parse_dec = Decision("face_parsing", False, "没有检测到人脸，跳过人脸解析")
+    elif glasses >= 0.01:
+        parse_dec = Decision("face_parsing", True,
+                             "检测到眼镜区域，启用精细人脸分割保护镜框",
+                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
+    elif occ >= 0.12 or occ_score >= 0.30:
+        parse_dec = Decision("face_parsing", True,
+                             "存在遮挡区域，启用局部融合遮罩避免覆盖遮挡物",
+                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
+    elif edge_issue:
+        parse_dec = Decision("face_parsing", True,
+                             "融合边缘可能偏生硬，启用分割遮罩优化羽化",
+                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
+    elif hair >= 0.04 and not realtime:
+        parse_dec = Decision("face_parsing", True,
+                             "发际线区域明显，启用分割保护头发区域",
+                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
+    elif realtime:
+        parse_dec = Decision("face_parsing", False,
+                             "实时画面无眼镜/遮挡/边缘问题，跳过分分割以节省耗时")
+    else:
+        parse_dec = Decision("face_parsing", True,
+                             "离线合成默认启用分割遮罩，保护头发与边界",
+                             cost="medium", fallback="解析失败时回退椭圆羽化遮罩")
+    plan.decisions.append(parse_dec)
+
+    # 4) 颜色与光照匹配：差异小就跳过；差异大则加强
+    if not _bool(_setting("illumination_match_enabled", True)):
+        illum_dec = Decision("illumination_match", False,
+                             "设置中已关闭颜色与光照匹配")
+    elif faces <= 0:
+        illum_dec = Decision("illumination_match", False, "没有人脸，跳过颜色匹配")
+    elif (color_de >= 6.0 or face_diff >= 14.0 or color_step >= 0.08
+          or "illumination_match" in req):
+        if color_de >= 20.0:
+            strength, why = 1.0, f"肤色差异较大（ΔE {color_de:.1f}），启用完整 LAB 光照匹配"
+        elif face_diff >= 14.0:
+            strength, why = 0.85, f"人脸与周边亮度差 {face_diff:.0f}，做局部光照协调"
+        elif color_step >= 0.08:
+            strength, why = 0.75, f"内外圈亮度差 {color_step:.2f}，做肤色与阴影匹配"
+        else:
+            strength, why = 0.70, f"存在肤色差异（ΔE {color_de:.1f}），做 LAB 颜色匹配"
+        illum_dec = Decision("illumination_match", True, why, strength=strength,
+                             params={"space": "lab", "shadow_aware": True},
+                             cost="low", fallback="匹配异常时回退旧的 RGB 均值/方差匹配")
+    else:
+        illum_dec = Decision("illumination_match", False,
+                             "光照与肤色差异较小，跳过颜色匹配以节省耗时")
+    plan.decisions.append(illum_dec)
+
+    # 5) 人脸修复：模糊 / 人脸小 / 明确要求；已经清晰则跳过避免过度修复
+    restore_requested = bool(ctx.get("restore_requested")) or "restore" in req
+    blurry_src = ("照片偏模糊" in source_issues) or (0.0 < source_sharp < 35.0)
+    already_sharp = (face_sharp >= 140.0 or sharp >= 180.0) and not restore_requested
+    need_restore = (face_sharp < 45.0 or blurry_src
+                    or (0.0 < min_face < 64.0 and sharp < 70.0)
+                    or (restore_requested and face_sharp < 90.0))
+    if realtime:
+        restore_dec = Decision("restore", False,
+                               "实时模式为保帧率不启用人脸修复",
+                               fallback="离线任务可启用修复")
+    elif not restore_available:
+        restore_dec = Decision("restore", False, "人脸修复模型不可用",
+                               fallback="回退为 USM 轻度锐化（非生成式修复）")
+    elif restore_requested and not need_restore:
+        restore_dec = Decision("restore", True, "用户/方案明确要求修复",
+                               strength=0.55, cost="high",
+                               fallback="修复失败时保留换脸结果并降级 USM 锐化")
+    elif need_restore and not already_sharp:
+        if face_sharp < 20.0:
+            strength, why = 0.75, f"目标人脸明显模糊（清晰度 {face_sharp:.0f}），启用适度修复"
+        elif face_sharp < 35.0:
+            strength, why = 0.65, f"目标人脸偏软（清晰度 {face_sharp:.0f}），启用适度修复"
+        elif blurry_src:
+            strength, why = 0.50, "来源照片偏模糊，轻度修复并保持身份"
+        elif min_face and min_face < 64.0:
+            strength, why = 0.50, f"人脸偏小（{min_face:.0f}px），轻度修复补充细节"
+        else:
+            strength, why = 0.45, f"人脸清晰度一般（{face_sharp:.0f}），轻度修复"
+        restore_dec = Decision("restore", True, why, strength=strength, cost="high",
+                               params={"avoid_identity_change": True},
+                               fallback="修复失败时保留换脸结果并降级 USM 锐化")
+    elif already_sharp:
+        restore_dec = Decision("restore", False,
+                               "目标画面已经足够清晰，跳过修复以避免过度处理")
+    else:
+        restore_dec = Decision("restore", False,
+                               "未检测到需要修复的模糊，跳过人脸修复")
+    plan.decisions.append(restore_dec)
+
+    # 6) 修复模型选择：CodeFormer / GFPGAN / USM
+    if restore_dec.run:
+        if codeformer_available and (face_sharp < 35.0
+                                     or _bool(_setting("restore_auto_select", False))):
+            model, why = "codeformer", "人脸细节不足，优先 CodeFormer（保真度 0.7 兼顾身份）"
+        elif gfpgan_available:
+            model, why = "gfpgan_1.4", "使用现有 GFPGAN 1.4 基线修复"
+        else:
+            model, why = "usm", "修复模型缺失，回退 USM 轻度锐化"
+        plan.decisions.append(Decision(
+            "restore_model", True, why,
+            strength=restore_dec.strength,
+            params={"model": model, "fidelity": 0.7, "strength": restore_dec.strength},
+            fallback="模型加载失败时回退 GFPGAN/USM，不中断主流程"))
+    else:
+        plan.decisions.append(Decision("restore_model", False, "未启用修复，无需选择模型"))
+
+    # 7) CodeFormer / GFPGAN 效果对比（仅离线、两者都可用且细节不足时建议）
+    compare_ok = (not realtime and restore_dec.run and gfpgan_available
+                  and codeformer_available and face_sharp < 70.0)
+    plan.decisions.append(Decision(
+        "codeformer_compare", bool(compare_ok),
+        "人脸细节不足，建议对比 CodeFormer 与 GFPGAN 效果后择优" if compare_ok
+        else "不满足模型对比条件（离线/双模型可用/细节不足）",
+        params={"models": ["codeformer", "gfpgan_1.4"], "fidelity": 0.7}
+        if compare_ok else {},
+        cost="high", fallback="对比失败时保留当前修复结果"))
+
+    # 8) SAM 2 精细分割：复杂发际线 / 人像边缘 / 明确要求
+    if not sam2_available:
+        sam_dec = Decision("sam2", False, "SAM 2 模型未安装",
+                           fallback="回退 GrabCut 人像分割（背景处理仍可用）")
+    elif realtime:
+        sam_dec = Decision("sam2", False, "实时模式不启用重型分割模型")
+    elif "segmentation" in req or hair >= 0.12 or edge_stop > 0.50:
+        sam_dec = Decision("sam2", True, "发际线/人像边缘复杂，启用 SAM 2 精细分割",
+                           cost="high", fallback="SAM 2 失败时回退 GrabCut 人像分割")
+    else:
+        sam_dec = Decision("sam2", False, "发际线与边缘不复杂，无需 SAM 2")
+    plan.decisions.append(sam_dec)
+
+    # 9) Real-ESRGAN 超分：输出分辨率不足或明确要求
+    scale = max(1, int(_num(ctx, "upscale_scale", _setting("upscale_scale", 2) or 2)))
+    need_upscale = ("upscaler" in req or "upscale" in req
+                    or (short > 0 and short < 540))
+    if realtime:
+        up_dec = Decision("upscaler", False, "实时模式不做超分辨率处理")
+    elif not need_upscale:
+        up_dec = Decision("upscaler", False, "输出分辨率已足够，跳过超分辨率")
+    elif not _bool(_setting("upscale_auto", True)) and "upscaler" not in req:
+        up_dec = Decision("upscaler", False, "设置中已关闭自动超分辨率")
+    else:
+        why = (f"输出短边仅 {short}px，建议 Real-ESRGAN ×{scale} 提升分辨率"
+               if short else f"按请求执行 ×{scale} 超分辨率")
+        up_dec = Decision(
+            "upscaler", True, why, params={"scale": scale, "ai": upscaler_available},
+            cost="high",
+            fallback="Real-ESRGAN 不可用时回退 Lanczos 高质量放大（非 AI 超分）")
+    plan.decisions.append(up_dec)
+
+    # 10) 实时跟踪状态机
+    if realtime:
+        hold = max(0, int(_num(ctx, "hold_frames",
+                              _setting("tracking_hold_frames", 6) or 6)))
+        every = max(1, int(_num(ctx, "redetect_every",
+                                _setting("tracking_redetect_every", 4) or 4)))
+        plan.decisions.append(Decision(
+            "realtime_tracking", True,
+            "实时模式启用人脸跟踪状态锁定与丢失恢复",
+            params={"hold_frames": hold, "redetect_every": every},
+            cost="low", fallback="跟踪持续失败时回退逐帧全图检测"))
+    else:
+        plan.decisions.append(Decision(
+            "realtime_tracking", False, "离线任务逐帧处理，不需要实时跟踪状态机"))
+
+    return plan

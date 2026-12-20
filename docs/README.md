@@ -1,6 +1,6 @@
 # 文档索引
 
-产品版本：**v6.0.1**（当前构建：**2026-12-20 15:12:01 / M47**：`dist/夜灵 AI Face Studio 安装程序.exe` 1,191,340,929 B / SHA256 `05b96ebde973db34c1aadf3caab403b8feca2ff1d608b0e77365aabeed858449`；`_verify_v601.py` 28/28、`_verify_v600.py` 80/80、`selftest_api_activation` 24/24、`selftest_ui_new` 71/71、`_verify_ar_manual` 11/11、`selftest_ai_page` 19/19，详见 [打包与发布.md](打包与发布.md) §八 与 [v6/v6.0.0_final_state.md](v6/v6.0.0_final_state.md) §13）。
+产品版本：**v6.1.0**（代码升级已落地：`selftest_v61` 17/17、`selftest_perf_p0`、`selftest_degradation` 12/12、`selftest_quality` 5/5、`selftest_realtime_tracking` 12/12、`_verify_v601` 28/28，详见 [v6/v6.1_optimization_record.md](v6/v6.1_optimization_record.md)；当前安装包为 **v6.1.0 / M48**：`dist/夜灵 AI Face Studio 安装程序.exe` 1,191,436,718 B（1136.2 MB，2026-12-20 17:49:34）/ SHA256 `0fd328092b4eaa8a6d35d7e0319c5580b65952ab3d1b25e5d3dcdcb9c0c73781`；`_verify_w3_release.py` 5/5、冻结主程序 `--shot` 冒烟 exit 0）。
 
 > **内置化口径（v6.0.0 起）**：除 **基础分析 AI（Qwen3-VL-2B）与本地生成型大模型（本地 YL 模型 1/2/3）**外，人脸模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 等运行工具全部随安装包内置，运行时不下载。历史文档中“下载模型 / 一键安装换脸模型”的表述属于旧行为，以 [内置化与离线交付.md](内置化与离线交付.md) 为准。
 
@@ -10,6 +10,7 @@
 | --- | --- |
 | [../README.md](../README.md) | 产品概览、能力边界、快速开始 |
 | [v6/v6.0.0_final_state.md](v6/v6.0.0_final_state.md) | **v6.0.0 需求基线** + §12 实现与验证状态 |
+| [v6/v6.1_optimization_record.md](v6/v6.1_optimization_record.md) | **v6.1.0 优化提升落地记录**：关键点/人脸解析/LAB 光照匹配/多维质量报告/智能调度/超分与分割降级/实时跟踪状态机，含验证结果与模型放置说明 |
 | [../app/resources/功能说明书.html](../app/resources/功能说明书.html) | 内置自然语言功能说明书（应用内按钮打开） |
 | [使用说明.md](使用说明.md) | 普通用户操作：项目、AI 一键处理、实时摄像头、设置 |
 | [安装与授权.md](安装与授权.md) | TOTP 安装门禁、固定激活码、永久授权、单次验证、失败锁定、卸载重装 |

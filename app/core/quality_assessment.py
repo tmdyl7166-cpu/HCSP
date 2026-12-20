@@ -1,0 +1,492 @@
+"""多维度质量评估与五阶段质量报告（v6.1）。
+
+不再只用 ArcFace 单一相似度阈值判断合成质量，而是把可测量的证据拆成：
+
+- identity     身份一致性（ArcFace 余弦）
+- structure    五官结构完整性（表情/关键点是否可用、人脸尺寸）
+- pose         姿态可靠性（偏航/俯仰/滚转）
+- edge         融合边缘（改动边界突变、内外圈亮度差）
+- occlusion    遮挡（肤色掩膜 + 五点的遮挡估计）
+- sharpness    清晰度（拉普拉斯方差）
+- color        颜色/光照一致性（LAB）
+- restore      修复失真（修复前后身份变化，可选）
+
+输出 0~1 综合分、A/B/C/D 等级、pass/retry/fail 结论、缺陷列表与中文改进建议，
+并支持把“输入分析 / 人脸区域分析 / 合成引擎 / 自然融合 / 最终质检”
+拼成完整五阶段报告。
+
+与 ``engines/registry.py`` 的关系：registry 负责插件化调用与帧级质评，
+本模块提供纯函数指标与报告组装，两边共用同一套边缘/接缝计算，避免漂移。
+"""
+from __future__ import annotations
+
+import math
+
+import cv2
+import numpy as np
+
+WEIGHTS: dict[str, float] = {
+    "identity": 0.26, "structure": 0.14, "pose": 0.10, "edge": 0.14,
+    "occlusion": 0.10, "sharpness": 0.12, "color": 0.09, "restore": 0.05,
+}
+
+_DIM_CN = {
+    "identity": "身份一致性", "structure": "五官结构", "pose": "人脸姿态",
+    "edge": "边缘融合", "occlusion": "遮挡情况", "sharpness": "图像清晰度",
+    "color": "颜色一致性", "restore": "修复失真",
+}
+DIMENSION_LABELS = dict(_DIM_CN)
+
+
+def clamp01(value: float) -> float:
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def laplacian_var(image: np.ndarray) -> float:
+    """整图拉普拉斯方差（清晰度）。"""
+    if image is None or getattr(image, "size", 0) == 0:
+        return 0.0
+    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
+def sharpness_score(variance: float) -> float:
+    """清晰度分数：20 以下接近 0，180 以上接近 1（开方曲线更贴近观感）。"""
+    try:
+        v = max(0.0, float(variance))
+    except (TypeError, ValueError):
+        return 0.0
+    return clamp01(math.sqrt(v / 180.0))
+
+
+def exposure_metrics(image: np.ndarray) -> dict:
+    """曝光指标：亮度均值、过曝/欠曝占比、曝光分数。"""
+    if image is None or getattr(image, "size", 0) == 0:
+        return {"brightness": 0.0, "overexposed": 0.0, "underexposed": 0.0,
+                "score": 0.0}
+    h, w = image.shape[:2]
+    scale = min(1.0, 320.0 / float(max(h, w)))
+    small = cv2.resize(image, (max(2, int(w * scale)), max(2, int(h * scale))),
+                       interpolation=cv2.INTER_AREA) if scale < 1.0 else image
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
+    brightness = float(gray.mean())
+    over = float((gray >= 245).mean())
+    under = float((gray <= 10).mean())
+    # 理想亮度 90~170；偏离越远分数越低；过曝/欠曝再扣分
+    mid = 1.0 - min(1.0, abs(brightness - 130.0) / 130.0)
+    score = clamp01(mid * 0.7 + (1.0 - min(1.0, over * 2.5)) * 0.15
+                    + (1.0 - min(1.0, under * 2.0)) * 0.15)
+    return {"brightness": round(brightness, 1), "overexposed": round(over, 3),
+            "underexposed": round(under, 3), "score": round(score, 3)}
+
+
+def blend_edge_metrics(before: np.ndarray, after: np.ndarray, box) -> dict:
+    """改动边界诊断：比较换脸前后差异分布，判断改动是否在框边突然截止。"""
+    try:
+        x, y, w, h = [int(round(v)) for v in list(box)[:4]]
+    except Exception:
+        return {"blended_ratio": 0.0, "edge_stop": 0.0}
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(after.shape[1], x + w), min(after.shape[0], y + h)
+    if x1 - x0 < 12 or y1 - y0 < 12:
+        return {"blended_ratio": 0.0, "edge_stop": 0.0}
+    roi_b = before[y0:y1, x0:x1].astype(np.float32)
+    roi_a = after[y0:y1, x0:x1].astype(np.float32)
+    diff = np.abs(roi_a - roi_b).mean(axis=2)
+    area = diff.size
+    changed = float((diff > 12).sum()) / area
+    band = max(2, int(round(min(x1 - x0, y1 - y0) * 0.04)))
+    edge = np.concatenate([
+        diff[:band].ravel(), diff[-band:].ravel(),
+        diff[:, :band].ravel(), diff[:, -band:].ravel()])
+    cy0, cy1 = int((y1 - y0) * 0.35), int((y1 - y0) * 0.65)
+    cx0, cx1 = int((x1 - x0) * 0.35), int((x1 - x0) * 0.65)
+    center = diff[cy0:cy1, cx0:cx1].ravel()
+    stop = float(edge.mean()) / (float(center.mean()) + 1e-3) if edge.size and center.size else 0.0
+    return {"blended_ratio": round(changed, 3), "edge_stop": round(min(3.0, stop), 3)}
+
+
+def seam_metrics(image: np.ndarray, box, band: int = 6) -> dict:
+    """边缘融合诊断：人脸框内外圈的梯度比与亮度差。"""
+    try:
+        x, y, w, h = [int(round(v)) for v in list(box)[:4]]
+    except Exception:
+        return {"seam_index": 0.0, "color_step": 0.0}
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(image.shape[1], x + w), min(image.shape[0], y + h)
+    if x1 - x0 < 3 * band or y1 - y0 < 3 * band:
+        return {"seam_index": 0.0, "color_step": 0.0}
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    mag = cv2.magnitude(gx, gy)
+    inner = mag[y0 + band:y1 - band, x0 + band:x1 - band]
+    ring = np.zeros_like(mag)
+    ring[y0:y1, x0:x1] = 1
+    ring[y0 + band:y1 - band, x0 + band:x1 - band] = 0
+    outer = mag[ring > 0]
+    inner_mean = float(inner.mean()) if inner.size else 0.0
+    seam = float(outer.mean()) / (inner_mean + 1e-3) if outer.size else 0.0
+    b_in = gray[y0 + band:y1 - band, x0 + band:x1 - band]
+    b_out = gray[ring > 0]
+    step = abs(float(b_in.mean()) - float(b_out.mean())) / 255.0 if b_in.size and b_out.size else 0.0
+    return {"seam_index": round(seam, 2), "color_step": round(step, 3)}
+
+
+def color_consistency(image: np.ndarray, box) -> dict:
+    """人脸内部与周边环带的 LAB 色差（近似 CIE76 ΔE），用于颜色一致性评分。"""
+    if image is None or getattr(image, "size", 0) == 0:
+        return {"available": False, "delta_e": 0.0, "score": 1.0}
+    try:
+        x, y, w, h = [float(v) for v in list(box)[:4]]
+    except Exception:
+        return {"available": False, "delta_e": 0.0, "score": 1.0}
+    if w < 12 or h < 12:
+        return {"available": False, "delta_e": 0.0, "score": 1.0}
+    ih, iw = image.shape[:2]
+    cx, cy = int(round(x + w / 2.0)), int(round(y + h / 2.0))
+    rx_in, ry_in = max(2, int(w * 0.30)), max(2, int(h * 0.32))
+    rx_out, ry_out = max(rx_in + 2, int(w * 0.55)), max(ry_in + 2, int(h * 0.58))
+    x0, y0 = max(0, cx - rx_out), max(0, cy - ry_out)
+    x1, y1 = min(iw, cx + rx_out), min(ih, cy + ry_out)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return {"available": False, "delta_e": 0.0, "score": 1.0}
+    crop = image[y0:y1, x0:x1]
+    lab = cv2.cvtColor(crop.astype(np.float32) / 255.0, cv2.COLOR_BGR2LAB)
+    inner = np.zeros(crop.shape[:2], np.uint8)
+    outer = np.zeros(crop.shape[:2], np.uint8)
+    lcx, lcy = cx - x0, cy - y0
+    cv2.ellipse(inner, (lcx, lcy), (rx_in, ry_in), 0, 0, 360, 1, -1)
+    cv2.ellipse(outer, (lcx, lcy), (rx_out, ry_out), 0, 0, 360, 1, -1)
+    ring = (outer > 0) & (inner == 0)
+    inner_m = inner > 0
+    if int(inner_m.sum()) < 10 or int(ring.sum()) < 10:
+        return {"available": False, "delta_e": 0.0, "score": 1.0}
+    a = lab[inner_m].mean(axis=0)
+    b = lab[ring].mean(axis=0)
+    de = float(np.linalg.norm(a - b))
+    return {"available": True, "delta_e": round(de, 2),
+            "delta_l": round(float(a[0] - b[0]), 2),
+            "score": round(clamp01(1.0 - de / 26.0), 3)}
+
+
+def pose_metrics(box, landmark, frame=None) -> dict:
+    """姿态指标（优先 MediaPipe，不可用时五点几何）。"""
+    from . import landmarker
+
+    res = {"backend": "geometry"}
+    try:
+        if frame is not None:
+            res = landmarker.analyze(frame, box, landmark)
+            pose = dict(res.get("pose") or {})
+        else:
+            pose = landmarker.pose_from_five(box, landmark)
+    except Exception:
+        pose = landmarker.pose_from_five(box, landmark)
+    pose["score"] = round(clamp01(1.0 - float(pose.get("pose_score", 0.5))), 3)
+    pose["backend"] = res.get("backend", "geometry")
+    return pose
+
+
+def _face_entries(faces, image=None):
+    """把多种人脸表示统一成 {box, landmark} 列表。"""
+    entries = []
+    for f in faces or []:
+        if isinstance(f, dict):
+            box = f.get("box") or f.get("bbox") or [0, 0, 0, 0]
+            lm = f.get("landmark")
+        else:
+            box = getattr(f, "box", [0, 0, 0, 0])
+            lm = getattr(f, "landmark", None)
+        try:
+            box_f = [float(v) for v in list(box)[:4]]
+        except Exception:
+            continue
+        if len(box_f) != 4 or box_f[2] <= 0 or box_f[3] <= 0:
+            continue
+        entries.append({"box": box_f, "landmark": lm})
+    return entries
+
+
+def analyze_input(image: np.ndarray, faces=None, *, max_pose_faces: int = 5) -> dict:
+    """阶段一：输入照片/画面分析（清晰度、分辨率、曝光、人脸数、姿态）。"""
+    if image is None or getattr(image, "size", 0) == 0:
+        return {"stage": "input", "available": False, "width": 0, "height": 0,
+                "faces": 0, "issues": ["no_image"], "suggestions": ["没有可分析的画面"],
+                "score": 0.0}
+    h, w = image.shape[:2]
+    sharp = laplacian_var(image)
+    exp = exposure_metrics(image)
+    entries = _face_entries(faces, image)
+    faces_n = len(entries)
+    sizes = [min(e["box"][2], e["box"][3]) for e in entries]
+    min_face = min(sizes) if sizes else 0.0
+    poses = []
+    for e in entries[:max_pose_faces]:
+        p = pose_metrics(e["box"], e["landmark"])
+        poses.append({"box": [round(v, 1) for v in e["box"]],
+                      "yaw": p.get("yaw", 0.0), "pitch": p.get("pitch", 0.0),
+                      "roll": p.get("roll", 0.0),
+                      "pose_score": p.get("pose_score", 0.5),
+                      "label": p.get("label", "未知"),
+                      "backend": p.get("backend", "geometry")})
+    issues: list[str] = []
+    suggestions: list[str] = []
+    if faces_n == 0:
+        issues.append("no_face")
+        suggestions.append("画面里没有检测到人脸，请更换素材或检查清晰度")
+    if min(w, h) < 480:
+        issues.append("low_resolution")
+        suggestions.append("输入分辨率偏低，建议开启超分辨率或换用更清晰的素材")
+    if sharp < 30:
+        issues.append("blurry")
+        suggestions.append("输入画面偏模糊，建议适度人脸修复（避免过度修复）")
+    if exp["overexposed"] > 0.25:
+        issues.append("overexposed")
+        suggestions.append("画面过曝明显，建议降低曝光或避开强光")
+    if exp["underexposed"] > 0.35:
+        issues.append("underexposed")
+        suggestions.append("画面大面积欠曝，细节会丢失，建议补光")
+    if poses and max(float(p.get("pose_score", 0.0)) for p in poses) > 0.30:
+        issues.append("side_face")
+        suggestions.append("存在侧脸/较大角度，姿态分析与关键点匹配已自动启用")
+    if 0 < min_face < 48:
+        issues.append("small_face")
+        suggestions.append("人脸偏小，建议靠近镜头或提高分辨率")
+    if faces_n > 3:
+        issues.append("multiple_faces")
+        suggestions.append(f"画面中有 {faces_n} 张人脸，按当前设置处理目标人脸")
+    face_score = 1.0 if min_face >= 96 else clamp01(min_face / 96.0)
+    pose_avg = (sum(float(p.get("score", 1.0 - p.get("pose_score", 0.5)))
+                    for p in poses) / len(poses)) if poses else 0.0
+    score = clamp01(0.40 * sharpness_score(sharp) + 0.25 * float(exp["score"])
+                    + 0.20 * face_score + 0.15 * pose_avg)
+    return {"stage": "input", "available": True, "width": int(w), "height": int(h),
+            "resolution": [int(w), int(h)], "faces": faces_n,
+            "min_face": round(min_face, 1), "sharpness": round(sharp, 1),
+            "sharpness_score": round(sharpness_score(sharp), 3),
+            "exposure": exp, "poses": poses, "issues": issues,
+            "suggestions": suggestions, "score": round(score, 3)}
+
+
+def analyze_regions(image: np.ndarray, box, landmark=None) -> dict:
+    """阶段二：人脸区域分析（解析分区 + 遮挡 + 需保护区域）。"""
+    from . import face_parsing, occlusion
+
+    res = face_parsing.analyze_face(image, box, landmark)
+    occ = {"score": 0.0, "ratio": 0.0, "types": []}
+    try:
+        occ = occlusion.analyze_face(image, [float(v) for v in list(box)[:4]], landmark)
+    except Exception:
+        pass
+    occ_ratio = float(occ.get("ratio") or 0.0)
+    occ_score = float(occ.get("score") or 0.0)
+    glasses = float(res.get("glasses_ratio") or 0.0)
+    hair = float(res.get("hair_ratio") or 0.0)
+    face_sharp = 0.0
+    try:
+        bx, by, bw, bh = [float(v) for v in list(box)[:4]]
+        ih, iw = image.shape[:2]
+        fx0, fy0 = max(0, int(bx)), max(0, int(by))
+        fx1, fy1 = min(iw, int(bx + bw)), min(ih, int(by + bh))
+        if fx1 - fx0 > 8 and fy1 - fy0 > 8:
+            face_sharp = laplacian_var(image[fy0:fy1, fx0:fx1])
+    except Exception:
+        face_sharp = 0.0
+    suggestions: list[str] = []
+    if occ_score >= 0.45:
+        suggestions.append("遮挡较严重，已按遮挡门禁跳过或保护该区域")
+    if glasses >= 0.02:
+        suggestions.append("检测到眼镜区域，融合遮罩会保护镜框不被覆盖")
+    if hair >= 0.06:
+        suggestions.append("发际线区域明显，融合时已启用头发保护")
+    needs = {"parsing": True, "protect_glasses": glasses >= 0.02,
+             "protect_hair": hair >= 0.04, "occlusion_gate": occ_score >= 0.45}
+    return {"stage": "region", "available": bool(res.get("available")),
+            "backend": res.get("backend"), "ratios": res.get("ratios") or {},
+            "glasses_ratio": round(glasses, 4), "hair_ratio": round(hair, 4),
+            "face_sharpness": round(face_sharp, 1),
+            "protected_ratio": float(res.get("protected_ratio") or 0.0),
+            "occlusion": {"score": round(occ_score, 3),
+                          "ratio": round(occ_ratio, 3),
+                          "types": list(occ.get("types") or [])},
+            "needs": needs, "suggestions": suggestions,
+            "score": round(clamp01(1.0 - occ_ratio * 1.2), 3),
+            "note": res.get("note") or ""}
+
+
+def assess_final(metrics: dict | None = None) -> dict:
+    """阶段五：最终多维度质量评分与结论。
+
+    metrics 全部来自可测量指标；缺失的维度自动跳过并重新归一化权重，
+    不会因为缺少来源照片就把整体分数拉成 0。
+    """
+    m = dict(metrics or {})
+    threshold = float(m.get("threshold", 0.45) or 0.45)
+    identity = m.get("identity")
+    pose_score = m.get("pose_score")
+    if pose_score is None and isinstance(m.get("pose"), dict):
+        pose_score = m["pose"].get("pose_score")
+    occlusion_ratio = float(m.get("occlusion_ratio", 0.0) or 0.0)
+    sharpness = m.get("sharpness")
+    color_de = m.get("color_delta_e")
+    color_step = m.get("color_step")
+    edge_stop = m.get("edge_stop")
+    blended_ratio = m.get("blended_ratio")
+    seam_index = m.get("seam_index")
+    expression_valid = m.get("expression_valid")
+    face_size = m.get("face_size")
+    restore_delta = m.get("restore_identity_delta")
+
+    scores: dict[str, float] = {}
+    if identity is not None:
+        scores["identity"] = clamp01((float(identity) - 0.18) / 0.57)
+    small_pen = (max(0.0, (48.0 - float(face_size)) / 48.0) * 0.25
+                 if face_size is not None else 0.0)
+    scores["structure"] = clamp01(1.0 - 0.55 * min(1.0, occlusion_ratio / 0.40)
+                                  - (0.15 if expression_valid is False else 0.0)
+                                  - small_pen)
+    if pose_score is not None:
+        scores["pose"] = clamp01(1.0 - float(pose_score))
+    if edge_stop is not None or color_step is not None:
+        e = (1.0 - 0.5 * clamp01(((float(edge_stop or 0.0)) - 0.25) / 0.60)
+             - 0.5 * clamp01(((float(color_step or 0.0)) - 0.06) / 0.25))
+        scores["edge"] = clamp01(e)
+    scores["occlusion"] = clamp01(1.0 - occlusion_ratio / 0.35)
+    if sharpness is not None:
+        scores["sharpness"] = sharpness_score(float(sharpness))
+    if color_de is not None:
+        scores["color"] = clamp01(1.0 - float(color_de) / 24.0)
+    elif color_step is not None:
+        scores["color"] = clamp01(1.0 - clamp01((float(color_step) - 0.04) / 0.25))
+    if restore_delta is not None:
+        scores["restore"] = clamp01(1.0 - max(0.0, float(restore_delta)) / 0.25)
+
+    total_w = sum(WEIGHTS[k] for k in scores if k in WEIGHTS)
+    overall = (sum(scores[k] * WEIGHTS[k] for k in scores if k in WEIGHTS) / total_w
+               if total_w > 0 else 0.0)
+    grade = "A" if overall >= 0.85 else ("B" if overall >= 0.72
+                                        else ("C" if overall >= 0.60 else "D"))
+
+    defects: list[str] = []
+    no_face = bool(m.get("no_face")) or int(m.get("faces", 1) or 0) == 0
+    if no_face:
+        defects.append("no_face")
+    if identity is not None and float(identity) < threshold:
+        defects.append("identity")
+    if occlusion_ratio >= 0.30:
+        defects.append("occlusion")
+    if sharpness is not None and float(sharpness) < 25:
+        defects.append("sharpness")
+    if ((edge_stop is not None and float(edge_stop) > 0.45
+         and float(blended_ratio or 0.0) > 0.90)
+            or (color_step is not None and float(color_step) > 0.16)):
+        defects.append("seam")
+    if pose_score is not None and float(pose_score) > 0.40:
+        defects.append("pose")
+    if restore_delta is not None and float(restore_delta) > 0.12:
+        defects.append("restore_distortion")
+    if face_size is not None and float(face_size) < 40:
+        defects.append("small_face")
+    if "color" in scores and scores["color"] < 0.50 and "seam" not in defects:
+        defects.append("color")
+
+    strong_identity = (identity is not None and float(identity) < threshold - 0.10
+                       and float(pose_score if pose_score is not None else 0.0) < 0.22
+                       and occlusion_ratio < 0.30
+                       and float(face_size if face_size is not None else 100.0) >= 56)
+    retry_codes = {"occlusion", "sharpness", "seam", "restore_distortion", "small_face"}
+    if no_face or (overall < 0.30 and "identity" in defects):
+        verdict = "fail"
+    elif (defects and (retry_codes & set(defects) or strong_identity)) or grade == "D":
+        verdict = "retry"
+    else:
+        verdict = "pass"
+
+    advice = {
+        "no_face": "画面里没有检测到人脸，无法评估合成质量",
+        "identity": "身份相似度偏低：可提高像素增强或修复强度，或换用更清晰的来源照片；侧脸/遮挡时属于正常波动",
+        "occlusion": "人脸遮挡比例较高：已按遮挡门禁保护，必要时更换更清晰的素材",
+        "sharpness": "画面偏软：建议开启适度人脸修复（GFPGAN/CodeFormer），避免过度锐化",
+        "seam": "人脸边缘融合可能偏生硬：可加大羽化或使用面部解析遮罩重新融合",
+        "pose": "姿态偏转较大：建议使用更接近正面的目标素材，或降低对该帧的预期",
+        "restore_distortion": "修复后身份变化偏大：降低修复强度或提高 CodeFormer 保真度",
+        "small_face": "人脸偏小、细节不足：建议提高分辨率或靠近镜头",
+        "color": "肤色/光照差异仍偏大：确认目标画面光照均匀或提高颜色匹配强度",
+    }
+    suggestions = [advice[c] for c in defects if c in advice]
+    reason = suggestions[0] if suggestions else "质量达标"
+
+    rounded_scores = {k: round(v, 3) for k, v in scores.items()}
+    return {
+        "version": "6.1",
+        "overall": round(overall, 3), "overall_100": int(round(overall * 100)),
+        "grade": grade, "verdict": verdict,
+        "scores": rounded_scores,
+        "scores_100": {k: int(round(v * 100)) for k, v in scores.items()},
+        "dimension_labels": dict(_DIM_CN),
+        "weights": {k: WEIGHTS[k] for k in scores if k in WEIGHTS},
+        "defects": defects,
+        "defect_labels": [_DIM_CN.get(d, d) for d in defects],
+        "suggestions": suggestions, "reason": reason,
+        "strong_identity_loss": bool(strong_identity),
+        "metrics": {k: (round(v, 4) if isinstance(v, float) else v)
+                    for k, v in m.items() if k not in ("pose", "occlusion_types")},
+        "threshold": threshold,
+    }
+
+
+def build_report(input_report: dict | None = None, region_report: dict | None = None,
+                 synthesis: dict | None = None, fusion: dict | None = None,
+                 final: dict | None = None) -> dict:
+    """组装五阶段质量检测报告：输入 → 区域 → 合成引擎 → 自然融合 → 最终质检。"""
+    final_doc = final if final else assess_final({})
+    stages = {
+        "input": input_report or {"stage": "input", "available": False},
+        "region": region_report or {"stage": "region", "available": False},
+        "synthesis": synthesis or {"stage": "synthesis", "available": False},
+        "fusion": fusion or {"stage": "fusion", "available": False},
+        "final": final_doc,
+    }
+    suggestions: list[str] = []
+    for stage in (input_report, region_report, final_doc):
+        for s in (stage or {}).get("suggestions") or []:
+            if s not in suggestions:
+                suggestions.append(s)
+    report = {
+        "version": "6.1",
+        "stages": stages,
+        "overall": final_doc.get("overall", 0.0),
+        "overall_100": final_doc.get("overall_100", 0),
+        "grade": final_doc.get("grade", "D"),
+        "verdict": final_doc.get("verdict", "retry"),
+        "scores": final_doc.get("scores", {}),
+        "scores_100": final_doc.get("scores_100", {}),
+        "defects": final_doc.get("defects", []),
+        "suggestions": suggestions,
+        "reason": final_doc.get("reason", ""),
+    }
+    report["text"] = report_text(report)
+    return report
+
+
+def report_text(report: dict) -> str:
+    """把报告压成几行中文文本（界面提示/日志/报告共用）。"""
+    if not report:
+        return "暂无质量报告"
+    scores = report.get("scores") or {}
+    labels = _DIM_CN
+    parts = [f"{labels.get(k, k)} {int(round(float(v) * 100))}"
+             for k, v in scores.items() if v is not None]
+    verdict_cn = {"pass": "通过", "retry": "需返工", "fail": "失败"}.get(
+        str(report.get("verdict")), str(report.get("verdict")))
+    head = (f"综合 {int(report.get('overall_100', 0))} 分"
+            f"（等级 {report.get('grade', '-')}，结论：{verdict_cn}）")
+    line2 = "；".join(parts)
+    text = head + ("\n" + line2 if line2 else "")
+    if report.get("suggestions"):
+        text += "\n建议：" + "；".join(report["suggestions"][:3])
+    return text

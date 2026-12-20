@@ -7,7 +7,8 @@ from typing import Iterable
 
 import numpy as np
 
-from ..core import identity, models, occlusion, quality_expression
+from ..core import (identity, illumination_match, models, occlusion,
+                    quality_assessment, quality_expression, sam2_segmenter)
 from ..core.swap import (EngineStatus, SourceFace, SwapEngine, _face_mask, _pick_face)
 from .base import Engine, EngineError, EngineSpec, FuncEngine
 from .external import ExternalEngine, load_external_plugins
@@ -269,18 +270,27 @@ def _blend(before: np.ndarray | list[np.ndarray], after: np.ndarray | list[np.nd
         return {"image": after, "faces": 0}
     a_crop = after[y:y + h, x:x + w].astype(np.float32)
     b_crop = before[y:y + h, x:x + w].astype(np.float32)
+    illum_stats: dict = {}
     if color:
-        for c in range(3):
-            sa = a_crop[..., c].std() + 1e-6
-            sb = b_crop[..., c].std() + 1e-6
-            a_crop[..., c] = ((a_crop[..., c] - a_crop[..., c].mean()) * (sb / sa)
-                              + b_crop[..., c].mean())
+        # v6.1：LAB 光照/肤色匹配（阴影分区协调）；失败回退旧的 RGB 均值/方差匹配
+        matched, illum_stats = illumination_match.match_local(
+            a_crop.clip(0, 255).astype(np.uint8),
+            b_crop.clip(0, 255).astype(np.uint8), None)
+        if illum_stats.get("applied"):
+            a_crop = matched.astype(np.float32)
+        else:
+            for c in range(3):
+                sa = a_crop[..., c].std() + 1e-6
+                sb = b_crop[..., c].std() + 1e-6
+                a_crop[..., c] = ((a_crop[..., c] - a_crop[..., c].mean()) * (sb / sa)
+                                  + b_crop[..., c].mean())
     mask = _face_mask(max(w, h), feather)[:h, :w]
     mask = cv2.resize(mask, (w, h), interpolation=cv2.INTER_LINEAR)[..., None]
     blended = b_crop * (1 - mask) + a_crop.clip(0, 255) * mask
     out = after.copy()
     out[y:y + h, x:x + w] = blended.clip(0, 255).astype(np.uint8)
-    return {"image": out, "faces": 1, "box": [x, y, w, h]}
+    return {"image": out, "faces": 1, "box": [x, y, w, h],
+            "illumination": illum_stats}
 
 
 # --------------------------------------------------------------------------
@@ -316,8 +326,18 @@ def _ellipse_portrait_mask(shape, box) -> np.ndarray:
 
 
 def _portrait_mask(image: np.ndarray, box=None) -> tuple[np.ndarray, bool]:
-    """人像前景掩膜：GrabCut 为主，椭圆兜底。返回（0~1 浮点掩膜, 是否退化为椭圆）。"""
+    """人像前景掩膜：SAM 2（可选）→ GrabCut → 椭圆兜底。
+
+    返回（0~1 浮点掩膜, 是否退化为椭圆）。SAM 2 或 GrabCut 不可用时仍能工作，
+    不会因为缺少模型让背景替换失败。
+    """
     import cv2
+    try:
+        seg = sam2_segmenter.segment_person(image, box, feather=0.0)
+        if seg.get("mask") is not None:
+            return seg["mask"], bool(seg.get("backend") == "ellipse")
+    except Exception:
+        pass
     h, w = image.shape[:2]
     scale = min(1.0, _PORTRAIT_SIDE / float(max(h, w)))
     small = cv2.resize(image, (max(2, int(w * scale)), max(2, int(h * scale))),
@@ -476,61 +496,14 @@ def _evaluate_ready() -> tuple[bool, str]:
 def _blend_edge(before: np.ndarray, after: np.ndarray, box: list[float]) -> dict:
     """改动边界诊断：比较“换脸前/后”的差异分布，判断改动是否在框边突然截止。
 
-    - blended_ratio：框内被改动的像素占比。硬贴接近 1.0，羽化融合明显更低；
-    - edge_stop：框边缘 2px 的改动强度 ÷ 框中心改动强度。越接近 1 越像硬切。
-    这两个指标来自真实的前后帧差分，比单纯看梯度更能反映“拼接感”。
+    计算统一放在 ``quality_assessment.blend_edge_metrics``，避免两处实现漂移。
     """
-    import cv2
-    x, y, w, h = [int(round(v)) for v in box[:4]]
-    x0, y0 = max(0, x), max(0, y)
-    x1, y1 = min(after.shape[1], x + w), min(after.shape[0], y + h)
-    if x1 - x0 < 12 or y1 - y0 < 12:
-        return {"blended_ratio": 0.0, "edge_stop": 0.0}
-    roi_b = before[y0:y1, x0:x1].astype(np.float32)
-    roi_a = after[y0:y1, x0:x1].astype(np.float32)
-    diff = np.abs(roi_a - roi_b).mean(axis=2)
-    area = diff.size
-    changed = float((diff > 12).sum()) / area
-    band = max(2, int(round(min(x1 - x0, y1 - y0) * 0.04)))
-    edge = np.concatenate([
-        diff[:band].ravel(), diff[-band:].ravel(),
-        diff[:, :band].ravel(), diff[:, -band:].ravel()])
-    cy0, cy1 = int((y1 - y0) * 0.35), int((y1 - y0) * 0.65)
-    cx0, cx1 = int((x1 - x0) * 0.35), int((x1 - x0) * 0.65)
-    center = diff[cy0:cy1, cx0:cx1].ravel()
-    stop = float(edge.mean()) / (float(center.mean()) + 1e-3) if edge.size and center.size else 0.0
-    return {"blended_ratio": round(changed, 3), "edge_stop": round(min(3.0, stop), 3)}
+    return quality_assessment.blend_edge_metrics(before, after, box)
 
 
 def _seam(image: np.ndarray, box: list[float], band: int = 6) -> dict:
-    """边缘融合诊断：比较人脸框“外圈”和“内圈”的梯度与均值色差。
-
-    - seam_index 越大，说明框边缘越可能出现生硬的拼接台阶；
-    - color_step 是内外圈平均亮度差（0~1），用来提示光照/肤色不连续。
-    这只是可测量的诊断指标，不冒充“人眼审美”，阈值由实测标定。
-    """
-    import cv2
-    x, y, w, h = [int(round(v)) for v in box[:4]]
-    x0, y0 = max(0, x), max(0, y)
-    x1, y1 = min(image.shape[1], x + w), min(image.shape[0], y + h)
-    if x1 - x0 < 3 * band or y1 - y0 < 3 * band:
-        return {"seam_index": 0.0, "color_step": 0.0}
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
-    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-    mag = cv2.magnitude(gx, gy)
-    inner = mag[y0 + band:y1 - band, x0 + band:x1 - band]
-    ring = np.zeros_like(mag)
-    ring[y0:y1, x0:x1] = 1
-    ring[y0 + band:y1 - band, x0 + band:x1 - band] = 0
-    outer = mag[ring > 0]
-    inner_mean = float(inner.mean()) if inner.size else 0.0
-    seam = float(outer.mean()) / (inner_mean + 1e-3) if outer.size else 0.0
-    # 内外圈平均色差（只看亮度，避免肤色本身带色偏干扰）
-    b_in = gray[y0 + band:y1 - band, x0 + band:x1 - band]
-    b_out = gray[ring > 0]
-    step = abs(float(b_in.mean()) - float(b_out.mean())) / 255.0 if b_in.size and b_out.size else 0.0
-    return {"seam_index": round(seam, 2), "color_step": round(step, 3)}
+    """边缘融合诊断：比较人脸框“外圈”和“内圈”的梯度与均值色差。"""
+    return quality_assessment.seam_metrics(image, box, band)
 
 
 def _source_ref(e, face) -> np.ndarray:
@@ -566,13 +539,19 @@ def _evaluate(image: np.ndarray, source_path: str, source_box=None,
         raise EngineError("evaluate_quality", "来源照片不可用，无法评估")
     faces = faces if faces is not None else e.detect(image)
     if not faces:
+        no_face_report = quality_assessment.assess_final({"no_face": True, "faces": 0})
         return {"identity": 0.0, "identity_best": 0.0, "identity_avg": 0.0,
                 "sharpness": 0.0, "verdict": "fail", "defect": "no_face",
                 "reason": "画面里没有检测到人脸", "faces": 0, "min_face": 0.0,
                 "seam_index": 0.0, "color_step": 0.0, "blended_ratio": 0.0,
                 "edge_stop": 0.0, "occlusion_ratio": 0.0, "occlusion_types": [],
                 "occlusion_boxes": [], "expression": {"valid": False},
-                "identity_verdict": "no_face", "identity_evidence": {}}
+                "identity_verdict": "no_face", "identity_evidence": {},
+                "quality_report": no_face_report,
+                "quality_overall": no_face_report["overall"],
+                "quality_grade": no_face_report["grade"],
+                "quality_scores": no_face_report["scores"],
+                "suggestions": no_face_report["suggestions"]}
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     # 参照向量必须和被测向量在同一空间（原始 ArcFace 归一化向量），
@@ -592,7 +571,6 @@ def _evaluate(image: np.ndarray, source_path: str, source_box=None,
     avg = float(sum(vals) / len(vals)) if vals else 0.0
     min_face = min(sizes) if sizes else 0.0
     biggest = max(faces, key=lambda f: f.area)
-    seam = _seam(image, biggest.box)
     focus = focus if focus is not None else biggest
     face_dicts = []
     for f in faces:
@@ -605,8 +583,20 @@ def _evaluate(image: np.ndarray, source_path: str, source_box=None,
     expr = (quality_expression.metrics(image, focus.box, focus_lm) if focus_lm is not None
             else {"valid": False})
     edge = {"blended_ratio": 0.0, "edge_stop": 0.0}
+    edge_box = biggest.box
     if before is not None and before.shape == image.shape:
-        edge = _blend_edge(before, image, biggest.box)
+        # 多张脸时逐脸比较改动量，取改动最大的那张做边缘诊断：
+        # 只检查“最大脸”会漏掉其它人脸上的硬贴/生硬边界。
+        best_score = -1.0
+        for cand in faces:
+            one = _blend_edge(before, image, cand.box)
+            score = float(one.get("blended_ratio", 0.0)) * 2.0 \
+                + float(one.get("edge_stop", 0.0))
+            if score > best_score:
+                best_score = score
+                edge = one
+                edge_box = cand.box
+    seam = _seam(image, edge_box)
     verdict = "pass"
     reasons = []
     defect = ""
@@ -643,6 +633,21 @@ def _evaluate(image: np.ndarray, source_path: str, source_box=None,
         reasons.append(f"人脸遮挡面积 {occ['ratio']:.0%}（{types}）")
     if min_face < 48:
         reasons.append("有偏小的人脸，细节会不足")
+    color_info = quality_assessment.color_consistency(image, biggest.box)
+    report_metrics = {
+        "faces": len(faces), "identity": best, "threshold": threshold,
+        "pose_score": ident.pose_score,
+        "pose": {"yaw": ident.yaw, "pitch": ident.pitch,
+                 "roll": ident.roll_deg, "pose_score": ident.pose_score},
+        "occlusion_ratio": occ["ratio"], "occlusion_types": occ["types"],
+        "expression_valid": bool(expr.get("valid")),
+        "face_size": float(min(biggest.box[2], biggest.box[3])),
+        "sharpness": sharp, "color_step": seam["color_step"],
+        "color_delta_e": color_info.get("delta_e") if color_info.get("available") else None,
+        "seam_index": seam["seam_index"], "edge_stop": edge["edge_stop"],
+        "blended_ratio": edge["blended_ratio"],
+    }
+    qreport = quality_assessment.assess_final(report_metrics)
     return {"identity_best": round(best, 3), "identity_avg": round(avg, 3),
             "sharpness": round(sharp, 1), "faces": len(faces),
             "min_face": round(min_face, 1), "verdict": verdict,
@@ -653,6 +658,13 @@ def _evaluate(image: np.ndarray, source_path: str, source_box=None,
             "blended_ratio": edge["blended_ratio"], "edge_stop": edge["edge_stop"],
             "occlusion_ratio": occ["ratio"], "occlusion_types": occ["types"],
             "occlusion_boxes": occ["boxes"], "expression": expr,
+            "color_delta_e": color_info.get("delta_e", 0.0),
+            "color_score": color_info.get("score", 1.0),
+            "quality_report": qreport,
+            "quality_overall": qreport["overall"],
+            "quality_grade": qreport["grade"],
+            "quality_scores": qreport["scores"],
+            "suggestions": qreport["suggestions"],
             "focus_box": [float(v) for v in focus.box],
             "threshold": threshold}
 
@@ -781,8 +793,30 @@ def evaluate_sequence(frames: Iterable[np.ndarray], source_path: str, source_box
                   "occlusion_boxes": p.get("occlusion_boxes") or [],
                   "expression_change": round(float(p.get("expression_change") or 0.0), 3)}
                  for p in per]
+    seq_metrics = {
+        "faces": len(per), "identity": float(np.mean(ids)), "threshold": threshold,
+        "pose_score": float(np.mean([
+            float((p.get("identity_evidence") or {}).get("pose_score", 0.0))
+            for p in per])),
+        "occlusion_ratio": round(max(occ_ratios), 3),
+        "sharpness": float(np.mean(sharp)),
+        "color_step": float(np.mean([float(p.get("color_step") or 0.0) for p in per])),
+        "edge_stop": float(max([float(p.get("edge_stop") or 0.0) for p in per])),
+        "blended_ratio": float(max([float(p.get("blended_ratio") or 0.0) for p in per])),
+        "expression_valid": all(bool((p.get("expression") or {}).get("valid", False))
+                                for p in per),
+        "face_size": float(min(
+            [min(float((p.get("focus_box") or [0, 0, 100, 100])[2]),
+                 float((p.get("focus_box") or [0, 0, 100, 100])[3]))
+             for p in per] or [0.0])),
+    }
+    seq_report = quality_assessment.assess_final(seq_metrics)
     return {"identity_best": round(max(ids), 3), "identity_min": round(min(ids), 3),
             "identity_avg": round(float(np.mean(ids)), 3),
+            "quality_report": seq_report,
+            "quality_overall": seq_report["overall"],
+            "quality_grade": seq_report["grade"],
+            "quality_scores": seq_report["scores"],
             "identity_std": round(identity_std, 3),
             "sharpness": round(float(np.mean(sharp)), 1),
             "flicker": round(flicker, 2), "frames_checked": len(per),

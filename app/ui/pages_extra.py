@@ -697,10 +697,27 @@ class SettingsPage(BasePage):
             "只对 CodeFormer 生效：0=更激进的修复（细节多、可能不像本人），"
             "1=更贴近原脸（保守）；GPFGAN / GPEN 忽略此值")
         self.spin_restore_fidelity.setMaximumWidth(T.FIELD_W)
+        # v6.1：人脸解析 / 光照匹配 / 智能调度 / 质量报告
+        self.chk_face_parsing = QCheckBox("人脸解析遮罩")
+        self.chk_face_parsing.setToolTip(
+            "贴回时保护头发、眼镜等区域不被换脸覆盖；无 BiSeNet 模型时使用启发式分区")
+        self.chk_illumination = QCheckBox("LAB 颜色与光照匹配")
+        self.chk_illumination.setToolTip(
+            "在 LAB 空间做肤色/亮度匹配，阴影区与亮部平滑过渡，减少脸与脖子色差")
+        self.chk_smart_scheduler = QCheckBox("智能工具调度")
+        self.chk_smart_scheduler.setToolTip(
+            "按素材条件决定是否调用解析、光照匹配、修复、超分等模块，避免无条件全开")
+        self.chk_quality_report = QCheckBox("多维度质量报告")
+        self.chk_quality_report.setToolTip(
+            "输出身份/结构/姿态/边缘/遮挡/清晰度/颜色等分项评分与改进建议")
         # 勾选行：三个开关平铺，窄窗口也不会挤成一行
         gridq.addWidget(self.chk_occlusion_gate, 0, 0)
         gridq.addWidget(self.chk_identity_guard, 0, 1)
         gridq.addWidget(self.chk_identity_fallback, 0, 2)
+        gridq.addWidget(self.chk_face_parsing, 1, 0)
+        gridq.addWidget(self.chk_illumination, 1, 1)
+        gridq.addWidget(self.chk_smart_scheduler, 1, 2)
+        gridq.addWidget(self.chk_quality_report, 1, 3)
         # 参数行：名称与控件成对，名称列等宽对齐
         self.quality_card.box.addLayout(field_grid((
             ("遮挡阈值", self.spin_occ_threshold),
@@ -1105,6 +1122,10 @@ class SettingsPage(BasePage):
         self.spin_restore_fidelity.setValue(float(settings.get("restore_fidelity", 0.7)))
         self.chk_identity_guard.setChecked(bool(settings.get("identity_guard_enabled", True)))
         self.chk_identity_fallback.setChecked(bool(settings.get("identity_fallback_enabled", False)))
+        self.chk_face_parsing.setChecked(bool(settings.get("swap_face_parsing", True)))
+        self.chk_illumination.setChecked(bool(settings.get("illumination_match_enabled", True)))
+        self.chk_smart_scheduler.setChecked(bool(settings.get("smart_scheduler_enabled", True)))
+        self.chk_quality_report.setChecked(bool(settings.get("quality_report_enabled", True)))
         self.spin_identity_threshold.setValue(float(settings.get("identity_sim_threshold", 0.55)))
         self.spin_scene_threshold.setValue(int(settings.get("scene_change_threshold", 28)))
         idx = self.combo_smoother_alpha.findData(float(settings.get("smoother_alpha", 0.75)))
@@ -1124,6 +1145,10 @@ class SettingsPage(BasePage):
         settings.set("restore_fidelity", float(self.spin_restore_fidelity.value()))
         settings.set("identity_guard_enabled", self.chk_identity_guard.isChecked())
         settings.set("identity_fallback_enabled", self.chk_identity_fallback.isChecked())
+        settings.set("swap_face_parsing", self.chk_face_parsing.isChecked())
+        settings.set("illumination_match_enabled", self.chk_illumination.isChecked())
+        settings.set("smart_scheduler_enabled", self.chk_smart_scheduler.isChecked())
+        settings.set("quality_report_enabled", self.chk_quality_report.isChecked())
         settings.set("identity_sim_threshold", float(self.spin_identity_threshold.value()))
         settings.set("scene_change_threshold", int(self.spin_scene_threshold.value()))
         settings.set("smoother_alpha", float(self.combo_smoother_alpha.currentData() or 0.0))
@@ -1134,6 +1159,10 @@ class SettingsPage(BasePage):
         eng.set_identity_guard(self.chk_identity_guard.isChecked(),
                                self.chk_identity_fallback.isChecked(),
                                float(self.spin_identity_threshold.value()))
+        try:
+            eng.set_quality_modules(face_parsing_enabled=self.chk_face_parsing.isChecked())
+        except Exception:
+            pass
         # 实时线程正在运行时，下一帧生效
         live = getattr(self.mw.page_camera, "live", None)
         if live is not None:
@@ -1346,7 +1375,10 @@ class SettingsPage(BasePage):
         for key, info in image_ai.local_status().items():
             row = QHBoxLayout()
             row.setSpacing(T.SPACE_S)
-            row.addWidget(label(f"{info['label']}（{info['components']}）", "Muted"))
+            local_text = f"{info['label']}（{info['components']}）"
+            local_lb = label(local_text, "Muted", wrap=True)
+            local_lb.setToolTip(local_text)
+            row.addWidget(local_lb)
             row.addWidget(label(str(info.get("note") or ""), "Muted2"), 1)
             pill = Pill("已安装" if info["installed"] else "未安装",
                         "ok" if info["installed"] else "warn")

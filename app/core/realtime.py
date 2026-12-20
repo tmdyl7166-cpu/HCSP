@@ -187,6 +187,10 @@ class LiveSwapper(QThread):
         self.done_frames = 0
         self.last_ms = 0.0
         self.scene_change_count = 0
+        # v6.1：实时质量预览（检测状态 / 跟踪状态 / 质量 / 模型 / FPS / 延迟）
+        self._fps = FrameStats()
+        self._preview: dict = {}
+        self.last_preview: dict = {}
 
     def _default_side(self) -> int:
         """最长边策略：离线 1920；实时按设备自动（CPU 480 / CUDA 720）。
@@ -352,10 +356,12 @@ class LiveSwapper(QThread):
                         score=float(getattr(f, "score", 0.0)),
                         track_id=track_id))
                 stats = self._tracker.stats
+                # v6.1：短暂丢失保持的 held 人脸只用于状态/叠框展示，不用于贴图
+                active_faces = [f for f in smoothed_faces if not getattr(f, "held", False)]
                 out, n = self.engine.swap(
                     frame, source, None, restore=self._restore,
                     color=self._color, feather=self._feather,
-                    only_largest=self._only_largest, faces=smoothed_faces,
+                    only_largest=self._only_largest, faces=active_faces,
                     mode=self._mode, queue_wait_ms=wait_ms,
                     frame_index=self._frame_idx,
                     detect_ms=float(stats.get("detect_ms", 0.0)) - prev_detect,
@@ -363,7 +369,7 @@ class LiveSwapper(QThread):
                     restore_strength=self._restore_strength)
                 self._frame_idx += 1
                 if self._temporal and n > 0:
-                    out = self._fuser.apply(out, faces)
+                    out = self._fuser.apply(out, active_faces)
                 if scale != 1.0:
                     out = _resize(out, 1.0 / scale)
             except Exception as exc:  # 单帧失败不终止整条链路，保留上一帧避免虚拟摄像头蓝屏
@@ -375,12 +381,79 @@ class LiveSwapper(QThread):
                 continue
             dt = time.perf_counter() - t0
             self.last_ms = dt * 1000.0
+            self._fps.tick()
+            self._update_preview(smoothed_faces, n, dt)
             self._store(out, n, dt)
 
     def _store(self, frame: np.ndarray, faces: int, dt: float) -> None:
         with self._slot_lock:
             self._latest = (frame, faces, dt)
         self.done_frames += 1
+
+    # ---- v6.1：实时质量预览 ----
+    def _update_preview(self, faces: list, swapped: int, dt: float) -> None:
+        info = getattr(self.engine, "last_swap_info", {}) or {}
+        active = [f for f in faces if not getattr(f, "held", False)]
+        held = [f for f in faces if getattr(f, "held", False)]
+        state = getattr(self._tracker, "state", "init")
+        model = ""
+        try:
+            spec = self.engine.active_spec()
+            model = spec.display if spec is not None else ""
+        except Exception:
+            model = ""
+        sim = float(getattr(self.engine, "identity_sim_mean", 1.0) or 0.0)
+        occ_skips = int(info.get("occlusion_skipped", 0) or 0)
+        pose = info.get("pose") or {}
+        illum = info.get("illumination") or {}
+        quality = 0.0
+        if active or swapped:
+            quality = (0.70 * max(0.0, min(1.0, sim))
+                       + 0.15 * (1.0 - min(1.0, occ_skips / max(1, len(active))))
+                       + 0.15 * (1.0 if swapped else 0.5))
+            de = illum.get("delta_e_after")
+            if isinstance(de, (int, float)):
+                quality *= max(0.6, 1.0 - max(0.0, float(de) - 4.0) / 40.0)
+            quality = round(max(0.0, min(1.0, quality)), 3)
+        state_cn = {"init": "初始化", "tracking": "跟踪中", "holding": "短暂丢失保持",
+                    "lost": "人脸丢失", "recovered": "已恢复"}.get(state, str(state))
+        self._preview = {
+            "faces": len(active), "held": len(held), "swapped": int(swapped),
+            "tracking_state": state, "tracking_label": state_cn,
+            "model": model, "fps": round(float(self._fps.fps), 1),
+            "latency_ms": round(float(dt) * 1000.0, 1),
+            "frame": int(self._frame_idx),
+            "quality": quality,
+            "quality_label": (f"{int(round(quality * 100))} 分"
+                              if (active or swapped) else "待检测"),
+            "identity_sim": round(sim, 3),
+            "pose_label": str(pose.get("label") or ""),
+            "occlusion_skipped": occ_skips,
+            "parsing_backend": str((info.get("parsing") or {}).get("backend", "")),
+            "illumination_delta_e": illum.get("delta_e_after"),
+        }
+        self.last_preview = dict(self._preview)
+
+    def preview(self) -> dict:
+        """当前实时质量预览数据（检测/跟踪/质量/模型/FPS/延迟）。"""
+        return dict(self._preview or self.last_preview)
+
+    def preview_text(self) -> str:
+        """一行中文预览文本，供状态栏直接显示。"""
+        p = self.preview()
+        if not p:
+            return "实时质量预览尚未开始"
+        bits = [f"检测 {p.get('faces', 0)} 张"]
+        if p.get("held"):
+            bits.append(f"保持 {p.get('held')} 张")
+        bits.append(f"跟踪：{p.get('tracking_label', '未知')}")
+        bits.append(f"质量 {p.get('quality_label', '-')}")
+        if p.get("pose_label"):
+            bits.append(f"姿态：{p.get('pose_label')}")
+        bits.append(f"模型：{p.get('model') or '未就绪'}")
+        bits.append(f"{float(p.get('fps', 0.0)):.1f} fps")
+        bits.append(f"{float(p.get('latency_ms', 0.0)):.0f} ms")
+        return " · ".join(bits)
 
 
 class VirtualCamera:

@@ -15,6 +15,18 @@ from datetime import datetime
 from ..core.atomic import replace_with_retry
 
 
+def _quality_number(value) -> float:
+    """把 0~1 分值或质量报告统一成 0~1 浮点（缺失返回 0）。"""
+    if value is None:
+        return 0.0
+    if isinstance(value, dict):
+        value = value.get("overall", value.get("quality_overall", 0.0))
+    try:
+        return round(float(value), 4)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 class Ledger:
     def __init__(self, path: str, task: str = "") -> None:
         self.path = path
@@ -60,6 +72,53 @@ class Ledger:
         rec["status"] = "skipped"
         rec["seconds"] = 0.0
         rec["note"] = why
+        self.save()
+        return rec
+
+    # ---- v6.1：质量增强阶段追踪 ----
+    def set_meta(self, key: str, value) -> None:
+        """写入任务级元数据（如质量报告/调度计划），随台账一起落盘。"""
+        self.meta[str(key)] = value
+        self.save()
+
+    def module(self, name: str, module: str = "", fallback: str = "",
+               **inputs) -> dict:
+        """开始一个质量增强模块阶段；记录模块名与失败回退说明。"""
+        rec = self.start(name, **inputs)
+        rec["module"] = str(module or name)
+        rec["fallback"] = str(fallback or "")
+        self.save()
+        return rec
+
+    def ok_with_quality(self, rec: dict, *, before=None, after=None,
+                        note: str = "", **outputs) -> dict:
+        """结束阶段并记录执行前后的质量分（0~1 分值或含 overall 的报告）。"""
+        out = dict(outputs)
+        if before is not None:
+            value = _quality_number(before)
+            rec["quality_before"] = value
+            out["quality_before"] = value
+        if after is not None:
+            value = _quality_number(after)
+            rec["quality_after"] = value
+            out["quality_after"] = value
+            if "quality_before" in rec:
+                delta = round(value - float(rec["quality_before"]), 4)
+                rec["quality_delta"] = delta
+                out["quality_delta"] = delta
+        return self.ok(rec, note=note, **out)
+
+    def fallback(self, rec: dict, why: str, result: str = "") -> dict:
+        """记录模块失败并已回退：阶段视为完成但标记 degraded + fallback 原因。
+
+        不新增 ``status="fallback"`` 取值，保持台账状态集合仍为 ok/failed/skipped，
+        既兼容现有阶段统计，又能从 ``degraded/fallback/note`` 看清回退路径。
+        """
+        rec["status"] = "ok"
+        rec["seconds"] = round(time.time() - rec.get("_t", time.time()), 2)
+        rec["degraded"] = True
+        rec["fallback"] = str(why)
+        rec["note"] = str(result or why)
         self.save()
         return rec
 

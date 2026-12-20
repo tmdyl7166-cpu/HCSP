@@ -254,6 +254,9 @@ class CameraPage(BasePage):
         self.out_card.box.addLayout(tools)
         self.status = label("摄像头未启动", "Muted2", wrap=True)
         self.out_card.box.addWidget(self.status)
+        # v6.1：实时质量预览（检测/跟踪/质量/模型/FPS/延迟）
+        self.quality_preview = label("实时质量预览：等待画面", "Muted2", wrap=True)
+        self.out_card.box.addWidget(self.quality_preview)
 
         # AI 优化：本地规则自动调参 + 一键让大模型看画面给建议
         ai_row = QHBoxLayout()
@@ -823,6 +826,12 @@ class CameraPage(BasePage):
             bits.append(f"已推送 {self.vcam.frames} 帧")
         bits.append(f"第 {self._frame_no} 帧")
         self.status.setText(" · ".join(bits))
+        if (self.live is not None and self.source is not None
+                and bool(settings.get("realtime_quality_preview", True))):
+            try:
+                self.quality_preview.setText("实时质量预览：" + self.live.preview_text())
+            except Exception:
+                pass
         if self._writer is not None and staged is not None:
             self._writer.write(staged)
 

@@ -2,13 +2,13 @@
 
 **Windows 本地 AI 视频 / 图像换脸与修复工作台。** 选择素材、写一句需求，程序完成素材分析、方案规划、换脸与画质修复、质量检查、定向返工和报告输出；全程中文界面，普通用户无需接触命令行或 Python。
 
-- 产品版本：**v6.0.1**（文件版本 6.0.1.0）
+- 产品版本：**v6.1.0**（文件版本 6.1.0.0；v6.1.0 已完成验证与正式打包）
 - 运行平台：Windows 10 / 11 x64（不支持 ARM64、32 位、Windows 7/8）
 - 当前安装包：`dist/夜灵 AI Face Studio 安装程序.exe`
-  - 构建：**2026-12-20 15:12:01**（v6.0.1 / M47：AR 增加「确认合成」、预览统一 720×1080 画布、API 真实密钥验证、AI 页三栏布局）
-  - 体积：**1,191,340,929 字节（1136.2 MB）**
-  - SHA256：`05b96ebde973db34c1aadf3caab403b8feca2ff1d608b0e77365aabeed858449`（与 `dist/SHA256.txt` 一致）
-  - 自检：`_verify_v601.py` 28/28；`_verify_v600.py` 80/80；`selftest_api_activation.py` 24/24；`selftest_ui_new.py` 71/71；`_verify_ar_manual.py` 11/11；`selftest_ai_page.py` 19/19；`selftest_ai_presets.py` 15/15
+  - 构建：**2026-12-20 17:49:34**（v6.1.0 / M48：人脸解析遮罩、LAB 光照匹配、关键点/姿态、智能工具调度、多维质量报告、可选 Real-ESRGAN/SAM 2、实时跟踪状态机与质量预览）
+  - 体积：**1,191,436,718 字节（1136.2 MB）**
+  - SHA256：`0fd328092b4eaa8a6d35d7e0319c5580b65952ab3d1b25e5d3dcdcb9c0c73781`（与 `dist/SHA256.txt` 一致）
+  - 自检：`selftest_v61.py` 17/17；`selftest_degradation.py` 12/12；`selftest_quality.py` 5/5；`selftest_realtime_tracking.py` 12/12；`selftest_layout_fit.py` 181/181；`selftest_pipeline.py` 通过；`_verify_v601.py` 28/28；`_verify_v600.py` 80/80；`_verify_w3_release.py` 5/5；`selftest_api_activation.py` 24/24；`selftest_ui_new.py` 通过；`_verify_ar_manual.py` 11/11；`selftest_ai_page.py` 19/19；`selftest_ai_presets.py` 15/15
 - 开发者：**夜灵** · Telegram：<https://t.me/lygg666>
 
 > 内置功能说明书：程序顶部「功能说明书」按钮、安装器授权页、启动授权窗口三处均可打开 [app/resources/功能说明书.html](app/resources/功能说明书.html)。
@@ -19,7 +19,10 @@
 | --- | --- |
 | AI 自动合成工作台 | v6.0.0 起 5 个窗口：参考照片添加识别 → 文字描述输入 → 做图 AI 选择列表 → 生成方案反馈 → 最终效果窗口；理解需求 → 分析素材 → 可读方案 → 用户确认（确认并生成）→ 单任务队列执行 → 完整性检查 |
 | 照片 / 视频换脸 | 本机 ONNX 推理；多人合影/视频默认替换全部人脸（v6.0.0 起 AI 工作台不再提供人物勾选） |
-| 画质修复 | 随包 GFPGAN 补细节；失败自动降级 USM，不拖垮整条任务 |
+| 画质修复 | 随包 GFPGAN 补细节；失败自动降级 USM，不拖垮整条任务；v6.1 起修复强度默认值不再静默失效，并按清晰度条件触发 |
+| 质量增强（v6.1） | 人脸解析遮罩保护头发/眼镜、LAB 颜色与光照匹配（阴影协调）、MediaPipe 关键点/姿态（缺失回退五点几何）、多维质量评分（8 维 + A/B/C/D + 建议） |
+| 智能调度（v6.1） | 按输入素材条件决定是否调用解析/光照/修复/超分/SAM 2；实时只启用轻量模块；每个模块都有明确降级路径 |
+| 超分与分割（v6.1） | Real-ESRGAN 与 SAM 2 模型放入即启用；缺失时分别回退 Lanczos（标注非 AI）与 GrabCut，不阻塞主流程 |
 | 质量门禁与返工 | 身份、清晰度、边缘、时序、表情、遮挡；视频按 10–20 帧微片定向返工，最多 2 轮 |
 | 断点续跑 | 进程中断后按可解码帧区间续跑，不整段重来 |
 | 音轨保留 | 随包静态 ffmpeg；原片有声则合并（libx264 分片 + 无损拼接），无声则保持无声 |
@@ -123,7 +126,23 @@
 
 详细指标、PASS/BLOCKED 矩阵与已知边界见 [docs/性能与画质基线.md](docs/性能与画质基线.md)。
 
-## 七、v6.0.1 验证记录（2026-12-20 / M47，4 项实测反馈修复）
+## 七、v6.1.0 验证与构建记录（2026-12-20 / M48）
+
+> 需求基线：`v6.1_project_update_optimization_plan.md`；落地记录：[docs/v6/v6.1_optimization_record.md](docs/v6/v6.1_optimization_record.md)；证据目录：`Cache/v61/`。
+
+| 类别 | 命令 / 操作 | 结果 |
+| --- | --- | --- |
+| 静态 | `python -m compileall -q app tools installer packaging` | exit 0 |
+| 随包资源 | `tools.stamp_model_hashes --check`、`tools.verify_bundled_assets`、`packaging/build_release.py --preflight-only` | 全部 exit 0；资源 29/29 |
+| v6.1 专项 | `tools.selftest_v61` | **17/17**（关键点/解析/光照匹配/质量报告/调度/超分与分割降级/台账/换脸链路/修复强度/质评报告/跟踪状态机/实时预览） |
+| 核心回归 | `selftest_perf_p0`、`selftest_degradation` 12/12、`selftest_quality` 5/5、`selftest_realtime_tracking` 12/12、`selftest_pipeline`、`selftest_gfpgan_gate`、`selftest_identity`、`selftest_occlusion_gate`、`selftest_swap`、`selftest_policy` | 全部 exit 0 |
+| UI / 布局 | `selftest_ui_new`、`selftest_layout_fit` 181/181、`selftest_ai_page` 19/19 | 全部 exit 0；布局自检发现并修复两处文字裁切（`PreviewArea.scene_label`、设置页本地模型标签） |
+| v6 验收 | `tools.verification._verify_v601` 28/28、`_verify_v600` 80/80、`_verify_ar_manual` 11/11、`selftest_api_activation` 24/24、`selftest_ai_presets` 15/15 | 全部 exit 0 |
+| 打包 | `python packaging/build_release.py`（onefile） | `dist/夜灵 AI Face Studio 安装程序.exe` **1,191,436,718 B（1136.2 MB）**，2026-12-20 17:49:34，SHA256 `0fd328092b4eaa8a6d35d7e0319c5580b65952ab3d1b25e5d3dcdcb9c0c73781` |
+| 产物校验 | `tools.verification._verify_w3_release.py` | **5/5 PASS**（体积 / SHA256 / 文件版本 6.1.0.0 / 主程序归档 318 项 / 安装器归档 969 项、payload/Models 8 文件） |
+| 冻结主程序冒烟 | 从安装器归档提取主程序，`HCSP_ALLOW_UNLICENSED_SHOT=1 --shot` | exit 0；出图 101,314 B（`Cache/v61/frozen_shot.png`） |
+
+## 七（历史）、v6.0.1 验证记录（2026-12-20 / M47，4 项实测反馈修复）
 
 | 类别 | 命令 / 操作 | 结果 |
 | --- | --- | --- |

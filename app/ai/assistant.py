@@ -17,9 +17,11 @@ from typing import Callable
 import cv2
 import numpy as np
 
-from ..core import audio, models, motion_blur, occlusion, resources, video_write
+from ..core import (audio, models, motion_blur, occlusion, quality_assessment,
+                    resources, sam2_segmenter, scheduler, upscaler, video_write)
 from ..core.atomic import replace_with_retry
 from ..core.faces import TrackedDetector
+from ..core.paths import MODELS_DIR
 from ..core.settings import settings
 from ..core.swap import SwapEngine
 from ..pipeline import Ledger
@@ -453,6 +455,75 @@ def _retry_action(q: dict) -> str:
     return ""
 
 
+def _codeformer_installed() -> bool:
+    """当前是否有可用的 CodeFormer 修复模型（用于调度建议）。"""
+    try:
+        from ..core import model_specs
+
+        spec = model_specs.active_restore_spec()
+        if spec is not None and spec.family == "codeformer":
+            return True
+    except Exception:
+        pass
+    try:
+        for p in MODELS_DIR.glob("*codeformer*"):
+            if p.is_file() and p.stat().st_size > 1024 * 1024:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _prepare_schedule(img: np.ndarray, det: dict, src: dict, facts: MaterialFacts,
+                      restore_requested: bool):
+    """v6.1：阶段一输入分析 + 阶段二人脸区域分析 + 智能工具调度。"""
+    faces = det.get("faces") or []
+    input_report = quality_assessment.analyze_input(img, faces)
+    region_report: dict = {}
+    ctx = {
+        "width": int(img.shape[1]), "height": int(img.shape[0]),
+        "faces": int(det.get("count") or 0),
+        "min_face": float(facts.min_face or 0.0),
+        "sharpness": float(facts.sharpness or 0.0),
+        "source_sharpness": float(src.get("sharpness") or 0.0),
+        "source_issues": list(src.get("tips") or []),
+        "restore_requested": bool(restore_requested),
+    }
+    if faces:
+        main = max(faces, key=lambda f: (
+            float((f.get("box") or [0, 0, 0, 0])[2])
+            * float((f.get("box") or [0, 0, 0, 0])[3])))
+        region_report = quality_assessment.analyze_regions(
+            img, main.get("box"), main.get("landmark"))
+        ctx["face_sharpness"] = float(region_report.get("face_sharpness") or ctx["sharpness"])
+        occ = region_report.get("occlusion") or {}
+        ctx["occlusion_ratio"] = float(occ.get("ratio") or 0.0)
+        ctx["occlusion_score"] = float(occ.get("score") or 0.0)
+        ctx["glasses_ratio"] = float(region_report.get("glasses_ratio") or 0.0)
+        ctx["hair_ratio"] = float(region_report.get("hair_ratio") or 0.0)
+        color = quality_assessment.color_consistency(img, main.get("box"))
+        if color.get("available"):
+            ctx["color_delta_e"] = float(color.get("delta_e") or 0.0)
+        poses = input_report.get("poses") or []
+        if poses:
+            ctx["pose_score"] = max(float(p.get("pose_score") or 0.0) for p in poses)
+            ctx["yaw"] = max(abs(float(p.get("yaw") or 0.0)) for p in poses)
+    restore_item = models.item_by_key("gfpgan")
+    restore_available = bool(restore_item and models.is_installed(restore_item))
+    ctx["restore_available"] = restore_available
+    ctx["gfpgan_available"] = restore_available
+    ctx["codeformer_available"] = _codeformer_installed()
+    ctx["sam2_available"] = sam2_segmenter.available()
+    ctx["upscaler_available"] = upscaler.available()
+    try:
+        ctx["device"] = ("CUDA" if "CUDA" in str(registry.engine().status.provider or "")
+                         else "CPU")
+    except Exception:
+        ctx["device"] = "CPU"
+    sched = scheduler.decide(ctx, mode="offline")
+    return input_report, region_report, sched
+
+
 def _run_image_once(source_path: str, target_path: str, request: str, out_dir: str,
                     progress: Progress = _noop, use_ai: bool = True,
                     threshold_override: float | None = None,
@@ -520,6 +591,33 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
     policy.ensure_executable(plan.steps)
     ledger.ok(lead, source=plan.source, steps=plan.engine_ids(),
               policy=plan.policy, threshold=plan.threshold, threshold_note=thr_note or None)
+    # v6.1：阶段一/二分析 + 智能工具调度（按素材条件决定增强模块是否执行）
+    restore_requested = bool(plan.restore) or "restore_faces" in plan.engine_ids()
+    input_report: dict = {}
+    region_report: dict = {}
+    sched = None
+    schedule_doc: dict = {}
+    if bool(settings.get("smart_scheduler_enabled", True)):
+        lead_s = ledger.module("smart_schedule", "scheduler", mode="offline",
+                               fallback="调度失败时保持原计划步骤继续执行")
+        try:
+            input_report, region_report, sched = _prepare_schedule(
+                img, det, src, facts, restore_requested)
+            schedule_doc = sched.as_dict() if sched is not None else {}
+            ledger.ok(lead_s,
+                      decisions=[{"name": d.get("name"), "run": d.get("run"),
+                                  "reason": d.get("reason"),
+                                  "strength": d.get("strength")}
+                                 for d in schedule_doc.get("decisions", [])],
+                      notes=schedule_doc.get("notes", []),
+                      input_score=input_report.get("score"),
+                      region_score=region_report.get("score"))
+        except Exception as exc:
+            ledger.fallback(lead_s, f"调度失败：{type(exc).__name__}",
+                            "保持原计划步骤继续执行")
+            sched = None
+            schedule_doc = {}
+
 
     lead = ledger.start("engine_prepare")
     eng = registry.engine()
@@ -539,14 +637,46 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
     restore_p = _step_params(plan, "restore_faces")
     restore_usm = bool(restore_p.get("usm"))
     restore_wanted = (bool(plan.restore) or "restore_faces" in plan.engine_ids()) and not restore_usm
+    scheduler_restore_strength = float(restore_p.get("strength", 0.0) or 0.0)
+    auto_restore = False
+    parsing_arg = None
+    illum_arg = None
+    if sched is not None:
+        pd = sched.get("face_parsing")
+        if pd is not None:
+            parsing_arg = bool(pd.run)
+        idd = sched.get("illumination_match")
+        if idd is not None:
+            illum_arg = float(idd.strength) if idd.run else 0.0
+        rd = sched.get("restore")
+        if restore_wanted:
+            if rd is not None and not rd.run:
+                scheduler_restore_strength = scheduler_restore_strength or 0.35
+            elif rd is not None:
+                scheduler_restore_strength = (
+                    scheduler_restore_strength or float(rd.strength or 0.0))
+        elif (rd is not None and rd.run and not restore_usm
+              and bool(settings.get("restore_auto_trigger", True))):
+            # 素材模糊但方案没要求修复：调度器建议时自动补一次适度修复
+            restore_wanted = True
+            auto_restore = True
+            scheduler_restore_strength = float(rd.strength or 0.55)
 
-    lead = ledger.start("swap", restore=restore_wanted, usm=restore_usm)
+    lead = ledger.start("swap", restore=restore_wanted, usm=restore_usm,
+                        auto_restore=auto_restore,
+                        restore_strength=round(scheduler_restore_strength, 3)
+                        if restore_wanted else 0.0,
+                        face_parsing=parsing_arg, illumination_strength=illum_arg)
     progress(30, "执行换脸")
     raw, n = eng.swap(img, face, targets, restore=restore_wanted,
                       color=bool(swap_p.get("color", True)),
                       feather=float(swap_p.get("feather", 0.22)),
                       only_largest=_only_largest(swap_p, plan, embs),
-                      faces=faces)
+                      faces=faces,
+                      restore_strength=(scheduler_restore_strength
+                                        if restore_wanted else 0.0),
+                      face_parsing=parsing_arg,
+                      illumination_strength=illum_arg)
     raw_path = _save_image(os.path.join(art, "01_swap.jpg"), raw)
     # 修复失败不拖垮换脸（swap 内部已降级），但必须在报告里说明，避免“静默变糊”。
     swap_info = dict(getattr(eng, "last_swap_info", {}) or {})
@@ -560,8 +690,13 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
     elif restore_wanted and restore_skipped:
         degrade = (f"{restore_skipped} 张脸遮挡过多，已跳过 GFPGAN 修复"
                    "（避免把遮挡物修成五官）")
-    ledger.ok(lead, faces=n, restore=restore_wanted, artifact=raw_path,
+    ledger.ok(lead, faces=n, restore=restore_wanted, auto_restore=auto_restore,
+              restore_strength=round(scheduler_restore_strength, 3) if restore_wanted else 0.0,
+              artifact=raw_path,
               restore_failed=restore_failed, restore_skipped=restore_skipped,
+              parsing=swap_info.get("parsing") or {},
+              illumination=swap_info.get("illumination") or {},
+              pose=swap_info.get("pose") or {},
               note=degrade)
 
     lead = ledger.start("blend", feather=float(blend_p.get("feather", 0.22)))
@@ -635,6 +770,7 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
 
     # ---- 本地 AI 二次优化：在导出前再检查一遍，能更好就替换 ----
     opt_doc: dict = {}
+    final_quality = quality
     want_optimize = (bool(settings.get("ai_auto_optimize", True))
                      if optimize is None else bool(optimize))
     if want_optimize:
@@ -654,6 +790,8 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
             else:
                 ledger.ok(lead, actions=[], notes=opt.get("notes") or ["无需额外优化"],
                           score=opt.get("score"), source=opt.get("source"))
+            if isinstance(opt.get("quality"), dict) and opt.get("quality"):
+                final_quality = opt["quality"]
             opt_doc = {"source": opt.get("source"), "actions": opt.get("actions") or [],
                        "notes": opt.get("notes") or [], "score": opt.get("score"),
                        "tool_calls": [{k: v for k, v in item.items() if k != "audit"}
@@ -663,6 +801,89 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
             ledger.fail(lead, str(exc))
             opt_doc = {"error": str(exc)}
 
+    # v6.1：输出超分（仅在调度器判断分辨率不足或用户要求时执行；模型缺失回退 Lanczos）
+    upscale_doc: dict = {}
+    if sched is not None and sched.enabled("upscaler"):
+        lead_u = ledger.module("upscale", "upscaler",
+                               fallback="Real-ESRGAN 不可用时回退 Lanczos 放大（非 AI 超分）")
+        try:
+            upd = sched.get("upscaler")
+            scale = int((upd.params or {}).get("scale", 2) if upd else 2)
+            res_u = upscaler.upscale(current, scale)
+            if res_u.get("image") is not None and int(res_u.get("scale", 1)) > 1:
+                current = res_u["image"]
+                upscale_doc = {k: v for k, v in res_u.items() if k != "image"}
+                ledger.ok(lead_u, **upscale_doc)
+            else:
+                ledger.fallback(lead_u, res_u.get("note") or "分辨率已足够，未执行超分",
+                                "保持原分辨率")
+        except Exception as exc:
+            ledger.fallback(lead_u, f"超分失败：{type(exc).__name__}", "保持原分辨率")
+            upscale_doc = {"error": str(exc)[:160]}
+
+    # v6.1：多维质量报告（五阶段：输入 → 区域 → 合成 → 融合 → 最终质检）
+    quality_report: dict = {}
+    if bool(settings.get("quality_report_enabled", True)):
+        lead_q = ledger.module("quality_report", "quality_assessment",
+                               fallback="报告组装失败时保留基础质评结果")
+        try:
+            final_doc = final_quality.get("quality_report") or quality_assessment.assess_final({
+                "faces": int(final_quality.get("faces", 0) or 0),
+                "identity": final_quality.get("identity_best"),
+                "threshold": plan.threshold,
+                "sharpness": final_quality.get("sharpness"),
+                "occlusion_ratio": final_quality.get("occlusion_ratio", 0.0),
+                "color_step": final_quality.get("color_step"),
+                "color_delta_e": final_quality.get("color_delta_e"),
+                "edge_stop": final_quality.get("edge_stop"),
+                "blended_ratio": final_quality.get("blended_ratio"),
+                "seam_index": final_quality.get("seam_index"),
+                "expression_valid": bool((final_quality.get("expression") or {}).get("valid")),
+                "face_size": final_quality.get("min_face"),
+            })
+            synthesis_info = {
+                "stage": "synthesis", "available": True,
+                "plan_steps": plan.engine_ids(),
+                "scheduled": schedule_doc.get("decisions", []),
+                "auto_restore": auto_restore,
+                "restore_strength": round(scheduler_restore_strength, 3)
+                if restore_wanted else 0.0,
+                "swap": {"faces": n, "restore": restore_wanted,
+                         "parsing": swap_info.get("parsing") or {},
+                         "illumination": swap_info.get("illumination") or {},
+                         "pose": swap_info.get("pose") or {},
+                         "landmarker": swap_info.get("landmarker", "")},
+            }
+            fusion_info = {
+                "stage": "fusion", "available": True,
+                "blend": {"feather": float(blend_p.get("feather", 0.22)),
+                          "color": bool(blend_p.get("color", True))},
+                "parsing": swap_info.get("parsing") or {},
+                "illumination": swap_info.get("illumination") or {},
+                "upscale": upscale_doc,
+            }
+            quality_report = quality_assessment.build_report(
+                input_report, region_report, synthesis_info, fusion_info, final_doc)
+            ledger.ok(lead_q, overall=quality_report.get("overall"),
+                      grade=quality_report.get("grade"),
+                      verdict=quality_report.get("verdict"),
+                      scores=quality_report.get("scores"),
+                      suggestions=quality_report.get("suggestions") or [])
+            ledger.set_meta("quality_report", {
+                "overall": quality_report.get("overall"),
+                "overall_100": quality_report.get("overall_100"),
+                "grade": quality_report.get("grade"),
+                "verdict": quality_report.get("verdict"),
+                "scores": quality_report.get("scores"),
+                "defects": quality_report.get("defects"),
+                "suggestions": quality_report.get("suggestions"),
+            })
+        except Exception as exc:
+            ledger.fallback(lead_q, f"质量报告组装失败：{type(exc).__name__}",
+                            "保留基础质评结果")
+            quality_report = {}
+
+
     lead = ledger.start("export")
     progress(84, "保存结果")
     out_path = _save_image(os.path.join(out_dir, f"result_{stamp}.jpg"), current, 95)
@@ -671,22 +892,28 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
     progress(88, "生成处理报告")
     compare = _comparison_sheet(out_dir, stamp, source_path,
                                 os.path.join(art, "01_swap.jpg"), out_path)
+    report_quality = final_quality or quality
     report = _write_report(out_dir, stamp, "image", request, facts, plan, ledger.stages,
-                           quality, {"output": out_path, "attempts": attempts,
-                                     "seconds": round(time.time() - t_start, 1),
-                                     "peak_mb": _peak_mb(),
-                                     "retries": retries, "compare": compare,
-                                     "threshold_note": thr_note,
-                                     "optimize": opt_doc,
-                                     "degrade": degrade,
-                                     "replan": replan_history or [],
-                                     "pipeline": ledger.path},
+                           report_quality, {"output": out_path, "attempts": attempts,
+                                            "seconds": round(time.time() - t_start, 1),
+                                            "peak_mb": _peak_mb(),
+                                            "retries": retries, "compare": compare,
+                                            "threshold_note": thr_note,
+                                            "optimize": opt_doc,
+                                            "degrade": degrade,
+                                            "quality_report": quality_report,
+                                            "scheduler": schedule_doc,
+                                            "upscale": upscale_doc,
+                                            "replan": replan_history or [],
+                                            "pipeline": ledger.path},
                            source_path, target_path)
     ledger.start("report", path=report)
     ledger.ok(ledger.stages[-1])
     progress(100, "完成")
     return {"kind": "image", "output": out_path, "report": report,
-            "quality": quality, "plan": planner.explain(plan), "attempts": attempts,
+            "quality": report_quality, "quality_report": quality_report,
+            "scheduler": schedule_doc, "upscale": upscale_doc,
+            "plan": planner.explain(plan), "attempts": attempts,
             "plan_doc": planner.plan_to_json(plan),
             "retries": retries, "pipeline": ledger.path, "stages": ledger.summary()["stages"],
             "policy": plan.policy, "optimize": opt_doc,
@@ -2273,6 +2500,8 @@ def _write_report(out_dir: str, stamp: str, kind: str, request: str,
         "执行记录": [{k: v for k, v in r.items() if not str(k).startswith("_")}
                      if isinstance(r, dict) else r for r in log],
         "质量结果": quality,
+        "详细质量报告": extra.get("quality_report") or {},
+        "调度计划": extra.get("scheduler") or {},
         "自动诊断": diag,
         "产出": {k: (os.path.abspath(v) if isinstance(v, str) and os.path.exists(v) else v)
                  for k, v in extra.items()},
@@ -2383,6 +2612,50 @@ def _write_report(out_dir: str, stamp: str, kind: str, request: str,
     if quality.get("blended_ratio") is not None:
         lines += ["- 改动覆盖人脸框比例：" + str(quality.get("blended_ratio")),
                   "- 边缘突变指数：" + str(quality.get("edge_stop"))]
+    qreport = extra.get("quality_report") or quality.get("quality_report") or {}
+    if qreport:
+        lines += ["", "## 详细质量报告（v6.1 多维度）",
+                  f"- 综合评分：{qreport.get('overall_100', 0)} 分（等级 {qreport.get('grade', '-')}）",
+                  f"- 结论：{qreport.get('verdict', '-')} —— {qreport.get('reason', '')}"]
+        scores_cn = qreport.get("scores_100") or {
+            k: int(round(float(v) * 100)) for k, v in (qreport.get("scores") or {}).items()}
+        labels = quality_assessment.DIMENSION_LABELS
+        if scores_cn:
+            lines.append("- 分项评分：" + "；".join(
+                f"{labels.get(k, k)} {v}" for k, v in scores_cn.items()))
+        if qreport.get("defects"):
+            lines.append("- 缺陷：" + "、".join(
+                labels.get(d, d) for d in qreport["defects"]))
+        if qreport.get("suggestions"):
+            lines.append("- 改进建议：" + "；".join(qreport["suggestions"][:5]))
+        stages = qreport.get("stages") or {}
+        input_stage = stages.get("input") or {}
+        if input_stage.get("available"):
+            lines.append("- 输入分析：" + "；".join(input_stage.get("suggestions") or ["正常"])
+                         + f"（输入评分 {int(round(float(input_stage.get('score') or 0) * 100))}）")
+        region_stage = stages.get("region") or {}
+        if region_stage.get("available"):
+            lines.append("- 人脸区域：" + f"解析后端 {region_stage.get('backend', '-')}；"
+                         f"眼镜 {float(region_stage.get('glasses_ratio') or 0):.1%}；"
+                         f"头发 {float(region_stage.get('hair_ratio') or 0):.1%}")
+        fusion_stage = stages.get("fusion") or {}
+        if fusion_stage.get("available"):
+            illum = fusion_stage.get("illumination") or {}
+            if illum:
+                lines.append("- 光照匹配：" + f"ΔE {illum.get('delta_e_before', '-')} → "
+                             f"{illum.get('delta_e_after', '-')}")
+    sched_doc = extra.get("scheduler") or {}
+    if sched_doc.get("decisions"):
+        lines += ["", "## 智能调度（按素材条件触发）"]
+        for d in sched_doc["decisions"]:
+            mark = "执行" if d.get("run") else "跳过"
+            lines.append(f"- {d.get('name')}：{mark} —— {d.get('reason', '')}")
+        for note in sched_doc.get("notes") or []:
+            lines.append(f"- 说明：{note}")
+    if extra.get("upscale"):
+        up = extra["upscale"]
+        lines.append(f"- 超分：{up.get('backend', '-')} ×{up.get('scale', 1)}"
+                     + (f"（{up.get('note')}）" if up.get("note") else ""))
     lines += ["", "## 指标怎么看",
               "- 身份相似度：和来源照片比，越接近 1 越像；0.45–0.7 通常能认出是同一人，但不完全像。",
               "- 画面清晰度：越低越软；想要更清晰可开启「换脸后修复画质」。",
