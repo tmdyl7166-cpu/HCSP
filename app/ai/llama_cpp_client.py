@@ -38,11 +38,12 @@ except Exception:  # llama_cpp 未安装时降级
 DEFAULT_URL = "http://127.0.0.1:11434"
 DEFAULT_MODEL = os.environ.get("LLAMA_MODEL", "qwen3-vl-2b")
 
-# 云端预设（供 YL1/YL2/YL3 API 选项参考，本模块不直接使用）
+# 云端预设（供 YL1/YL2/YL3/YL4 API 选项参考，本模块不直接使用）
 CLOUD_PRESETS = [
     ("YL1API (vidu)", "https://api.vidu.cn/v1", "vidu"),
     ("YL2API (gemini)", "https://generativelanguage.googleapis.com/v1beta", "gemini-pro"),
     ("YL3API (GPT)", "https://api.openai.com/v1", "gpt-4o-mini"),
+    ("YL4API (alibaba)", "https://maas-api.antdigital.com/v1", "qwen-image"),  # v6.2.3
     ("自定义", "", ""),
 ]
 

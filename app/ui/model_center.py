@@ -2,7 +2,7 @@
 
 三个页签：
 1. 基础分析 AI：llama.cpp + Qwen3-VL-2B（首次启动自动安装，可手动重装/测试）；
-2. 作图 AI：YL1/YL2/YL3 API（填写密钥并激活）+ 本地 YL 模型 1/2/3（配置提示 + 一键下载）；
+2. 作图 AI：YL1/YL2/YL3/YL4 API（填写密钥并激活；v6.2.3 起新增 YL4API=Alibaba MaaS）+ 本地 YL 模型 1/2/3（配置提示 + 一键下载）；
 3. 图像模型：随包人脸模型（换脸/修复）状态。
 
 产品边界：
@@ -199,7 +199,7 @@ class ModelCenterDialog(QDialog):
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(10)
         lay.addWidget(label(
-            "作图 AI 选择列表：API 接口类型（YL1/YL2/YL3）与本地部署类型（本地 YL 模型 1/2/3）",
+            "作图 AI 选择列表：API 接口类型（YL1/YL2/YL3/YL4）与本地部署类型（本地 YL 模型 1/2/3）",
             "Muted", wrap=True))
 
         api_box = QGroupBox("API 接口类型（云端，需 API 密钥）")
@@ -208,7 +208,8 @@ class ModelCenterDialog(QDialog):
         self.api_rows: dict[str, dict] = {}
         self.api_key_edit = QLineEdit()
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.api_key_edit.setPlaceholderText("粘贴 API 密钥；激活后加密保存，界面不回显")
+        self.api_key_edit.setPlaceholderText(
+            "粘贴 API 密钥，再点该密钥所属接口类型的「激活」；激活后加密保存，界面不回显")
         self.cloud_key = self.api_key_edit  # 兼容旧引用
         for item in image_ai.api_types():
             row = QHBoxLayout()
@@ -231,6 +232,13 @@ class ModelCenterDialog(QDialog):
             self.api_rows[item.key] = {"status": status, "pill": pill, "btn": btn,
                                        "btn_cfg": btn_cfg}
         av.addWidget(self.api_key_edit)
+        # v6.2.3：明确「密钥必须与所点『激活』的接口类型匹配」——Alibaba MaaS 密钥此前填进
+        # vidu/gemini/GPT 任一类型都会 401/403（表现为“密钥填进去以后无法激活”）。
+        av.addWidget(label(
+            "密钥必须与所点「激活」的接口类型匹配："
+            "YL1API=vidu · YL2API=gemini · YL3API=GPT · YL4API=Alibaba MaaS（maas-api.antdigital.com）；"
+            "不确定时可先在「接口设置」里核对 Base URL / 模型。",
+            "Muted2", wrap=True))
         lay.addWidget(api_box)
 
         local_box = QGroupBox("本地部署类型（本地运行，需下载大模型）")

@@ -1,6 +1,6 @@
-"""作图 AI 选择列表：API 接口类型 + 本地部署类型（v6.0.1）。
+"""作图 AI 选择列表：API 接口类型 + 本地部署类型（v6.0.1，v6.2.3 新增 YL4API）。
 
-6 个可选项，分两类：
+7 个可选项，分两类：
 
 * API 接口类型（云端，必须验证真实 API 密钥后才会激活）
   - YL1API → vidu 接口：
@@ -18,8 +18,19 @@
       Base   https://api.openai.com/v1
       鉴权   Authorization: Bearer <API_KEY>
       验证   GET {base}/models（404/405 时回退 POST /chat/completions 最小请求）
+  - YL4API → alibaba 接口（v6.2.3）：Alibaba MaaS（蚂蚁数科 antdigital），OpenAI 兼容
+      Base   https://maas-api.antdigital.com/v1
+      鉴权   Authorization: Bearer <API_KEY>
+      验证   GET {base}/models（401/403 表示密钥无效；404/405 时回退 POST /chat/completions）
+      生成   POST {base}/images/generations（OpenAI 兼容，默认模型 qwen-image，可在「接口…」里改）
 * 本地部署类型（本地运行，需下载大模型，见 ``model_download``）
   - 本地 YL 模型 1 / 2 / 3
+
+v6.2.3 变更：
+- 新增 ``YL4API``（provider=alibaba，Base ``https://maas-api.antdigital.com/v1``，Bearer 鉴权，
+  只读探针 ``GET /models``）——此前只有 vidu/gemini/gpt 三类，Alibaba MaaS 密钥填进任一旧类型
+  都会 401/403「密钥无效或没有权限」，表现为“密钥填进去以后无法激活”；
+- 失败提示里补全 4 个接口类型，明确“密钥必须与所点「激活」的接口类型匹配”。
 
 v6.0.1 变更：
 - 端点按真实 API 文档修正（旧默认 ``https://api.vidu.cn/v1`` 是错的，且 vidu 使用 Token 头而非 Bearer）；
@@ -54,12 +65,19 @@ from .settings import settings
 DEFAULT_TIMEOUT = 12.0
 MAX_RESPONSE_BYTES = 262144
 
+# 走 OpenAI 兼容协议的接口类型（Bearer 鉴权 + GET /models + POST /images/generations）
+OPENAI_COMPATIBLE_PROVIDERS: tuple[str, ...] = ("gpt", "alibaba")
+
+# 密钥与接口类型不匹配时的统一提示（4 个 API 类型，v6.2.3 起含 YL4API）
+KEY_MATCH_HINT = ("请确认密钥与接口类型匹配："
+                  "YL1API=vidu / YL2API=gemini / YL3API=GPT / YL4API=Alibaba MaaS")
+
 
 @dataclass(frozen=True)
 class ApiImageAI:
-    key: str            # 设置键：YL1API / YL2API / YL3API
+    key: str            # 设置键：YL1API / YL2API / YL3API / YL4API
     label: str          # 界面显示名
-    provider: str       # vidu / gemini / gpt
+    provider: str       # vidu / gemini / gpt / alibaba
     base_url: str       # 官方默认 Base URL（真实部署文档）
     model: str          # 官方默认模型名
     key_setting: str    # 设置里保存加密密钥的字段
@@ -103,6 +121,16 @@ API_TYPES: tuple[ApiImageAI, ...] = (
         probe_path="/models",
         note="适用于文字驱动的图片/视频生成；验证接口 GET /models",
         docs_url="https://platform.openai.com/docs/api-reference/models/list",
+    ),
+    ApiImageAI(
+        key="YL4API", label="YL4API", provider="alibaba",
+        base_url="https://maas-api.antdigital.com/v1",
+        model="qwen-image",
+        key_setting="image_ai_y4_api_key",
+        auth="bearer",
+        probe_path="/models",
+        note="Alibaba MaaS（蚂蚁数科 antdigital）OpenAI 兼容接口；验证 GET /models（只读不扣费）",
+        docs_url="https://maas-api.antdigital.com/v1",
     ),
 )
 
@@ -393,7 +421,7 @@ def _classify(item: ApiImageAI, result: dict, secret: str) -> dict:
     if status in (401, 403):
         return {"ok": False, "kind": "invalid_key",
                 "message": f"密钥无效或没有权限（HTTP {status}）" + (f"：{body_msg}" if body_msg else ""),
-                "hint": "请确认密钥来自该服务商的「API Key 管理」，且未过期、未被禁用"}
+                "hint": "请确认密钥来自该服务商的「API Key 管理」，且未过期、未被禁用；" + KEY_MATCH_HINT}
     if item.provider == "gemini" and status == 400 and (
             "api key" in low or "api_key" in low or "invalid" in low):
         return {"ok": False, "kind": "invalid_key",
@@ -402,7 +430,7 @@ def _classify(item: ApiImageAI, result: dict, secret: str) -> dict:
     if status in (400, 422) and ("api key" in low or "api_key" in low or "unauthorized" in low):
         return {"ok": False, "kind": "invalid_key",
                 "message": f"密钥无效（HTTP {status}）" + (f"：{body_msg}" if body_msg else ""),
-                "hint": "请确认密钥与接口类型匹配（YL1API=vidu / YL2API=gemini / YL3API=GPT）"}
+                "hint": KEY_MATCH_HINT}
     if status == 404:
         return {"ok": False, "kind": "endpoint",
                 "message": "接口地址不存在（HTTP 404）" + (f"：{body_msg}" if body_msg else ""),
@@ -447,9 +475,9 @@ def probe_api(key: str, secret: str, *, base_url: str | None = None,
     headers = _auth_headers(item, code)
     result = _open_json(endpoint, method="GET", headers=headers, timeout=timeout)
     verdict = _classify(item, result, code)
-    # OpenAI 兼容：部分网关不提供 GET /models → 回退最小 chat 请求
+    # OpenAI 兼容（gpt / alibaba）：部分网关不提供 GET /models → 回退最小 chat 请求
     if (not verdict["ok"] and verdict["kind"] == "endpoint"
-            and item.provider == "gpt"):
+            and item.provider in OPENAI_COMPATIBLE_PROVIDERS):
         alt_model = str(model or api_model(item.key) or item.model).strip() or "gpt-4o-mini"
         alt_url = f"{base}/chat/completions"
         alt = _open_json(alt_url, method="POST", headers=headers, timeout=timeout,
@@ -797,4 +825,6 @@ def generate_api(key: str, prompt: str, out_dir: str | Path,
         return _generate_vidu(base, item, model, text, reference, str(out_dir), secret, timeout)
     if item.provider == "gemini":
         return _generate_gemini(base, item, model, text, reference, str(out_dir), secret, timeout)
-    return _generate_gpt(base, item, model, text, str(out_dir), secret, timeout)
+    if item.provider in OPENAI_COMPATIBLE_PROVIDERS:
+        return _generate_gpt(base, item, model, text, str(out_dir), secret, timeout)
+    return False, f"{item.label} 暂不支持该接口类型（{item.provider}）"

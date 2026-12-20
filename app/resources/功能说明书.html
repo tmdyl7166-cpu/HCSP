@@ -132,7 +132,7 @@
       </div>
     </div>
     <div class="hero-side">
-      <div class="fact"><b>版本</b><span>v6.2.2 · 2026-12-20：AR 自动合成「身份源照片选择窗口」「目标图片/视频选择窗口」选图后画布与窗口同宽铺满（不再是小缩略图居中）；其余沿用 v6.2.1：修复模型自动选择与身份回退默认开启；调度器按 ΔE 分段（&lt;2 跳过 / 2–6 → 0.75 / 6–20 → 0.85 / ≥20 → 1.0）；实时按眼镜/遮挡/发际线条件触发解析；ORT 线程按物理核数（≤6）；设置页与状态栏补齐；v6.1 的人脸解析/ LAB 光照/智能调度/多维报告/可选超分与分割继续保留</span></div>
+      <div class="fact"><b>版本</b><span>v6.2.3 · 2026-12-21：新增作图 AI 接口类型 <b>YL4API（alibaba / Alibaba MaaS，接口 https://maas-api.antdigital.com/v1）</b>；修复“API 密钥填进去以后无法激活”（密钥与接口类型不匹配时给出 4 个类型对照提示）；作图 AI 选择列表变为 7 个选项（4 API + 3 本地）；其余沿用 v6.2.2：AR 自动合成左栏「身份源照片」「目标图片/视频」选图后画布与窗口同宽铺满；v6.2.1：修复模型自动选择与身份回退默认开启、调度器按 ΔE 分段、实时按眼镜/遮挡/发际线条件触发解析、ORT 线程按物理核数（≤6）</span></div>
       <div class="fact"><b>运行方式</b><span>Windows 10/11 x64，单文件安装程序，不需要预装 Python、OBS 或 ffmpeg。</span></div>
       <div class="fact"><b>网络</b><span>授权完全离线；人脸模型、ffmpeg、虚拟摄像头随包，安装后断网也能换脸；基础分析 AI（Qwen3-VL-2B）首次启动自动下载，作图 AI 的 API 类型与本地大模型按需联网。</span></div>
     </div>
@@ -174,6 +174,15 @@
         </p>
       </div>
       <div class="card">
+        <h3>v6.2.3 作图 AI 接口与激活修复（2026-12-21）</h3>
+        <p>
+          1. <b>新增 YL4API（alibaba 接口）</b>：面向 Alibaba MaaS（蚂蚁数科 antdigital，OpenAI 兼容），默认 Base URL <code>https://maas-api.antdigital.com/v1</code>、鉴权 <code>Authorization: Bearer &lt;API_KEY&gt;</code>、验证接口 <code>GET {Base URL}/models</code>（只读不扣费，401/403 表示密钥无效），默认模型 <code>qwen-image</code>；生成走 OpenAI 兼容的 <code>POST {Base URL}/images/generations</code>，可在「接口…」里改 Base URL / 模型 / 代理；<br>
+          2. <b>“密钥填进去以后无法激活”的原因与修复</b>：此前只有 YL1API(vidu) / YL2API(gemini) / YL3API(GPT) 三类，Alibaba MaaS 密钥填进任何一类都会收到 401/403「密钥无效或没有权限」；现在新增 YL4API，并在激活失败时明确提示「密钥必须与所点『激活』的接口类型匹配：YL1API=vidu · YL2API=gemini · YL3API=GPT · YL4API=Alibaba MaaS」，模型中心密钥框下方也常驻同一提示；<br>
+          3. <b>7 个选项</b>：作图 AI 选择列表由 6 个变为 7 个（4 个 API 接口类型 + 3 个本地 YL 模型）；AI 页的 4 个 API 按钮改为 2×2 排布，避免把左栏撑宽；<br>
+          4. <b>旧配置自动补齐</b>：升级后旧 <code>Settings/app.json</code> 自动补上 <code>image_ai_y4_api_key</code> 与 YL4API 的端点/模型/状态条目，已保存的 YL1/YL2/YL3 设置不受影响；<br>
+          5. <b>版本号</b>：程序版本与安装包文件版本更新为 6.2.3 / 6.2.3.0；未新增随包模型或第三方依赖。
+        </p>
+
         <h3>v6.2.2 界面微调（2026-12-20）</h3>
         <p>
           1. <b>AR 左栏画布与窗口同宽</b>：AR 自动合成的「身份源照片选择窗口」「目标图片/视频选择窗口」选图后，画布铺满窗口内容区（1440×900 舒适密度下由 96×144 居中缩略图变为 314×237），两张卡平分左栏高度、左栏无滚动条；右侧「最终合成照片窗口」、AI 自动合成与虚拟摄像头页仍保持 2:3 舞台画框；<br>
@@ -217,7 +226,7 @@
           1. AI 自动合成工作台重构为 5 个窗口：参考照片添加识别、文字描述输入、做图 AI 选择列表、生成方案反馈、最终效果窗口；
           2. AR 合成从手动改为自动流程：只保留身份源照片、目标图片/视频、最终合成照片 3 个窗口，选好素材自动识别人物（v6.0.1 起需点击「确认合成」才开始合成），完成后默认执行优化增强；
           3. 内嵌 Ollama 彻底移除，改用 llama.cpp 本地推理；首次启动自动安装 Qwen3-VL-2B 作为基础分析 AI；
-          4. 作图 AI 选择列表分「API 接口类型」与「本地部署类型」两类共 6 个选项：YL1API（vidu）/ YL2API（gemini）/ YL3API（GPT）与本地 YL 模型 1/2/3；
+          4. 作图 AI 选择列表分「API 接口类型」与「本地部署类型」两类共 6 个选项：YL1API（vidu）/ YL2API（gemini）/ YL3API（GPT）与本地 YL 模型 1/2/3（v6.2.3 起为 7 个：新增 YL4API=Alibaba MaaS）；
           5. 项目概览与虚拟摄像头界面保持不变。
           安装包未代码签名，首次运行可能出现 SmartScreen 提示；EULA / 隐私说明 / 第三方与模型声明随项目提供（草稿，待法务审批）。
         </p>
@@ -314,7 +323,7 @@
   <section id="models">
     <div class="section-head"><h2>本地大模型与跨设备兼容</h2><span>低配走 API，高配跑本机</span></div>
     <p class="lead" style="font-size:15px">
-      程序不绑定某一台主机。基础分析 AI 统一由 llama.cpp 在本机推理（Qwen3-VL-2B，首次启动自动安装），不需要安装 Ollama；作图 AI 分为「API 接口类型」（YL1API / YL2API / YL3API，填写密钥并激活）与「本地部署类型」（本地 YL 模型 1/2/3，按硬件配置提示一键下载）。
+      程序不绑定某一台主机。基础分析 AI 统一由 llama.cpp 在本机推理（Qwen3-VL-2B，首次启动自动安装），不需要安装 Ollama；作图 AI 分为「API 接口类型」（YL1API=vidu / YL2API=gemini / YL3API=GPT / YL4API=Alibaba MaaS，填写密钥并激活，密钥必须与所点「激活」的接口类型匹配）与「本地部署类型」（本地 YL 模型 1/2/3，按硬件配置提示一键下载）。
     </p>
     <table class="model-table">
       <thead><tr><th>配置档位</th><th>建议用途</th><th>推荐硬件配置</th></tr></thead>
@@ -365,7 +374,7 @@
   </section>
 
   <div class="footer">
-    <span>夜灵 AI Face Studio · 功能说明书 · v6.2.2（2026-12-20）</span>
+    <span>夜灵 AI Face Studio · 功能说明书 · v6.2.3（2026-12-21）</span>
     <span>本页面为本地离线说明，随安装包一起提供。</span>
   </div>
 </main>

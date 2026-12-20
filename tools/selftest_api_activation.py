@@ -73,6 +73,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": {"message": "not found"}})
         if p == "/relay2/models":
             return self._send(404, {"error": {"message": "not found"}})
+        # v6.2.3：YL4API（alibaba / Alibaba MaaS，OpenAI 兼容；401 结构与 maas-api.antdigital.com 一致）
+        if p == "/ali/models":
+            if auth == "Bearer good-ali":
+                return self._send(200, {"object": "list", "data": [{"id": "qwen-image"}]})
+            return self._send(401, {"type": "error",
+                                    "error": {"type": "authentication_error",
+                                              "message": "Invalid API key"}})
+        if p == "/ali404/models":
+            return self._send(404, {"error": {"message": "not found"}})
         if p.startswith("/vd/tasks/") and p.endswith("/creations"):
             return self._send(200, {"id": "task1", "state": "success",
                                     "creations": [{"url": f"http://127.0.0.1:{PORT}/media/clip.mp4"}]})
@@ -94,6 +103,17 @@ class Handler(BaseHTTPRequestHandler):
             if auth != "Bearer good-key":
                 return self._send(401, {"error": {"message": "bad key"}})
             return self._send(200, {"data": [{"b64_json": base64.b64encode(PNG_1X1).decode()}]})
+        if p == "/ali/images/generations":
+            if auth != "Bearer good-ali":
+                return self._send(401, {"type": "error",
+                                        "error": {"message": "Invalid API key"}})
+            if body.get("model") != "qwen-image":
+                return self._send(400, {"error": {"message": "model not found"}})
+            return self._send(200, {"data": [{"b64_json": base64.b64encode(PNG_1X1).decode()}]})
+        if p == "/ali404/chat/completions":
+            if auth != "Bearer good-ali":
+                return self._send(401, {"error": {"message": "Incorrect API key"}})
+            return self._send(200, {"choices": [{"message": {"content": "pong"}}]})
         if p == "/gm/models/gemini-test:generateContent":
             if self.headers.get("x-goog-api-key") != "good-gm":
                 return self._send(400, {"error": {"message": "API key not valid"}})
@@ -152,6 +172,37 @@ def main() -> int:
     res = image_ai.probe_api("YL3API", "wrong-key")
     check("GPT 错误密钥被判无效", (not res["ok"]) and res["kind"] == "invalid_key",
           res["message"][:60])
+
+    # ---- 3b. YL4API（alibaba / Alibaba MaaS，v6.2.3）：Bearer + GET /models → POST /images/generations
+    check("YL4API 存在且默认端点为 maas-api.antdigital.com",
+          image_ai.get_api("YL4API") is not None
+          and image_ai.api_base_url("YL4API") == "https://maas-api.antdigital.com/v1"
+          and image_ai.api_model("YL4API") == "qwen-image",
+          f"{image_ai.api_base_url('YL4API')} · {image_ai.api_model('YL4API')}")
+    image_ai.set_api_endpoint("YL4API", f"{BASE}/ali", "qwen-image")
+    ok, msg = image_ai.activate_api("YL4API", "good-ali")
+    check("Alibaba MaaS 真实密钥激活成功", ok, msg[:80])
+    check("YL4API 密钥存到 image_ai_y4_api_key（DPAPI 密文）",
+          str(settings.get("image_ai_y4_api_key", "")).startswith("dpapi:")
+          and image_ai.is_api_activated("YL4API"),
+          image_ai.masked_key("YL4API"))
+    res = image_ai.probe_api("YL4API", "bad-ali")
+    check("Alibaba MaaS 错误密钥被判无效且提示 4 个接口类型",
+          (not res["ok"]) and res["kind"] == "invalid_key"
+          and "YL4API=Alibaba MaaS" in res["hint"], f"{res['message'][:40]} / {res['hint'][:60]}")
+    ok_img, img_msg = image_ai.generate_api("YL4API", "a cat", out_dir)
+    check("Alibaba MaaS 生成图片保存成功（OpenAI 兼容 /images/generations）",
+          ok_img and os.path.isfile(img_msg), img_msg[:70])
+    image_ai.set_api_endpoint("YL4API", f"{BASE}/ali404", "qwen-image")
+    res = image_ai.probe_api("YL4API", "good-ali")
+    check("Alibaba 网关无 /models 时回退 chat 探针成功",
+          res["ok"] and res["endpoint"].endswith("/chat/completions"), res["endpoint"])
+    image_ai.reset_api_endpoint("YL4API")
+    image_ai.set_api_endpoint("YL4API", f"{BASE}/ali", "qwen-image")
+    check("YL4API 恢复官方默认接口",
+          image_ai.reset_api_endpoint("YL4API")[0]
+          and image_ai.api_base_url("YL4API") == "https://maas-api.antdigital.com/v1",
+          image_ai.api_base_url("YL4API"))
 
     # ---- 4. OpenAI 兼容网关：/models 404 → 回退 /chat/completions
     image_ai.reset_api_endpoint("YL3API")

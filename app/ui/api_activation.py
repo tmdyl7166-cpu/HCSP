@@ -127,6 +127,9 @@ class ApiActivateDialog(QDialog):
         self.bar.setValue(100 if self.ok else 0)
         if self.ok:
             self.status.setText("✓ " + (self.message or "密钥验证通过，已激活"))
+        elif self.result.get("ok") and self.result.get("save_message"):
+            # v6.2.3：密钥验证通过但保存失败时，显示保存失败原因（此前只显示“密钥验证通过”，容易误解）
+            self.status.setText("✗ 密钥验证通过但保存失败：" + str(self.result.get("save_message")))
         else:
             msg = str(self.result.get("message") or "验证失败")
             text = "✗ " + msg
@@ -175,8 +178,12 @@ def run_api_activation(parent, mw, key: str, secret: str, *,
             (res.get("save_message") or "密钥验证通过，已激活") +
             f"\n验证地址：{res.get('endpoint') or ''}\n密钥已加密保存，界面只显示掩码。")
     else:
-        msg = str(res.get("message") or "验证失败")
-        hint = str(res.get("hint") or "")
+        if res.get("ok") and res.get("save_message"):
+            msg = "密钥验证通过，但保存失败：" + str(res.get("save_message"))
+            hint = ""
+        else:
+            msg = str(res.get("message") or "验证失败")
+            hint = str(res.get("hint") or "")
         detail = f"{msg}\n\n建议：{hint}" if hint else msg
         QMessageBox.warning(parent, f"{label} 激活失败", detail)
     return res

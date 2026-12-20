@@ -82,8 +82,8 @@ def core_checks() -> None:
     check("预设可评估", bool(a.title and a.detail), f"{a.level}/{a.title}")
     check("预设推荐返回 Qwen3-VL-2B", ai_presets.recommend().name == "Qwen3-VL-2B")
 
-    check("作图 AI：3 个 API 类型",
-          [x.key for x in image_ai.api_types()] == ["YL1API", "YL2API", "YL3API"],
+    check("作图 AI：4 个 API 类型（v6.2.3 起含 YL4API）",
+          [x.key for x in image_ai.api_types()] == ["YL1API", "YL2API", "YL3API", "YL4API"],
           [x.key for x in image_ai.api_types()])
     check("作图 AI：3 个本地类型",
           [x.key for x in image_ai.local_types()] == ["本地YL模型1", "本地YL模型2", "本地YL模型3"],
@@ -138,8 +138,8 @@ def ui_checks() -> None:
             "生成方案反馈", "最终效果窗口")
     check("AI 页 5 个窗口齐全", all(any(t == x for t in texts) for x in need),
           " / ".join(x for x in need if not any(t == x for t in texts)) or "ok")
-    check("AI 页 3 个 API 选项 + 3 个本地选项",
-          len(ai.ai_type_buttons) == 3 and len(ai.ai_local_buttons) == 3,
+    check("AI 页 4 个 API 选项 + 3 个本地选项",
+          len(ai.ai_type_buttons) == 4 and len(ai.ai_local_buttons) == 3,
           f"{list(ai.ai_type_buttons)} / {list(ai.ai_local_buttons)}")
     check("AI 页无手动人物勾选", not ai.person_checks, len(ai.person_checks))
     check("AI 页有 API 密钥输入（密码态）",
@@ -187,8 +187,8 @@ def ui_checks() -> None:
     dlg = ModelCenterDialog(win)
     check("模型中心 3 个页签", dlg.tabs.count() == 3,
           [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())])
-    check("模型中心作图 AI 行齐全",
-          len(dlg.api_rows) == 3 and len(dlg.local_rows) == 3,
+    check("模型中心作图 AI 行齐全（v6.2.3 起 4 API + 3 本地）",
+          len(dlg.api_rows) == 4 and len(dlg.local_rows) == 3,
           f"{list(dlg.api_rows)} / {list(dlg.local_rows)}")
     check("模型中心密钥默认脱敏",
           dlg.api_key_edit.echoMode() == dlg.api_key_edit.EchoMode.Password)

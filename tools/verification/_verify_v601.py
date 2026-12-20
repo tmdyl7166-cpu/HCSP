@@ -57,6 +57,15 @@ def core_checks() -> None:
           s["YL3API"]["base_url"] == "https://api.openai.com/v1"
           and s["YL3API"]["auth"] == "bearer",
           f"{s['YL3API']['base_url']} / {s['YL3API']['auth']}")
+    # v6.2.3：新增 YL4API（alibaba / Alibaba MaaS，OpenAI 兼容）
+    check("YL4API 默认端点/鉴权/探针为 Alibaba MaaS",
+          isinstance(s.get("YL4API"), dict)
+          and s["YL4API"]["base_url"] == "https://maas-api.antdigital.com/v1"
+          and s["YL4API"]["provider"] == "alibaba"
+          and s["YL4API"]["auth"] == "bearer"
+          and s["YL4API"]["probe_path"] == "/models",
+          f"{s.get('YL4API', {}).get('base_url')} / {s.get('YL4API', {}).get('auth')} / "
+          f"{s.get('YL4API', {}).get('probe_path')}")
     from app.core.settings import settings
     flags = dict(settings.get("image_ai_api_verified", {}) or {})
     flags["YL1API"] = True

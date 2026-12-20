@@ -351,25 +351,34 @@ class AiPage(BasePage):
         self.need_card.box.addLayout(row)
         self.input_lay.addWidget(self.need_card)
 
-        # ---- 窗口 3：做图 AI 选择列表（6 个选项，紧凑排布）----
+        # ---- 窗口 3：做图 AI 选择列表（7 个选项，紧凑排布）----
         self.ai_select_card = Card("做图 AI 选择列表")
         self.ai_select_layout = self.ai_select_card.box
         self.ai_select_layout.setSpacing(6)
 
+        # v6.2.3：API 接口类型改为 2 列网格（YL1/YL2 一行、YL3/YL4 一行）。
+        # 4 个按钮若排一行（4×70+间距≈292）会把左栏最小宽度撑过最小窗口下的可用宽，
+        # 2 列后最宽一行只有 2×70+4=144，左栏在 1120×720 仍不横向滚动。
+        # 第 3 列放「做图 AI 就绪状态」单行省略标签（不参与最小宽度竞争），
+        # 这样新增一行按钮不会额外增加卡片高度（1024×640 左栏仍无纵向滚动）。
         self.ai_type_buttons: dict[str, QPushButton] = {}
-        api_row = QHBoxLayout()
-        api_row.setSpacing(4)
-        for item in image_ai.api_types():
+        api_row = QGridLayout()
+        api_row.setContentsMargins(0, 0, 0, 0)
+        api_row.setHorizontalSpacing(4)
+        api_row.setVerticalSpacing(2)
+        for index, item in enumerate(image_ai.api_types()):
             btn = QPushButton(item.label)
             btn.setToolTip(f"{item.label}（{item.provider} 接口）：{item.note}")
             btn.setCheckable(True)
-            btn.setFixedHeight(26)
+            btn.setFixedHeight(24)
             btn.setFixedWidth(70)
             btn.setStyleSheet("padding: 2px 2px; font-size: 11px;")
             btn.clicked.connect(lambda _=False, key=item.key: self._on_ai_type_selected(key))
-            api_row.addWidget(btn)
+            api_row.addWidget(btn, index // 2, index % 2)
             self.ai_type_buttons[item.key] = btn
-        api_row.addStretch(1)
+        self.ai_select_status = ElidedLabel("请选择用于生成图片或视频的 AI 模型", "Muted2")
+        api_row.addWidget(self.ai_select_status, 0, 2, 2, 1)
+        api_row.setColumnStretch(2, 1)
         self.ai_select_layout.addLayout(api_row)
 
         # API 密钥输入区：只保留密钥行；接口地址/模型改为隐藏对象（兼容旧流程）
@@ -436,8 +445,6 @@ class AiPage(BasePage):
             self.ai_select_layout.addLayout(line)
             self.ai_local_buttons[item.key] = (btn, dbtn)
 
-        self.ai_select_status = ElidedLabel("请选择用于生成图片或视频的 AI 模型", "Muted2")
-        self.ai_select_layout.addWidget(self.ai_select_status)
         self.right_lay.addWidget(self.ai_select_card)
 
         # ---- 窗口 4：生成方案反馈 ----
@@ -866,10 +873,10 @@ class AiPage(BasePage):
             self.status.setText("已切换至规则引擎模式")
 
     # ------------------------------------------------------------------
-    # 做图 AI 选择列表：6 个选项，API（需密钥激活）/ 本地（需下载模型）
+    # 做图 AI 选择列表：7 个选项，API（需密钥激活）/ 本地（需下载模型）
     # ------------------------------------------------------------------
     def _refresh_image_ai_list(self) -> None:
-        """刷新 6 个做图 AI 的选中态与状态提示。"""
+        """刷新 7 个做图 AI 的选中态与状态提示。"""
         kind, key = image_ai.selected()
         api_status = image_ai.api_status()
         local_status = image_ai.local_status()

@@ -56,7 +56,7 @@ def main() -> int:
     check("AI 页 5 个功能窗口齐全",
           all(any(t == x for t in ai_texts) for x in windows),
           " / ".join(x for x in windows if not any(t == x for t in ai_texts)) or "ok")
-    check("AI 页有 3 个 API 选项", len(ai.ai_type_buttons) == 3, list(ai.ai_type_buttons))
+    check("AI 页有 4 个 API 选项", len(ai.ai_type_buttons) == 4, list(ai.ai_type_buttons))
     check("AI 页有 3 个本地模型选项", len(ai.ai_local_buttons) == 3,
           list(ai.ai_local_buttons))
     check("AI 页每个本地模型都有下载按钮",
@@ -119,8 +119,8 @@ def main() -> int:
     check("设置页有基础分析 AI（llama.cpp）卡片",
           any("基础分析 AI（llama.cpp）" == t for t in st_texts))
     check("设置页有作图 AI 配置卡片", any("作图 AI 配置" == t for t in st_texts))
-    check("设置页作图 AI 配置含 6 行", settings.image_ai_body.count() == 6,
-          settings.image_ai_body.count())
+    check("设置页作图 AI 配置含 7 行（4 API + 3 本地，v6.2.3 起）",
+          settings.image_ai_body.count() == 7, settings.image_ai_body.count())
     check("设置页可打开模型中心调整方案",
           hasattr(settings, "btn_ai_plan")
           and settings.btn_ai_plan.text() == "调整 AI 方案", settings.btn_ai_plan.text())
@@ -141,7 +141,7 @@ def main() -> int:
         dlg = ModelCenterDialog(win)
         check("模型中心 3 个页签", dlg.tabs.count() == 3,
               [dlg.tabs.tabText(i) for i in range(dlg.tabs.count())])
-        check("模型中心 API/本地行齐全", len(dlg.api_rows) == 3 and len(dlg.local_rows) == 3)
+        check("模型中心 API/本地行齐全", len(dlg.api_rows) == 4 and len(dlg.local_rows) == 3)
         check("模型中心密钥默认脱敏",
               dlg.cloud_key.echoMode() == dlg.cloud_key.EchoMode.Password)
         check("模型中心显示这台电脑的硬件画像",
