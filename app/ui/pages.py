@@ -33,20 +33,105 @@ def clear_layout(layout) -> None:
             clear_layout(item.layout())
 
 
-def page_header(title: str, subtitle: str, actions: list[QPushButton] | None = None) -> QWidget:
-    w = QWidget()
-    h = QHBoxLayout(w)
-    h.setContentsMargins(0, 0, 0, 0)
-    h.setSpacing(T.SPACE_S)
-    v = QVBoxLayout()
-    v.setSpacing(T.SPACE_XS)
-    v.addWidget(label(title, "PageTitle"))
-    # 副标题允许换行：窄窗口（1120 宽）下长副标题以前会被右边缘直接裁掉
-    v.addWidget(label(subtitle, "PageSub", wrap=True))
-    h.addLayout(v, 1)
-    for b in actions or []:
-        h.addWidget(b)
-    return w
+class PageHeader(QWidget):
+    """统一页面头部：固定高度，标题 + 可选单行副标题 + 右侧操作/胶囊。
+
+    高度由页面密度控制（44 / 40 / 36），致密模式隐藏副标题，避免长文把
+    功能页的垂直空间吃掉。
+    """
+
+    def __init__(self, title: str, subtitle: str = "",
+                 actions: list | None = None, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("PageHeader")
+        self._subtitle_text = str(subtitle or "")
+        self._sub_visible_pref = True
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(T.SPACE_S)
+        self.title_label = label(title, "PageTitle")
+        row.addWidget(self.title_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addStretch(1)
+        for b in actions or []:
+            if b is not None:
+                row.addWidget(b, 0, Qt.AlignmentFlag.AlignVCenter)
+        v.addLayout(row)
+        self.sub_label = None
+        if self._subtitle_text:
+            self.sub_label = label(self._subtitle_text, "PageSub", wrap=False)
+            self.sub_label.setSizePolicy(QSizePolicy.Policy.Ignored,
+                                         QSizePolicy.Policy.Preferred)
+            self.sub_label.setMinimumWidth(0)
+            v.addWidget(self.sub_label)
+        self.setFixedHeight(T.PAGE_HEAD_H)
+
+    def apply_density(self, header_h: int, show_subtitle: bool) -> None:
+        self.setFixedHeight(int(header_h))
+        if self.sub_label is not None:
+            self.sub_label.setVisible(bool(show_subtitle and self._subtitle_text))
+
+
+def page_header(title: str, subtitle: str = "",
+                actions: list[QPushButton] | None = None) -> QWidget:
+    """兼容旧调用：返回带密度适配能力的 PageHeader。"""
+    return PageHeader(title, subtitle, actions)
+
+
+class AdaptiveGrid(QWidget):
+    """自适应卡片网格：按自身宽度自动 1～max_cols 列，列数变化时只重排不重建。
+
+    用于概览（2×2 等高卡片）与设置页两列排布；行高用 stretch 平均分配，
+    保证同行卡片高度一致。
+    """
+
+    def __init__(self, min_card_w: int = 380, max_cols: int = 2,
+                 gap: int = T.CARD_GAP, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._min_w = max(120, int(min_card_w))
+        self._max_cols = max(1, int(max_cols))
+        self._gap = max(0, int(gap))
+        self._items: list[QWidget] = []
+        self._cols = 0
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(self._gap)
+        self.grid.setVerticalSpacing(self._gap)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def set_items(self, items: list[QWidget]) -> None:
+        self._items = [w for w in items if w is not None]
+        self._cols = 0
+        self._reflow()
+
+    def _reflow(self) -> None:
+        w = max(self.width(), 1)
+        cols = max(1, min(self._max_cols,
+                          (w + self._gap) // (self._min_w + self._gap)))
+        if cols == self._cols:
+            return
+        for item in self._items:
+            if self.grid.indexOf(item) >= 0:
+                self.grid.removeWidget(item)
+        self._cols = cols
+        for i, item in enumerate(self._items):
+            r, c = divmod(i, cols)
+            self.grid.addWidget(item, r, c)
+        for c in range(self._max_cols):
+            self.grid.setColumnStretch(c, 1 if c < cols else 0)
+        rows = (len(self._items) + cols - 1) // cols if self._items else 0
+        for r in range(max(rows, 1)):
+            self.grid.setRowStretch(r, 1)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._reflow()
+
+
+class FitPage(BasePage if False else QWidget):  # placeholder replaced below
+    pass
 
 
 class _CenterHost(QWidget):

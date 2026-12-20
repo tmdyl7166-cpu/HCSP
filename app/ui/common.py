@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
@@ -12,7 +12,52 @@ from PySide6.QtWidgets import (
     QToolButton, QVBoxLayout, QWidget,
 )
 
+from . import layout_tokens as T
 from . import theme
+
+
+class ElidedLabel(QLabel):
+    """单行省略标签：按当前宽度自动 ElideMiddle，tooltip 始终显示全文。"""
+
+    def __init__(self, text: str = "", obj: str = "", parent=None):
+        super().__init__(parent)
+        if obj:
+            self.setObjectName(obj)
+        self._full = str(text or "")
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(0)
+        self.setWordWrap(False)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._refresh_elide()
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        self._full = str(text or "")
+        self._refresh_elide()
+
+    def full_text(self) -> str:
+        return self._full
+
+    def set_full_tooltip(self, tip: str) -> None:
+        self.setToolTip(str(tip or ""))
+
+    def _refresh_elide(self) -> None:
+        text = self._full
+        if self.toolTip() != text and text:
+            self.setToolTip(text)
+        w = self.width()
+        if w > 4 and text:
+            fm = QFontMetrics(self.font())
+            text = fm.elidedText(text, Qt.TextElideMode.ElideMiddle, max(20, w - 2))
+        QLabel.setText(self, text)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._refresh_elide()
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._refresh_elide()
 
 
 def label(text: str, obj: str = "", wrap: bool = False) -> QLabel:
@@ -72,8 +117,9 @@ class Card(QFrame):
         self.setObjectName("Card")
         # v6.0.1：卡片内边距/间距收紧；标题独占一行，副标题在下一行（避免与标题挤成竖排）
         self.box = QVBoxLayout(self)
-        self.box.setContentsMargins(14, 12, 14, 12)
+        self.box.setContentsMargins(T.CARD_PAD_L, T.CARD_PAD_T, T.CARD_PAD_R, T.CARD_PAD_B)
         self.box.setSpacing(8)
+        self._density_pad = (T.CARD_PAD_T, T.CARD_PAD_L)
         if title:
             head = QVBoxLayout()
             head.setSpacing(2)
@@ -87,6 +133,15 @@ class Card(QFrame):
         else:
             self.subtitle = None
             self.head = None
+
+    def apply_density(self, pad_v: int, pad_h: int, gap: int = 8) -> None:
+        """按页面密度重设卡片内边距与间距（不重建控件）。"""
+        self._density_pad = (int(pad_v), int(pad_h))
+        self.box.setContentsMargins(int(pad_h), int(pad_v), int(pad_h), int(pad_v))
+        self.box.setSpacing(int(gap))
+
+    def add_stretch(self, stretch: int = 1) -> None:
+        self.box.addStretch(stretch)
 
 
 def field_pair(text: str, widget: QWidget, label_width: int = 96) -> QWidget:
@@ -163,12 +218,19 @@ class Pill(QLabel):
 class StatTile(QFrame):
     VALUE_PX = 22        # 与 QSS QLabel#StatValue 的字号保持一致
 
-    def __init__(self, title: str, value: str = "0", caption: str = "", parent=None):
+    def __init__(self, title: str, value: str = "0", caption: str = "",
+                 parent=None, compact: bool = False):
         super().__init__(parent)
         self.setObjectName("StatCard")
+        self._compact = bool(compact)
+        if self._compact:
+            self.VALUE_PX = 20
         v = QVBoxLayout(self)
-        v.setContentsMargins(16, 12, 16, 12)
-        v.setSpacing(4)
+        v.setContentsMargins(10 if self._compact else 14,
+                             8 if self._compact else 10,
+                             10 if self._compact else 14,
+                             8 if self._compact else 10)
+        v.setSpacing(2 if self._compact else 4)
         v.addWidget(label(title, "Muted2"))
         self.value = label(value, "StatValue")
         v.addWidget(self.value)
