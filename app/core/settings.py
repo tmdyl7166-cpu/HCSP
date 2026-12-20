@@ -121,11 +121,32 @@ DEFAULTS: dict[str, Any] = {
     "image_ai_y1_api_key": "",                      # YL1API (vidu) 密钥
     "image_ai_y2_api_key": "",                      # YL2API (gemini) 密钥
     "image_ai_y3_api_key": "",                      # YL3API (GPT) 密钥
-    "image_ai_api_activated": {                       # 各 API 激活状态
+    "image_ai_api_activated": {                       # 各 API 激活状态（兼容旧字段）
         "YL1API": False,
         "YL2API": False,
         "YL3API": False
     },
+
+    # v6.0.1：API 密钥真实验证（只有验证通过才算激活）
+    "image_ai_api_verified": {                        # 是否已用真实密钥验证通过
+        "YL1API": False,
+        "YL2API": False,
+        "YL3API": False
+    },
+    # v6.0.1：API 端点（真实部署文档默认值；用户可在「高级」里改）
+    "image_ai_api_base_url": {                        # Base URL
+        "YL1API": "https://api.vidu.com/ent/v2",
+        "YL2API": "https://generativelanguage.googleapis.com/v1beta",
+        "YL3API": "https://api.openai.com/v1"
+    },
+    "image_ai_api_model": {                           # 模型名
+        "YL1API": "viduq1",
+        "YL2API": "gemini-2.5-flash-image",
+        "YL3API": "gpt-image-1"
+    },
+    # v6.0.1：API 请求代理（默认跟随系统代理；留空 = 系统代理）
+    "image_ai_proxy": "",
+    "image_ai_use_system_proxy": True,
 
     # v6.0.0：本地生成型模型安装状态
     "image_ai_local_model_installed": {               # 本地 YL 模型 1/2/3 是否已安装

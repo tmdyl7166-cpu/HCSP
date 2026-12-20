@@ -38,6 +38,10 @@ STUDIO_BREAKPOINT_W = 860       # 页面宽度低于该值：舞台在上、输�
 STUDIO_WIDE_W = 1080            # 页面宽度不低于该值：左栏 360 + 主舞台
 STUDIO_MEDIUM_W = 860           # 左栏 320 + 主舞台
 STUDIO_RAIL_COMPACT_H = 240     # 窄屏时输入栏最大高度（内部滚动）
+# v6.0.1：AI 页三栏（输入 | 2:3 画布 | 作图 AI + 方案反馈）
+STUDIO_RIGHT_W = 330            # 右栏宽度（宽屏三栏）
+STUDIO_RIGHT_MIN_W = 300        # 右栏最小宽度
+STUDIO_THREE_COL_W = 1020       # 页面可用宽度不低于该值才启用三栏（否则右栏并入左栏）
 MEDIA_MAIN_MIN_W = 280
 MEDIA_MAIN_MIN_H = 220
 MEDIA_THUMB_MIN = 88
@@ -77,11 +81,12 @@ CARD_GAP = 16
 CARD_ROW_GAP = 8
 
 # ---- 页面 ----
-PAGE_MARGIN_L = 24
-PAGE_MARGIN_T = 20
-PAGE_MARGIN_R = 24
-PAGE_MARGIN_B = 24
-PAGE_GAP = 16
+# v6.0.1：页边距与间距收紧，把垂直空间让给 2:3 画布
+PAGE_MARGIN_L = 16
+PAGE_MARGIN_T = 12
+PAGE_MARGIN_R = 16
+PAGE_MARGIN_B = 12
+PAGE_GAP = 12
 
 # ---- 侧边栏图标（Unicode 字形，不需要额外资源）----
 NAV_GLYPHS: dict[str, str] = {

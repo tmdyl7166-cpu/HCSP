@@ -27,7 +27,7 @@ from ..core.support import button_guard, require_model_ready
 from ..engines import registry
 from . import layout_tokens as T
 from .common import Card, PathRow, Pill, label
-from .media_view import FrameCanvas, PreviewArea
+from .media_view import CanvasBox, FrameCanvas, PreviewArea
 from .pages import BasePage, page_header
 from .studio import StudioActionBar, StudioShell, rail_host
 
@@ -283,13 +283,21 @@ class AiPage(BasePage):
         rail, rail_lay = rail_host()
         self.rail = rail
         self.rail_layout = rail_lay
+        # v6.0.1：三栏布局的右栏（做图 AI 选择 + 生成方案反馈）；窄屏时整体移入左栏
+        self.right_body = QWidget()
+        self.right_body.setObjectName("StudioRailBody")
+        self.right_lay = QVBoxLayout(self.right_body)
+        self.right_lay.setContentsMargins(0, 0, 0, 0)
+        self.right_lay.setSpacing(T.CARD_GAP)
+        self._three_col: bool | None = None
 
         # ---- 窗口 1：参考照片添加识别窗口 ----
         self.ref_card = Card(
             "参考照片添加识别窗口",
             "上传参考照片后自动识别人脸并裁剪大头照；仅支持图片（JPG / PNG / WEBP / BMP）")
         self.prev_source = FrameCanvas("还没有参考照片", min_height=140, role="thumb")
-        self.ref_card.box.addWidget(self.prev_source)
+        self.prev_source_box = CanvasBox(self.prev_source, max_w=120, max_h=180, thumb=True)
+        self.ref_card.box.addWidget(self.prev_source_box, 0, Qt.AlignmentFlag.AlignHCenter)
         self.row_source = PathRow("参考照片", "", "file",
                                   "图片 (*.jpg *.jpeg *.png *.webp *.bmp)")
         self.row_source.edit.setPlaceholderText(
@@ -306,7 +314,8 @@ class AiPage(BasePage):
         self.need_card.box.addWidget(self.req)
         row = QHBoxLayout()
         row.setSpacing(T.SPACE_S)
-        self.chk_ai = QPushButton("使用基础分析 AI 规划（llama.cpp · 本地）")
+        self.chk_ai = QPushButton("使用基础分析 AI 规划")
+        self.chk_ai.setToolTip("开启：用 llama.cpp 本地推理的 Qwen3-VL-2B 生成方案；关闭或未就绪时用内置规则计划")
         self.chk_ai.setCheckable(True)
         self.chk_ai.setChecked(True)
         self.chk_ai.setObjectName("Ghost")
@@ -314,7 +323,7 @@ class AiPage(BasePage):
         row.addWidget(self.chk_ai)
         row.addStretch(1)
         self.need_card.box.addLayout(row)
-        self.chk_full_quality = QCheckBox("全帧质评（短视频逐帧，最多 600 帧）")
+        self.chk_full_quality = QCheckBox("全帧质评（≤600 帧）")
         self.chk_full_quality.setToolTip(
             "默认只抽 6–9 帧；勾选后逐帧质评并输出每帧质量明细，适合 100 帧以内短片")
         self.need_card.box.addWidget(self.chk_full_quality)
@@ -353,11 +362,33 @@ class AiPage(BasePage):
         self.api_key_edit.setPlaceholderText("粘贴 API 密钥；激活后加密保存，界面不回显")
         self.btn_api_activate = QPushButton("激活")
         self.btn_api_activate.setObjectName("Primary")
-        self.btn_api_activate.setToolTip("先做连接测试，测试通过后才加密保存并标记为已激活")
+        self.btn_api_activate.setToolTip("用真实密钥验证接口，验证通过才会加密保存并标记为已激活")
         self.btn_api_activate.clicked.connect(self._activate_api_key)
         key_row.addWidget(self.api_key_edit, 1)
         key_row.addWidget(self.btn_api_activate)
         key_lay.addLayout(key_row)
+        # v6.0.1：接口地址 / 模型可改（默认值来自官方 API 文档）
+        base_row = QHBoxLayout()
+        base_row.setSpacing(T.SPACE_S)
+        base_row.addWidget(label("接口地址", "Muted2"))
+        self.api_base_edit = QLineEdit()
+        self.api_base_edit.setMinimumWidth(80)
+        self.api_base_edit.setPlaceholderText("官方默认 Base URL")
+        base_row.addWidget(self.api_base_edit, 1)
+        key_lay.addLayout(base_row)
+        model_row = QHBoxLayout()
+        model_row.setSpacing(T.SPACE_S)
+        model_row.addWidget(label("模型", "Muted2"))
+        self.api_model_edit = QLineEdit()
+        self.api_model_edit.setMinimumWidth(80)
+        self.api_model_edit.setPlaceholderText("默认模型")
+        model_row.addWidget(self.api_model_edit, 1)
+        self.btn_api_endpoint = QPushButton("接口设置…")
+        self.btn_api_endpoint.setObjectName("Ghost")
+        self.btn_api_endpoint.setToolTip("修改 Base URL / 模型 / 网络代理，或恢复官方默认")
+        self.btn_api_endpoint.clicked.connect(self._open_api_endpoint)
+        model_row.addWidget(self.btn_api_endpoint)
+        key_lay.addLayout(model_row)
         api_layout.addWidget(self.api_key_box)
         self.ai_select_layout.addWidget(api_group)
 
@@ -374,9 +405,9 @@ class AiPage(BasePage):
             btn.setMinimumHeight(30)
             btn.setToolTip(item.note)
             btn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_selected(key))
-            dbtn = QPushButton("一键下载")
+            dbtn = QPushButton("下载")
             dbtn.setObjectName("Ghost")
-            dbtn.setToolTip("查看配置提示并一键下载模型；下载完成后自动校验 SHA256")
+            dbtn.setToolTip("一键下载本地模型（先显示配置提示）；下载完成后自动校验 SHA256")
             dbtn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_download(key))
             line.addWidget(btn, 1)
             line.addWidget(dbtn)
@@ -386,7 +417,7 @@ class AiPage(BasePage):
 
         self.ai_select_status = label("请选择用于生成图片或视频的 AI 模型", "Muted2", wrap=True)
         self.ai_select_layout.addWidget(self.ai_select_status)
-        rail_lay.addWidget(self.ai_select_card)
+        self.right_lay.addWidget(self.ai_select_card)
 
         # ---- 窗口 4：生成方案反馈 ----
         self.plan_card = Card("生成方案反馈",
@@ -401,8 +432,11 @@ class AiPage(BasePage):
         qlay.addWidget(self.question_label)
         qrow2 = QHBoxLayout()
         self.answer = QLineEdit()
+        self.answer.setMinimumWidth(60)
+        self.answer.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.answer.setPlaceholderText("补充你的选择或要求，例如：仍然继续 / 换成另一张素材")
-        self.btn_answer = QPushButton("补充后重新分析")
+        self.btn_answer = QPushButton("重新分析")
+        self.btn_answer.setToolTip("把补充要求并回需求后重新生成方案")
         self.btn_answer.setObjectName("Ghost")
         self.btn_answer.clicked.connect(self._answer_questions)
         qrow2.addWidget(self.answer, 1)
@@ -424,11 +458,12 @@ class AiPage(BasePage):
         # 方案里的安全参数可在确认前微调
         prow = QHBoxLayout()
         prow.setSpacing(6)
-        prow.addWidget(label("相似度阈值", "PageSub"))
+        prow.addWidget(label("阈值", "PageSub"))
         self.spin_threshold = QDoubleSpinBox()
         self.spin_threshold.setRange(0.20, 0.90)
         self.spin_threshold.setSingleStep(0.01)
         self.spin_threshold.setDecimals(2)
+        self.spin_threshold.setFixedWidth(72)
         self.spin_threshold.setValue(0.45)
         self.spin_threshold.setToolTip("生成方案后可改；越低越容易通过，但可能放过不够像的结果")
         prow.addWidget(self.spin_threshold)
@@ -438,6 +473,7 @@ class AiPage(BasePage):
         self.spin_feather.setRange(0.00, 0.60)
         self.spin_feather.setSingleStep(0.01)
         self.spin_feather.setDecimals(2)
+        self.spin_feather.setFixedWidth(72)
         self.spin_feather.setValue(0.22)
         self.spin_feather.setToolTip("生成方案后可改；越大边缘越柔和，过大可能糊")
         prow.addWidget(self.spin_feather)
@@ -459,10 +495,10 @@ class AiPage(BasePage):
             pill = Pill(d["name"], "warn" if (d.get("blocked") or not d["available"]) else "ok")
             pill.setToolTip(self._engine_tooltip(d))
             self.engine_pills[d["id"]] = pill
-            eng_grid.addWidget(pill, (i // 3) + 1, i % 3)
-        for col in range(3):
+            eng_grid.addWidget(pill, (i // 2) + 1, i % 2)
+        for col in range(2):
             eng_grid.setColumnStretch(col, 0)
-        eng_grid.setColumnStretch(3, 1)
+        eng_grid.setColumnStretch(2, 1)
         self.plan_card.box.addLayout(eng_grid)
         self.ai_license_hint = label("", "Muted2", wrap=True)
         self.plan_card.box.addWidget(self.ai_license_hint)
@@ -472,7 +508,8 @@ class AiPage(BasePage):
         self.log_view.setMaximumHeight(110)
         self.log_view.setPlaceholderText("执行过程会显示在这里")
         self.plan_card.box.addWidget(self.log_view)
-        rail_lay.addWidget(self.plan_card)
+        self.right_lay.addWidget(self.plan_card)
+        self.right_lay.addStretch(1)
         rail_lay.addStretch(1)
 
         # ---- 窗口 5：最终效果窗口（中央舞台）----
@@ -490,15 +527,16 @@ class AiPage(BasePage):
         stage_head = QHBoxLayout()
         stage_head.setSpacing(T.SPACE_S)
         stage_head.addWidget(label("最终效果窗口", "CardTitle"))
-        self.stage_hint = label("生成完成后的图片或视频会显示在这里，支持播放、缩放、保存", "Muted2")
+        self.stage_hint = label("生成完成后的图片或视频会显示在这里，支持播放、缩放、保存",
+                               "Muted2", wrap=True)
         stage_head.addWidget(self.stage_hint, 1)
         sv.addLayout(stage_head)
         # 目标素材（可选）：本地生成流程的目标画面；API 生成时可不填
         target_row = QHBoxLayout()
         target_row.setSpacing(T.SPACE_S)
         self.target_thumb = FrameCanvas("目标首帧", min_height=84, role="thumb")
-        self.target_thumb.setMaximumWidth(150)
-        target_row.addWidget(self.target_thumb)
+        self.target_thumb_box = CanvasBox(self.target_thumb, max_w=120, max_h=180, thumb=True)
+        target_row.addWidget(self.target_thumb_box)
         self.row_target = PathRow(
             "目标素材（可选）", "", "file",
             "图片或视频 (*.jpg *.jpeg *.png *.webp *.bmp *.mp4 *.mov *.mkv *.avi)")
@@ -594,7 +632,10 @@ class AiPage(BasePage):
                             rail_width=T.STUDIO_RAIL_W,
                             rail_min_width=T.STUDIO_RAIL_MIN_W,
                             stage_min_width=T.STUDIO_STAGE_MIN_W,
-                            stage_min_height=T.STUDIO_STAGE_MIN_H)
+                            stage_min_height=T.STUDIO_STAGE_MIN_H,
+                            right=self.right_body,
+                            right_width=T.STUDIO_RIGHT_W,
+                            right_min_width=T.STUDIO_RIGHT_MIN_W)
         self.shell = shell
         self.area = shell.scroll
         self.v.addWidget(shell)
@@ -624,6 +665,7 @@ class AiPage(BasePage):
         self._opt: _OptWorker | None = None
         self._api_worker = None
         self._enhance_worker = None
+        self._api_edit_owner = ""
         self._resume_items: list[dict] = []
         self._ai_job = None
         self._resume_job = None
@@ -657,7 +699,33 @@ class AiPage(BasePage):
         super().resizeEvent(event)
         shell = getattr(self, "shell", None)
         if shell is not None:
-            shell.set_compact(shell.available_width() < T.STUDIO_BREAKPOINT_W)
+            avail = shell.available_width()
+            shell.set_compact(avail < T.STUDIO_BREAKPOINT_W)
+            self._apply_three_col(avail >= T.STUDIO_THREE_COL_W)
+
+    def _apply_three_col(self, wide: bool) -> None:
+        """宽屏三栏（输入 | 2:3 画布 | 控制）；窄屏把右栏整体并入左栏滚动区。"""
+        shell = getattr(self, "shell", None)
+        body = getattr(self, "right_body", None)
+        if shell is None or body is None or getattr(shell, "right_lay", None) is None:
+            return
+        wide = bool(wide)
+        if self._three_col == wide:
+            return
+        self._three_col = wide
+        host_lay = self.shell.right_lay
+        if wide:
+            if host_lay.indexOf(body) < 0:
+                if self.rail_layout.indexOf(body) >= 0:
+                    self.rail_layout.removeWidget(body)
+                host_lay.insertWidget(0, body)
+            self.shell.right_scroll.setVisible(True)
+        else:
+            if self.rail_layout.indexOf(body) < 0:
+                if host_lay.indexOf(body) >= 0:
+                    host_lay.removeWidget(body)
+                self.rail_layout.insertWidget(2, body)
+            self.shell.right_scroll.setVisible(False)
 
     # ------------------------------------------------------------------
     def _sync_ai_btn(self, on: bool) -> None:
@@ -695,11 +763,17 @@ class AiPage(BasePage):
             btn.blockSignals(False)
             btn.setText(f"{info.get('label') or name}"
                         + (" ✔已安装" if info.get("installed") else ""))
-            dbtn.setText("已安装" if info.get("installed") else "一键下载")
+            dbtn.setText("已安装" if info.get("installed") else "下载")
         if hasattr(self, "api_key_box"):
             self.api_key_box.setVisible(kind == "api")
         if hasattr(self, "api_key_status"):
             self.api_key_status.setText(image_ai.masked_key(key))
+        if (hasattr(self, "api_base_edit") and kind == "api"
+                and image_ai.get_api(key)):
+            if self._api_edit_owner != key:
+                self.api_base_edit.setText(image_ai.api_base_url(key))
+                self.api_model_edit.setText(image_ai.api_model(key))
+                self._api_edit_owner = key
         ok, msg = image_ai.readiness(key)
         if hasattr(self, "ai_select_status"):
             self.ai_select_status.setText(("已就绪：" if ok else "未就绪：") + msg)
@@ -721,30 +795,37 @@ class AiPage(BasePage):
         self._refresh_image_ai_list()
 
     def _activate_api_key(self) -> None:
+        """v6.0.1：后台线程用真实密钥验证，通过才激活（界面不阻塞）。"""
+        from .api_activation import run_api_activation
         key = self._selected_image_ai()
         api = image_ai.get_api(key)
         if not api:
             QMessageBox.information(self, "作图 AI", "请先在列表中选择一个 API 接口类型的作图 AI。")
             return
         secret = self.api_key_edit.text().strip()
+        base = self.api_base_edit.text().strip() if hasattr(self, "api_base_edit") else ""
+        model = self.api_model_edit.text().strip() if hasattr(self, "api_model_edit") else ""
         if not secret:
             QMessageBox.information(self, "缺少 API 密钥", "请先粘贴 API 密钥，再点击「激活」。")
             return
-        self.btn_api_activate.setEnabled(False)
-        self.btn_api_activate.setText("测试中…")
-        QApplication.processEvents()
-        try:
-            ok, msg = image_ai.activate_api(key, secret)
-        finally:
-            self.btn_api_activate.setEnabled(True)
-            self.btn_api_activate.setText("激活")
-        if ok:
+        res = run_api_activation(self, self.mw, key, secret,
+                                 base_url=base or None, model=model or None)
+        if res.get("saved"):
             self.api_key_edit.clear()
-            self.mw.status_message(msg)
-            QMessageBox.information(self, "已激活", msg)
-        else:
-            QMessageBox.warning(self, "激活失败", msg)
         self._refresh_image_ai_list()
+        if res.get("saved") and hasattr(self, "api_base_edit"):
+            self.api_base_edit.setText(image_ai.api_base_url(key))
+            self.api_model_edit.setText(image_ai.api_model(key))
+
+    def _open_api_endpoint(self) -> None:
+        from .api_activation import open_endpoint_dialog
+        key = self._selected_image_ai()
+        if not image_ai.get_api(key):
+            QMessageBox.information(self, "作图 AI", "请先选择一个 API 接口类型的作图 AI。")
+            return
+        if open_endpoint_dialog(self, key):
+            self._api_edit_owner = ""
+            self._refresh_image_ai_list()
 
     def _on_local_model_download(self, key: str) -> None:
         model = model_download.get(key)

@@ -41,10 +41,12 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 def core_checks() -> None:
     from app.core import ai_presets, hardware, image_ai, model_download, paths
 
-    check("APP_VERSION = 6.0.0", paths.APP_VERSION == "6.0.0", paths.APP_VERSION)
+    check("APP_VERSION ≥ 6.0.0", paths.APP_VERSION.startswith("6.0."), paths.APP_VERSION)
     for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
         text = (ROOT / "packaging" / name).read_text("utf-8")
-        check(f"{name} = 6.0.0.0", "6, 0, 0, 0" in text and "'6.0.0.0'" in text, "")
+        check(f"{name} 版本与 APP_VERSION 一致",
+              f"({paths.APP_VERSION.replace('.', ', ')}, 0)" in text
+              and f"'{paths.APP_VERSION}.0'" in text, paths.APP_VERSION)
 
     check("ollama_client.py 已删除", not (ROOT / "app" / "ai" / "ollama_client.py").exists())
     check("ollama_service.py 已删除", not (ROOT / "app" / "core" / "ollama_service.py").exists())
@@ -123,7 +125,8 @@ def ui_checks() -> None:
           [t for _, t in NAV] == ["项目概览", "AI 自动合成工作台", "AR 自动合成",
                                   "成果内容", "虚拟摄像头", "系统设置"],
           [t for _, t in NAV])
-    check("状态栏版本 v6.0.0", win.status_version.text() == "v6.0.0",
+    from app.core.paths import APP_VERSION as _APP_VER
+    check("状态栏版本与 APP_VERSION 一致", win.status_version.text() == f"v{_APP_VER}",
           win.status_version.text())
 
     win.navigate("ai")
@@ -151,10 +154,14 @@ def ui_checks() -> None:
     need_ar = ("身份源照片选择窗口", "目标图片/视频选择窗口", "最终合成照片窗口")
     check("AR 页 3 个窗口齐全", all(any(t == x for t in ar_texts) for x in need_ar),
           " / ".join(x for x in need_ar if not any(t == x for t in ar_texts)) or "ok")
-    check("AR 页已移除手动元素（识别按钮/手动合成/AI优化勾选）",
-          not hasattr(ar, "btn_detect") and not hasattr(ar, "btn_run")
-          and not hasattr(ar, "ai_check") and not hasattr(ar, "ai_opt_btn"),
-          f"detect={hasattr(ar, 'btn_detect')} run={hasattr(ar, 'btn_run')}")
+    check("AR 页已移除手动元素（识别按钮/AI优化勾选）",
+          not hasattr(ar, "btn_detect") and not hasattr(ar, "ai_check")
+          and not hasattr(ar, "ai_opt_btn"),
+          f"detect={hasattr(ar, 'btn_detect')} opt={hasattr(ar, 'ai_opt_btn')}")
+    check("AR 页有「确认合成」按钮（v6.0.1 需求）",
+          hasattr(ar, "btn_run") and ar.btn_run.text() == "确认合成"
+          and not ar.btn_run.isEnabled(),
+          getattr(getattr(ar, "btn_run", None), "text", lambda: "缺失")())
     check("AR 页自动流程入口存在",
           callable(getattr(ar, "run_auto", None)) and callable(getattr(ar, "detect_persons", None)))
     check("AR 页默认优化增强入口存在", callable(getattr(ar, "run_optimize", None)))

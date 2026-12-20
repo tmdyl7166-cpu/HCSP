@@ -21,7 +21,7 @@ from ..core.realtime import FrameStats, LiveSwapper, VirtualCamera
 from ..core.settings import settings
 from . import layout_tokens as T
 from .common import Card, Pill, label
-from .media_view import FrameCanvas, compose_stage_frame, stage_dims
+from .media_view import CanvasBox, FrameCanvas, compose_stage_frame, stage_dims
 from .pages import BasePage, page_header
 from .studio import StagePanel, StudioActionBar, StudioShell, rail_host
 from ..core.support import button_guard, require_model_ready
@@ -166,7 +166,8 @@ class CameraPage(BasePage):
         # 来源只呈现「自动识别后裁剪出来的那一张大头照」
         self.source_card = Card("来源大头照", "识别人脸后只保留一张竖版大头照")
         self.source_view = FrameCanvas("还没有选择场景来源", min_height=120, role="thumb")
-        self.source_card.box.addWidget(self.source_view)
+        self.source_view_box = CanvasBox(self.source_view, max_w=120, max_h=180, thumb=True)
+        self.source_card.box.addWidget(self.source_view_box, 0, Qt.AlignmentFlag.AlignHCenter)
         sh1 = QHBoxLayout()
         sh1.setSpacing(T.SPACE_S)
         self.src_pill = Pill("未选择", "muted")
@@ -225,7 +226,8 @@ class CameraPage(BasePage):
         self.video_wrap.hide()
 
         self.target_thumb = FrameCanvas("目标首帧", min_height=120, role="thumb")
-        self.target_card.box.addWidget(self.target_thumb)
+        self.target_thumb_box = CanvasBox(self.target_thumb, max_w=120, max_h=180, thumb=True)
+        self.target_card.box.addWidget(self.target_thumb_box, 0, Qt.AlignmentFlag.AlignHCenter)
         rail_lay.addWidget(self.target_card)
 
         # 中央舞台：实时输出 / 目标预览；控制信息放在左栏
@@ -291,7 +293,7 @@ class CameraPage(BasePage):
         rail_lay.addStretch(1)
 
         stage_panel = StagePanel(
-            [("实时输出", self.canvas), ("目标预览", self.target_view)],
+            [("实时输出", CanvasBox(self.canvas)), ("目标预览", CanvasBox(self.target_view))],
             title="虚拟摄像头输出", subtitle="对方看到的画面与「实时输出」一致")
         self.stage_panel = stage_panel
 

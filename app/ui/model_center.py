@@ -222,8 +222,14 @@ class ModelCenterDialog(QDialog):
             btn.setObjectName("Ghost")
             btn.clicked.connect(lambda _=False, k=item.key: self._activate_api(k))
             row.addWidget(btn)
+            btn_cfg = QPushButton("接口设置")
+            btn_cfg.setObjectName("Ghost")
+            btn_cfg.setToolTip("修改 Base URL / 模型 / 网络代理，或恢复官方默认")
+            btn_cfg.clicked.connect(lambda _=False, k=item.key: self._edit_endpoint(k))
+            row.addWidget(btn_cfg)
             av.addLayout(row)
-            self.api_rows[item.key] = {"status": status, "pill": pill, "btn": btn}
+            self.api_rows[item.key] = {"status": status, "pill": pill, "btn": btn,
+                                       "btn_cfg": btn_cfg}
         av.addWidget(self.api_key_edit)
         lay.addWidget(api_box)
 
@@ -297,10 +303,13 @@ class ModelCenterDialog(QDialog):
             row = self.api_rows.get(key)
             if not row:
                 continue
-            row["status"].setText(str(info["masked"]))
+            row["status"].setText(f"{info['masked']} · {info['base_url']}")
             row["pill"].set_kind("ok" if info["activated"] else "warn",
                                  "已激活" if info["activated"] else "未激活")
             row["btn"].setText("重新激活" if info["activated"] else "激活")
+            row["status"].setToolTip(
+                f"验证接口 GET {{Base URL}}{info.get('probe_path', '')}"
+                f"（鉴权 {info.get('auth', '')}）")
         for key, info in image_ai.local_status().items():
             row = self.local_rows.get(key)
             if not row:
@@ -453,24 +462,32 @@ class ModelCenterDialog(QDialog):
 
     # ---- 作图 AI：API 密钥激活 / 本地模型下载 / 基础分析 AI 测试 ----
     def _activate_api(self, key: str) -> None:
+        """v6.0.1：后台线程用真实密钥验证；通过才写入并激活。"""
+        from .api_activation import run_api_activation
         secret = self.api_key_edit.text().strip()
         if not secret:
             QMessageBox.information(self, "缺少 API 密钥",
                                     "请先在下方输入框粘贴 API 密钥，再点「激活」。")
             return
-        QApplication.processEvents()
-        ok, msg = image_ai.activate_api(key, secret)
-        if ok:
+        res = run_api_activation(self, self.mw, key, secret,
+                                 base_url=image_ai.api_base_url(key),
+                                 model=image_ai.api_model(key))
+        if res.get("saved"):
             self.api_key_edit.clear()
-            self.mw.status_message(msg)
-            QMessageBox.information(self, "已激活", msg)
-        else:
-            QMessageBox.warning(self, "激活失败", msg)
         self._refresh_image_ai_rows()
         try:
             self.mw.page_ai.refresh()
         except Exception:
             pass
+
+    def _edit_endpoint(self, key: str) -> None:
+        from .api_activation import open_endpoint_dialog
+        if open_endpoint_dialog(self, key):
+            self._refresh_image_ai_rows()
+            try:
+                self.mw.page_ai.refresh()
+            except Exception:
+                pass
 
     def _download_local(self, key: str) -> None:
         check = model_download.hardware_check(key)

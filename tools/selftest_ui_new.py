@@ -40,7 +40,8 @@ def main() -> int:
           [t for _, t in NAV] == ["项目概览", "AI 自动合成工作台", "AR 自动合成",
                                   "成果内容", "虚拟摄像头", "系统设置"],
           [t for _, t in NAV])
-    check("状态栏显示 v6.0.0", win.status_version.text() == "v6.0.0",
+    from app.core.paths import APP_VERSION as _APP_VER
+    check("状态栏显示当前版本", win.status_version.text() == f"v{_APP_VER}",
           win.status_version.text())
 
     # ---- AI 自动合成工作台：5 个窗口 ----
@@ -83,9 +84,12 @@ def main() -> int:
     check("AR 页 3 个功能窗口齐全",
           all(any(t == x for t in ar_texts) for x in ar_windows),
           " / ".join(x for x in ar_windows if not any(t == x for t in ar_texts)) or "ok")
-    check("AR 页已移除手动识别/合成/优化控件",
-          not hasattr(ar, "btn_detect") and not hasattr(ar, "btn_run")
-          and not hasattr(ar, "ai_check") and not hasattr(ar, "ai_opt_btn"))
+    check("AR 页已移除手动识别/AI优化控件",
+          not hasattr(ar, "btn_detect") and not hasattr(ar, "ai_check")
+          and not hasattr(ar, "ai_opt_btn"))
+    check("AR 页有「确认合成」按钮（v6.0.1）",
+          hasattr(ar, "btn_run") and ar.btn_run.text() == "确认合成",
+          getattr(getattr(ar, "btn_run", None), "text", lambda: "缺失")())
     check("AR 页保留进度与时间标签",
           ar.progress is not None and ar.time_label is not None, ar.time_label.text())
     check("AR 页有自动流程入口", callable(getattr(ar, "run_auto", None)))

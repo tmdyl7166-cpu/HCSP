@@ -38,22 +38,29 @@ def main() -> int:
     app.processEvents()
     page = win.page_ar
     # v6.0.0：3 个窗口 + 全自动流程，无手动识别/合成/AI 优化控件
-    check("AR 页无手动控件",
-          not hasattr(page, "btn_detect") and not hasattr(page, "btn_run")
-          and not hasattr(page, "ai_check") and not hasattr(page, "ai_opt_btn"))
+    check("AR 页无手动识别/优化控件",
+          not hasattr(page, "btn_detect") and not hasattr(page, "ai_check")
+          and not hasattr(page, "ai_opt_btn"))
+    check("AR 页有「确认合成」按钮（v6.0.1）",
+          hasattr(page, "btn_run") and page.btn_run.text() == "确认合成",
+          getattr(getattr(page, "btn_run", None), "text", lambda: "缺失")())
     check("AR 页 3 个窗口卡片存在",
           all(x is not None for x in (page.source_view, page.target_view, page.out_view)))
     src = str(ROOT / "assets" / "demo" / "source_face.jpg")
     tgt = str(ROOT / "assets" / "demo" / "target_group.jpg")
-    page._source_path = src
-    page._target_path = tgt
-    page._target_info = probe(tgt)
-    page._show_source_headshot(src)
-    page._show_image(page.target_view, tgt)
-    page._show_image(page.preview_view, tgt)
+    page.set_source(src)
+    page.set_target(tgt)
     app.processEvents()
-
-    page.run_auto()
+    t_an = time.time()
+    while page._analyzer is not None and time.time() - t_an < 120:
+        app.processEvents()
+        time.sleep(0.05)
+    app.processEvents()
+    check("选好素材后不会自动开始合成（需确认）", page._runner is None)
+    check("识别完成后「确认合成」可用",
+          page.btn_run.isEnabled() and page.btn_run.text() == "确认合成",
+          page.auto_hint.text()[:60])
+    page.btn_run.click()
     app.processEvents()
     t0 = time.time()
     while page._runner is not None and time.time() - t0 < 180:

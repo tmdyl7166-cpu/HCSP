@@ -112,6 +112,9 @@ class StudioShell(QWidget):
                  rail_min_width: int = T.STUDIO_RAIL_MIN_W,
                  stage_min_width: int = T.STUDIO_STAGE_MIN_W,
                  stage_min_height: int = T.STUDIO_STAGE_MIN_H,
+                 right: QWidget | None = None,
+                 right_width: int = T.STUDIO_RIGHT_W,
+                 right_min_width: int = T.STUDIO_RIGHT_MIN_W,
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("StudioShell")
@@ -119,7 +122,10 @@ class StudioShell(QWidget):
         self._rail_min_width = max(200, int(rail_min_width))
         self._stage_min_width = max(200, int(stage_min_width))
         self._stage_min_height = max(200, int(stage_min_height))
+        self._right_width = max(260, int(right_width))
+        self._right_min_width = max(240, int(right_min_width))
         self._compact: bool | None = None
+        self._three_col = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -145,8 +151,32 @@ class StudioShell(QWidget):
         self._body_layout.setContentsMargins(T.PAGE_MARGIN_L, T.PAGE_MARGIN_T,
                                              T.PAGE_MARGIN_R, T.PAGE_MARGIN_B)
         self._body_layout.setSpacing(T.PAGE_GAP)
+        # v6.0.1：可选右侧控制栏（AI 页：做图 AI 选择 + 生成方案反馈）
+        self.right_scroll: QScrollArea | None = None
+        self.right_host: QWidget | None = None
+        self.right_lay = None
+        if right is not None:
+            # v6.0.1：右栏由 StudioShell 创建宿主 + 布局；页面把内容控件挂到 right_lay
+            self.right_host = QWidget()
+            self.right_host.setObjectName("StudioRailBody")
+            self.right_host.setAutoFillBackground(False)
+            self.right_lay = QVBoxLayout(self.right_host)
+            self.right_lay.setContentsMargins(0, 0, 0, 0)
+            self.right_lay.setSpacing(T.CARD_GAP)
+            self.right_lay.addWidget(right)
+            self.right_scroll = QScrollArea()
+            self.right_scroll.setObjectName("StudioRight")
+            self.right_scroll.setWidgetResizable(True)
+            self.right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.right_scroll.setFrameShape(QFrame.Shape.NoFrame)
+            self.right_scroll.setWidget(self.right_host)
+            for w in (self.right_scroll, self.right_scroll.viewport()):
+                w.setAutoFillBackground(False)
         self._body_layout.addWidget(self.rail_scroll, 0)
         self._body_layout.addWidget(self.stage, 1)
+        if self.right_scroll is not None:
+            self._body_layout.addWidget(self.right_scroll, 0)
+        self.right_scroll_ref = self.right_scroll
 
         self.scroll = QScrollArea()
         self.scroll.setObjectName("StudioScroll")
@@ -175,6 +205,9 @@ class StudioShell(QWidget):
         """应用断点；同一断点内窗口继续变宽时也要把左栏从 320 调到 360。"""
         changed = self._compact != compact
         self._compact = compact
+        avail = self._available_width()
+        three = (not compact) and self.right_scroll is not None and avail >= T.STUDIO_THREE_COL_W
+        self._three_col = bool(three)
         if compact:
             if changed:
                 self._body_layout.setDirection(QBoxLayout.Direction.TopToBottom)
@@ -186,16 +219,36 @@ class StudioShell(QWidget):
         else:
             if changed:
                 self._body_layout.setDirection(QBoxLayout.Direction.LeftToRight)
-            width = (self._rail_width if self._available_width() >= T.STUDIO_WIDE_W
+            width = (self._rail_width if avail >= T.STUDIO_WIDE_W
                      else self._rail_min_width)
+            if three and avail < T.STUDIO_WIDE_W:
+                # 三栏 + 中等宽度：左栏略收窄（300），把空间让给 2:3 画布
+                width = max(280, width - 20)
             self.rail_scroll.setMinimumWidth(width)
             self.rail_scroll.setMaximumWidth(width)
             self.rail_scroll.setMinimumHeight(0)
             self.rail_scroll.setMaximumHeight(16777215)
             self.stage.setMinimumSize(self._stage_min_width, self._stage_min_height)
+        if three:
+            # 三栏时画布列可以略窄于默认两栏最小宽，保证 1020 宽以上不裁切
+            self.stage.setMinimumSize(min(self._stage_min_width, 360), self._stage_min_height)
+        if self.right_scroll is not None:
+            self.right_scroll.setVisible(bool(three))
+            if three:
+                rw = (self._right_width if avail >= T.STUDIO_WIDE_W + 160
+                      else self._right_min_width)
+                self.right_scroll.setMinimumWidth(rw)
+                self.right_scroll.setMaximumWidth(rw)
+                self.right_scroll.setMinimumHeight(0)
+                self.right_scroll.setMaximumHeight(16777215)
+            else:
+                self.right_scroll.setMinimumWidth(0)
+                self.right_scroll.setMaximumWidth(0)
         if changed:
             self._body_layout.setStretch(0, 0)
             self._body_layout.setStretch(1, 1)
+            if self.right_scroll is not None:
+                self._body_layout.setStretch(2, 0)
             self._body_layout.invalidate()
 
     def set_compact(self, compact: bool) -> None:
@@ -208,6 +261,10 @@ class StudioShell(QWidget):
     @property
     def compact(self) -> bool:
         return bool(self._compact)
+
+    @property
+    def three_col(self) -> bool:
+        return bool(self._three_col)
 
     def available_width(self) -> int:
         return self._available_width()

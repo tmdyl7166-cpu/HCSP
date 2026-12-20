@@ -34,6 +34,10 @@ FRAME_PRESETS: dict[str, tuple[int, int]] = {
     "1080x1920": (1080, 1920),    # 竖屏高清 9:16
 }
 DEFAULT_FRAME_SIZE = "720x1080"
+# v6.0.1：画布比例（720×1080 = 2:3）；所有预览控件的容器都按这个比例呈现
+CANVAS_W, CANVAS_H = 720, 1080
+CANVAS_RATIO = CANVAS_W / float(CANVAS_H)
+THUMB_W, THUMB_H = 120, 180
 
 
 def stage_dims() -> tuple[int, int]:
@@ -76,6 +80,71 @@ def bgr_to_qimage(frame: np.ndarray) -> QImage:
     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     h, w, ch = rgb.shape
     return QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
+
+
+class CanvasBox(QWidget):
+    """把画框放进一个 2:3 画布容器（默认 720×1080 比例，等比缩放居中）。
+
+    说明：以前 ``FrameCanvas`` 只在“绘制层”画一个 720×1080 的画框，控件本身
+    仍是任意宽高的横向矩形，周围大片空白；v6.0.1 起容器本身的宽高比就是 2:3，
+    选图后看到的窗口即 720×1080 画布。
+    """
+
+    def __init__(self, canvas: QWidget, *, max_w: int = CANVAS_W,
+                 max_h: int = CANVAS_H, min_w: int = 140, thumb: bool = False,
+                 parent: QWidget | None = None):
+        super().__init__(parent)
+        self.canvas = canvas
+        self._max_w = max(40, int(max_w))
+        self._max_h = max(60, int(max_h))
+        self._min_w = max(40, int(min_w))
+        self._thumb = bool(thumb)
+        self.setObjectName("CanvasBox")
+        canvas.setParent(self)
+        canvas.show()
+        if self._thumb:
+            self.setFixedSize(self._max_w, self._max_h)
+            canvas.setFixedSize(self._max_w, self._max_h)
+            canvas.move(0, 0)
+        else:
+            canvas.setMinimumSize(1, 1)
+            canvas.setMaximumSize(16777215, 16777215)
+            canvas.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def minimumSizeHint(self):  # noqa: N802
+        if self._thumb:
+            return self.sizeHint()
+        return QSize(self._min_w, int(round(self._min_w / CANVAS_RATIO)))
+
+    def sizeHint(self):  # noqa: N802
+        if self._thumb:
+            return QSize(self._max_w, self._max_h)
+        return QSize(self._max_w, self._max_h)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._relayout()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._relayout()
+
+    def _relayout(self) -> None:
+        if self._thumb:
+            self.canvas.setGeometry(0, 0, self._max_w, self._max_h)
+            return
+        w, h = self.width(), self.height()
+        if w < 2 or h < 2:
+            return
+        cw = min(self._max_w, w, int(round(h * CANVAS_RATIO)))
+        if cw < 1:
+            return
+        ch = int(round(cw / CANVAS_RATIO))
+        if ch > min(self._max_h, h):
+            ch = min(self._max_h, h)
+            cw = int(round(ch * CANVAS_RATIO))
+        self.canvas.setGeometry((w - cw) // 2, (h - ch) // 2, max(1, cw), max(1, ch))
 
 
 class FrameCanvas(QWidget):
@@ -370,10 +439,10 @@ class CompareCanvas(QWidget):
                     for i in range(2)]
         for sub, pm, text in zip(subs, (self._left, self._right),
                                  (self._ltext, self._rtext)):
+            stage = stage_rect(sub.adjusted(4, 4, -4, -26), 0.0)
             p.setBrush(QColor("#070A0F"))
             p.setPen(Qt.PenStyle.NoPen)
-            p.drawRoundedRect(sub, 8, 8)
-            stage = stage_rect(sub.adjusted(4, 4, -4, -30), 0.0)
+            p.drawRoundedRect(stage, 8, 8)
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(theme.BORDER_SOFT), 1))
             p.drawRoundedRect(stage, 8, 8)
@@ -389,7 +458,7 @@ class CompareCanvas(QWidget):
                 p.restore()
             p.setFont(QFont(theme.FONT_FAMILY, 9, QFont.Weight.DemiBold))
             p.setPen(QColor(theme.MUTED))
-            p.drawText(QRectF(sub.x(), sub.bottom() - 22, sub.width(), 18),
+            p.drawText(QRectF(sub.x(), stage.bottom() + 4, sub.width(), 18),
                        Qt.AlignmentFlag.AlignCenter, text)
 
 
@@ -448,8 +517,11 @@ class PreviewArea(QWidget):
                                        self.canvas_output, self.canvas_compare)):
             page = QWidget()
             pl = QVBoxLayout(page)
-            pl.setContentsMargins(10, 10, 10, 10)
-            pl.addWidget(w)
+            pl.setContentsMargins(8, 8, 8, 8)
+            if isinstance(w, FrameCanvas):
+                pl.addWidget(CanvasBox(w, max_w=CANVAS_W, max_h=CANVAS_H, min_w=150))
+            else:
+                pl.addWidget(w)
             self.tabs.addTab(page, name)
         v.addWidget(self.tabs, 1)
         self.tabs.currentChanged.connect(self._on_tab_changed)

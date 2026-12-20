@@ -20,6 +20,11 @@ def label(text: str, obj: str = "", wrap: bool = False) -> QLabel:
     if obj:
         lb.setObjectName(obj)
     lb.setWordWrap(wrap)
+    if wrap:
+        # v6.0.1：可换行文字不参与“最小宽度”竞争，避免长句把卡片/左栏撑宽
+        # （以前长副标题/状态文字会按整句宽度计算 minimumSizeHint，左栏被撑到 386px）
+        lb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        lb.setMinimumWidth(0)
     return lb
 
 
@@ -65,19 +70,18 @@ class Card(QFrame):
     def __init__(self, title: str = "", subtitle: str = "", parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("Card")
+        # v6.0.1：卡片内边距/间距收紧；标题独占一行，副标题在下一行（避免与标题挤成竖排）
         self.box = QVBoxLayout(self)
-        self.box.setContentsMargins(16, 14, 16, 16)
-        self.box.setSpacing(12)
+        self.box.setContentsMargins(14, 12, 14, 12)
+        self.box.setSpacing(8)
         if title:
-            head = QHBoxLayout()
-            head.setSpacing(8)
-            head.addWidget(label(title, "CardTitle"), 0)
-            # 副标题允许换行：窄窗口（1120 宽）下长副标题以前会被右边缘直接裁掉
+            head = QVBoxLayout()
+            head.setSpacing(2)
+            head.addWidget(label(title, "CardTitle"))
             self.subtitle = label(subtitle, "Muted2", wrap=True) if subtitle else None
             if self.subtitle is not None:
-                head.addWidget(self.subtitle, 1)
-            else:
-                head.addStretch(1)
+                self.subtitle.setToolTip(subtitle)
+                head.addWidget(self.subtitle)
             self.head = head
             self.box.addLayout(head)
         else:
@@ -479,16 +483,17 @@ class MediaCard(QFrame):
         v.setContentsMargins(10, 10, 10, 10)
         v.setSpacing(7)
 
+        # v6.0.1：缩略图统一 2:3 画布（120×180），与主舞台 720×1080 同比例
         self.thumb_label = QLabel()
-        self.thumb_label.setFixedHeight(150)
+        self.thumb_label.setFixedSize(120, 180)
         self.thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.thumb_label.setStyleSheet("background:#0B1017;border-radius:7px;")
-        v.addWidget(self.thumb_label)
+        v.addWidget(self.thumb_label, 0, Qt.AlignmentFlag.AlignHCenter)
         if thumb and Path(thumb).exists():
-            # 大头照按裁切填充显示（人像占满卡片）；其他素材保持完整显示
+            # 大头照按裁切填充显示（人像占满画布）；其他素材保持完整显示
             self.thumb_label.setPixmap(
-                thumbnail_pixmap(thumb, 236, 146) if cover
-                else thumbnail_contain(thumb, 236, 146))
+                thumbnail_pixmap(thumb, 120, 180) if cover
+                else thumbnail_contain(thumb, 120, 180))
         else:
             self.thumb_label.setText("无缩略图")
             self.thumb_label.setStyleSheet(
@@ -535,11 +540,11 @@ class PersonCard(QFrame):
         v.setSpacing(8)
 
         thumb = QLabel()
-        thumb.setFixedSize(96, 96)
+        thumb.setFixedSize(84, 126)
         thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
         tpath = person.get("thumb") or ""
         if tpath and Path(tpath).exists():
-            thumb.setPixmap(thumbnail_pixmap(tpath, 96, 96))
+            thumb.setPixmap(thumbnail_pixmap(tpath, 84, 126))
         else:
             thumb.setText("无人脸图")
         thumb.setStyleSheet("background:#0B1017;border-radius:8px;color:#4A5666;font-size:11px;")
@@ -558,13 +563,13 @@ class PersonCard(QFrame):
         bar.setFixedHeight(4)
         bar.setStyleSheet("background:#232C38;border-radius:2px;")
         inner = QFrame(bar)
-        inner.setGeometry(0, 0, int(96 * max(0.05, min(1.0, conf))), 4)
+        inner.setGeometry(0, 0, int(84 * max(0.05, min(1.0, conf))), 4)
         inner.setStyleSheet(f"background:{theme.OK if conf > 0.8 else theme.WARN};border-radius:2px;")
         bw = QHBoxLayout()
         bw.addStretch(1)
         bw.addWidget(bar)
         bw.addStretch(1)
-        bar.setFixedWidth(96)
+        bar.setFixedWidth(84)
         v.addLayout(bw)
 
         meta = QHBoxLayout()

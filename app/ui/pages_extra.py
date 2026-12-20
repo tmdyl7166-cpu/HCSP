@@ -1222,33 +1222,55 @@ class SettingsPage(BasePage):
             self.mw.status_message("基础分析 AI：" + ("已就绪" if ok else "未就绪"))
 
     def _edit_api_key(self, key: str) -> None:
+        """v6.0.1：真实密钥验证（后台线程）→ 通过才激活；接口地址可在「接口设置」修改。"""
+        from .api_activation import open_endpoint_dialog, run_api_activation
         api = image_ai.get_api(key)
         if not api:
             return
         dlg = QDialog(self)
         dlg.setWindowTitle(f"{api.label}（{api.provider} 接口）API 密钥")
-        dlg.setMinimumWidth(420)
+        dlg.setMinimumWidth(480)
         box = QVBoxLayout(dlg)
         box.setContentsMargins(16, 14, 16, 12)
         box.setSpacing(8)
         box.addWidget(label(f"当前状态：{image_ai.masked_key(key)}", "Muted2", wrap=True))
+        endpoint_lbl = label(
+            f"验证接口：GET {{Base URL}}{api.probe_path}（鉴权 {api.auth}）\n"
+            f"当前接口：{image_ai.api_base_url(key)} · 模型 {image_ai.api_model(key)}",
+            "Muted2", wrap=True)
+        box.addWidget(endpoint_lbl)
         edit = QLineEdit()
         edit.setEchoMode(QLineEdit.EchoMode.Password)
-        edit.setPlaceholderText("粘贴 API 密钥；激活后加密保存，界面不回显")
+        edit.setPlaceholderText("粘贴 API 密钥；验证通过后加密保存，界面不回显")
         box.addWidget(edit)
-        box.addWidget(label("点击「激活」会先做连接测试，测试通过后才保存密钥。", "Muted2", wrap=True))
+        box.addWidget(label("只有真实密钥验证通过（HTTP 2xx）才会显示激活成功并保存密钥。",
+                            "Muted2", wrap=True))
         row = QHBoxLayout()
-        row.addStretch(1)
+        btn_endpoint = QPushButton("接口设置…")
+        btn_endpoint.setObjectName("Ghost")
+        btn_endpoint.setToolTip("修改 Base URL / 模型 / 网络代理，或恢复官方默认")
         btn_clear = QPushButton("清除密钥")
         btn_clear.setObjectName("Ghost")
         btn_cancel = QPushButton("取消")
         btn_cancel.setObjectName("Ghost")
         btn_ok = QPushButton("激活")
         btn_ok.setObjectName("Primary")
+        row.addWidget(btn_endpoint)
+        row.addStretch(1)
         row.addWidget(btn_clear)
         row.addWidget(btn_cancel)
         row.addWidget(btn_ok)
         box.addLayout(row)
+
+        def refresh_label() -> None:
+            endpoint_lbl.setText(
+                f"验证接口：GET {{Base URL}}{api.probe_path}（鉴权 {api.auth}）\n"
+                f"当前接口：{image_ai.api_base_url(key)} · 模型 {image_ai.api_model(key)}")
+
+        def do_endpoint() -> None:
+            if open_endpoint_dialog(dlg, key):
+                refresh_label()
+                self._refresh_image_ai_card()
 
         def do_clear() -> None:
             ok_c, msg_c = image_ai.deactivate_api(key)
@@ -1260,20 +1282,16 @@ class SettingsPage(BasePage):
             if not secret:
                 QMessageBox.information(dlg, "缺少 API 密钥", "请先粘贴 API 密钥。")
                 return
-            btn_ok.setEnabled(False)
-            btn_ok.setText("测试中…")
-            QApplication.processEvents()
-            ok_a, msg_a = image_ai.activate_api(key, secret)
-            btn_ok.setEnabled(True)
-            btn_ok.setText("激活")
-            if ok_a:
+            res = run_api_activation(dlg, self.mw, key, secret,
+                                     base_url=image_ai.api_base_url(key),
+                                     model=image_ai.api_model(key))
+            if res.get("saved"):
                 edit.clear()
-                self.mw.status_message(msg_a)
-                QMessageBox.information(dlg, "已激活", msg_a)
                 dlg.accept()
             else:
-                QMessageBox.warning(dlg, "激活失败", msg_a)
+                refresh_label()
 
+        btn_endpoint.clicked.connect(do_endpoint)
         btn_clear.clicked.connect(do_clear)
         btn_cancel.clicked.connect(dlg.reject)
         btn_ok.clicked.connect(do_activate)

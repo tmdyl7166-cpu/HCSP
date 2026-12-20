@@ -2,13 +2,13 @@
 
 **Windows 本地 AI 视频 / 图像换脸与修复工作台。** 选择素材、写一句需求，程序完成素材分析、方案规划、换脸与画质修复、质量检查、定向返工和报告输出；全程中文界面，普通用户无需接触命令行或 Python。
 
-- 产品版本：**v6.0.0**（文件版本 6.0.0.0）
+- 产品版本：**v6.0.1**（文件版本 6.0.1.0）
 - 运行平台：Windows 10 / 11 x64（不支持 ARM64、32 位、Windows 7/8）
 - 当前安装包：`dist/夜灵 AI Face Studio 安装程序.exe`
-  - 构建：**2026-12-20 12:38:06**（v6.0.0 首次构建 / M46：AI 自动合成 5 窗口、AR 自动合成 3 窗口、llama.cpp + Qwen3-VL-2B、作图 AI 6 选项）
-  - 体积：**1,191,312,107 字节（1136.1 MB）**
-  - SHA256：`689653423629e3127a36feb55aae97a0cadfdc97fbe28670221f719e2979910b`（与 `dist/SHA256.txt` 一致）
-  - 自检：`tools/verification/_verify_v600.py` 全项 PASS；`tools/selftest_ui_new.py` 70/70；`tools/selftest_ai_presets.py` 15/15；`tools/selftest_ai_page.py` 19/19；`tools/verification/_verify_ar_manual.py` 8/8（v6 自动合成）
+  - 构建：**2026-12-20 15:12:01**（v6.0.1 / M47：AR 增加「确认合成」、预览统一 720×1080 画布、API 真实密钥验证、AI 页三栏布局）
+  - 体积：**1,191,340,929 字节（1136.2 MB）**
+  - SHA256：`05b96ebde973db34c1aadf3caab403b8feca2ff1d608b0e77365aabeed858449`（与 `dist/SHA256.txt` 一致）
+  - 自检：`_verify_v601.py` 28/28；`_verify_v600.py` 80/80；`selftest_api_activation.py` 24/24；`selftest_ui_new.py` 71/71；`_verify_ar_manual.py` 11/11；`selftest_ai_page.py` 19/19；`selftest_ai_presets.py` 15/15
 - 开发者：**夜灵** · Telegram：<https://t.me/lygg666>
 
 > 内置功能说明书：程序顶部「功能说明书」按钮、安装器授权页、启动授权窗口三处均可打开 [app/resources/功能说明书.html](app/resources/功能说明书.html)。
@@ -122,6 +122,31 @@
 ```
 
 详细指标、PASS/BLOCKED 矩阵与已知边界见 [docs/性能与画质基线.md](docs/性能与画质基线.md)。
+
+## 七、v6.0.1 验证记录（2026-12-20 / M47，4 项实测反馈修复）
+
+| 类别 | 命令 / 操作 | 结果 |
+| --- | --- | --- |
+| 静态 | `python -m compileall -q app installer packaging tools` | exit 0 |
+| v6.0.1 验收 | `tools/verification/_verify_v601.py` | **28/28**（AR 选素材不自动跑 + 「确认合成」可用；AI/AR/摄像头/卡片/对比 2:3 画布；宽屏三栏 / 窄屏并入；官方端点与鉴权；无密钥不算激活） |
+| API 真实验证 | `tools/selftest_api_activation.py`（本地 mock 三家接口） | **24/24**（200/401/403/400-API_KEY_INVALID、GPT 404 回退 `/chat/completions`、模型名不存在、网络失败分类、端点校验、恢复默认、回环直连、失败不落盘、三家生成） |
+| v6.0.0 回归 | `tools/verification/_verify_v600.py` | **80/80** |
+| UI / 布局 | `tools/selftest_ui_new.py` | **71/71** |
+| AR 自动合成 | `tools/verification/_verify_ar_manual.py` | **11/11**（确认后合成 5/5 人脸 + 默认优化增强） |
+| AI 页端到端 | `tools/selftest_ai_page.py` | **19/19**（质量 pass，0.886） |
+| AI 工作台 | `tools/verification/_verify_ai_workbench.py` | **16/16** |
+| 基础分析预设 | `tools/selftest_ai_presets.py` | **15/15** |
+| 截图 | `python -m app.main --shot Cache/v601/shots/<page>.png --nav <key>` | `ai2.png`（三栏 + 2:3 画布）、`ar.png`（确认合成）、`settings.png` |
+| 打包 | `python packaging/build_release.py` | `dist/夜灵 AI Face Studio 安装程序.exe` 1,191,340,929 B / SHA256 `05b96ebd…`；主程序与安装器文件版本 6.0.1.0 |
+| 产物校验 | `tools/verification/_verify_w3_release.py` | **5/5 PASS**（体积 / SHA256 / 6.0.1.0 / 主程序 318 项 / 安装器 969 项） |
+
+### 7.0 v6.0.1 变更摘要
+
+1. **AR**：删除“选完素材就自动合成”，新增「确认合成」按钮与状态机；进度卡移入画面下方；
+2. **画布**：所有选图后的预览控件本身为 720×1080（2:3）画布（`CanvasBox`，缩略图 120×180）；
+3. **API**：按官方文档验证真实密钥才激活（Vidu `Token`+`/subjects`；Gemini `x-goog-api-key`+`/models`；
+   GPT `Bearer`+`/models` 404 回退 chat）；后台线程验证、可改端点/代理、失败不保存；
+4. **布局**：AI 页宽屏三栏（输入 | 2:3 画布 | 控制），窄屏右栏并入左栏；卡片标题上下排、边距收紧。
 
 ## 七、v6.0.0 验证记录（2026-12-20 / M46）
 
