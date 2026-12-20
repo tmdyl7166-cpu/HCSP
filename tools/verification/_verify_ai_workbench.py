@@ -147,8 +147,10 @@ def main() -> int:
           f"{pm.width()}×{pm.height()} / fit={page.res_img.fit_mode()}")
     check("完成后自动切到最终输出", page.stage_preview.tabs.currentIndex() == 2,
           str(page.stage_preview.tabs.currentIndex()))
+    res_text = (page.res_text.full_text() if hasattr(page.res_text, "full_text")
+                else page.res_text.text())
     check("结果摘要包含输出检查",
-          "输出检查：通过" in page.res_text.text(), page.res_text.text()[:80])
+          "输出检查：通过" in res_text, res_text[:80])
 
     # 导航离开再回来：不能把已经生成的结果画框清空。
     win.navigate("overview")
@@ -188,7 +190,9 @@ def main() -> int:
     # AI 深度优化入口：执行不崩、给出状态；不把“没有更好”当作失败。
     page.btn_deep.click()
     app.processEvents()
-    opt_done = wait(app, lambda: page._opt is None and "AI 深度优化" in page.res_text.text(), 90)
+    opt_done = wait(app, lambda: page._opt is None and "AI 深度优化" in (
+        page.res_text.full_text() if hasattr(page.res_text, "full_text")
+        else page.res_text.text()), 90)
     check("AI 深度优化入口可执行", opt_done, page.status.text()[:80])
 
     total = sum(1 for r in RESULTS if r["ok"])

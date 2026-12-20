@@ -2,13 +2,13 @@
 
 **Windows 本地 AI 视频 / 图像换脸与修复工作台。** 选择素材、写一句需求，程序完成素材分析、方案规划、换脸与画质修复、质量检查、定向返工和报告输出；全程中文界面，普通用户无需接触命令行或 Python。
 
-- 产品版本：**v6.2.3**（源码版本 6.2.3 / 文件版本 6.2.3.0；v6.2.3 = 新增作图 AI 接口 **YL4API = alibaba（Alibaba MaaS，`https://maas-api.antdigital.com/v1`）** + 修复“API 密钥填进去以后无法激活” + 随包内置 Amazon Root CA 1 根证书修复干净机器 HTTPS 校验）
+- 产品版本：**v6.2.5**（源码版本 6.2.5 / 文件版本 6.2.5.0；v6.2.5 = 界面/交互全面升级（层级色板与 12px+ 字号、SVG 单色导航图标、设置页 5 页签、成果缩略图+明细双视图、安装器双栏向导、授权窗粘贴/自动分节/30 秒进度条、AI/AR 拖拽上传与 Before/After 滑动对比）+ P0/P1 画质与流畅度优化 + 随包 Amazon Root CA 1）
 - 运行平台：Windows 10 / 11 x64（不支持 ARM64、32 位、Windows 7/8）
 - 当前安装包：`dist/夜灵 AI Face Studio 安装程序.exe`
-  - 构建时间：2026-12-21 02:47:54（onefile，v6.2.3 干净构建，用时 6m19s）；已通过构建前版本一致性门禁（6.2.3 / 6.2.3.0）、随包资源预检（`verify_bundled_assets` 32/32，含 Amazon Root CA 1 PEM 与打包收集检查）与 `_verify_w3_release.py` 5/5（文件版本 6.2.3.0、主程序归档 314 项含 `AmazonRootCA1.pem`）
-  - 体积：**1,190,864,906 字节（1135.7 MB）**
-  - SHA256：`9a265a055909a27c64c023ccf767ddf5f969ea6748d6c360853993530eed232a`（与 `dist/SHA256.txt` 一致）
-  - 自检：`net_ssl` 校验通过（系统 23 CA → 追加后 24 CA）；`selftest_v623.py` 24/24；`selftest_api_activation.py` 31/31；`verify_bundled_assets.py` 32/32；`_verify_w3_release.py` 5/5；冻结主程序 `--shot` exit 0（22.4 s、84,003 B）。前序完整回归（v6.2.3）：`selftest_v621.py` 16/16；`selftest_v61.py` 17/17；`selftest_ui_new.py` 71/71；`selftest_layout_fit.py` 181/181；`selftest_no_scroll.py` 142/142；`selftest_degradation.py` 12/12；`selftest_realtime_tracking.py` 12/12；`selftest_gfpgan_gate.py` 4/4；`selftest_identity.py` 7/7；`_verify_v600.py` 79/80（唯一 FAIL 为 v6.2.0 布局既有离屏时序项，见 [docs/v6/v6.2.2_optimization_record.md](docs/v6/v6.2.2_optimization_record.md) §6.1）；`selftest_realtime.py` 换脸链路正常（未装内置虚拟摄像头，驱动项 exit 2）
+  - 构建时间：2026-12-21 06:01:55（onefile，v6.2.5 干净构建，约 8m38s）；已通过构建前版本一致性门禁（6.2.5 / 6.2.5.0）、随包资源预检（`verify_bundled_assets` **43/43**，含 6 个导航 SVG、`PySide6.QtSvg` 与打包收集检查）与 `_verify_w3_release.py` **5/5**（文件版本 6.2.5.0、主程序归档 321 项含 `Qt6Svg` 与 6 个导航 SVG）
+  - 体积：**1,190,952,553 字节（1135.8 MB）**
+  - SHA256：`b716da7aa267191e9346993bd044c15c417af20f9179d108f5fc59b0806556f9`（与 `dist/SHA256.txt` 一致）
+  - 自检：`selftest_v625.py` **40/40**（新增：拖拽上传 / 滑动对比 / SVG 图标 / 设置页签 / 授权窗 / 安装器文案）；`verify_bundled_assets.py` **43/43**；`_verify_w3_release.py` **5/5**；冻结主程序 `--shot` exit 0（12.1 s、800×736、19,463 B）；`selftest_ui_new.py` 72/72；`selftest_no_scroll.py` 142/142；`selftest_layout_fit.py` 181/181；`selftest_ui_layout_v2.py` 57/57；`_verify_v600.py` **80/80**；`selftest_v623.py` 24/24；`selftest_api_activation.py` 31/31；`selftest_v621.py` 16/16；`selftest_v61.py` 17/17；`selftest_cancel.py` 10/10；`selftest_serial_queue.py` 通过；`selftest_degradation.py` 12/12；`selftest_realtime_tracking.py` 12/12；`selftest_gfpgan_gate.py` 4/4；`selftest_identity.py` 7/7；`selftest_ai_page.py` **19/19**；`_verify_ar_manual.py` **11/11**；`_verify_ai_workbench.py` **16/16**；`_verify_v601.py` 24/29（5 项既有断言漂移）
 - 开发者：**夜灵** · Telegram：<https://t.me/lygg666>
 
 > 内置功能说明书：程序顶部「功能说明书」按钮、安装器授权页、启动授权窗口三处均可打开 [app/resources/功能说明书.html](app/resources/功能说明书.html)。

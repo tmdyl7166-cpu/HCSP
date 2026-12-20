@@ -107,13 +107,24 @@ def c_app_archive() -> str:
             "功能说明书.html", "AmazonRootCA1.pem"]
     missing = [m for m in must if m not in joined]
     assert not missing, f"主程序归档缺少：{missing}"
+    # v6.2.5：导航 SVG 图标与 QtSvg 必须随包（否则侧栏只能回退 Unicode 字形）
+    norm = joined.replace("\\", "/")
+    for svg in ("app/resources/icons/overview.svg",
+                "app/resources/icons/ai.svg",
+                "app/resources/icons/ar.svg",
+                "app/resources/icons/outputs.svg",
+                "app/resources/icons/camera.svg",
+                "app/resources/icons/settings.svg"):
+        assert svg in norm, f"主程序归档缺少导航图标：{svg}"
+    assert "Qt6Svg" in joined or "QtSvg" in joined, "主程序归档缺少 QtSvg"
     cv2_ok = any("cv2" in n or "opencv" in n for n in names)
     assert cv2_ok, "主程序归档缺少 OpenCV"
     banned = [n for n in names
               if n.startswith("Models\\") or n.startswith("Models/")
               or ".gguf" in n or "ollama" in n.lower() or "blobs" in n]
     assert not banned, f"主程序归档含不该打包的内容：{banned[:5]}"
-    return f"{len(names)} 项；ffmpeg/OBS DLL/Qt/OpenCV/ORT/说明书齐全；无 Models/ollama/.gguf"
+    return (f"{len(names)} 项；ffmpeg/OBS DLL/Qt/QtSvg/OpenCV/ORT/说明书/6 个导航图标齐全；"
+            "无 Models/ollama/.gguf")
 
 
 def c_installer_archive() -> str:
