@@ -1,16 +1,18 @@
 """深色专业工作站配色与全局 QSS。"""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QTimer, Qt
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
-BG = "#0A0E14"
-PANEL = "#11161E"
-PANEL_2 = "#151C26"
-PANEL_3 = "#1A222D"
-BORDER = "#232C38"
-BORDER_SOFT = "#1A222B"
+# ---- 层级色板（v6.2.4）：画布 → 外壳 → 卡片 → 浮层/悬停 ----
+BG = "#090D12"          # 画布（最底层）
+PANEL = "#0F141C"       # 外壳（顶栏 / 侧栏 / 状态栏）
+PANEL_2 = "#151C27"     # 卡片
+PANEL_3 = "#1C2533"     # 浮层 / 悬停
+# 描边：QColor 只接受十六进制，这里保留 hex；QSS 里用 *_QSS 变量做半透明细线
+BORDER = "#252F3D"
+BORDER_SOFT = "#1A222E"
 TEXT = "#E8EEF8"
 MUTED = "#8B99AC"
 MUTED_2 = "#6B7789"
@@ -76,10 +78,14 @@ QFrame#BottomDock {{
 }}
 QFrame#Card {{
     background: {PANEL_2};
-    border: 1px solid {BORDER_SOFT};
+    border: 1px solid rgba(255,255,255,0.07);
     border-radius: 12px;
 }}
-QFrame#Card:hover {{ border: 1px solid {BORDER}; }}
+QFrame#Card:hover {{ border: 1px solid rgba(255,255,255,0.16); }}
+QFrame#Card[dragActive="true"] {{
+    border: 1px dashed {ACCENT};
+    background: {PANEL_3};
+}}
 QFrame#StatCard {{
     background: #101720;
     border: 1px solid {BORDER_SOFT};
@@ -90,7 +96,7 @@ QFrame#GroupBody {{
     border: none;
 }}
 QLabel#Brand {{ font-size: 20px; font-weight: 700; color: {TEXT}; }}
-QLabel#BrandSub {{ font-size: 11px; color: {MUTED_2}; letter-spacing: 1px; }}
+QLabel#BrandSub {{ font-size: 12px; color: {MUTED_2}; letter-spacing: 1px; }}
 QLabel#BrandLink {{ font-size: 12px; }}
 QLabel#BrandLink a {{ color: {LINK}; text-decoration: none; font-weight: 600; }}
 QLabel#BrandLink a:hover {{ color: #8AD4FF; text-decoration: underline; }}
@@ -121,8 +127,8 @@ QPushButton:pressed {{ background: {ACCENT_DIM}; border-color: {ACCENT}; color: 
 QPushButton:focus {{ border-color: #9FB3FF; }}
 QPushButton:disabled {{ color: {MUTED_2}; background: #141A22; border-color: {BORDER_SOFT}; }}
 QPushButton#Primary {{
-    background: #6C8BFF;
-    border: 2px solid #9FB3FF;
+    background: {ACCENT};
+    border: 1px solid rgba(159,179,255,0.55);
     color: #07101F;
     font-weight: 800;
     padding: 7px 16px;
@@ -267,13 +273,13 @@ QStatusBar {{ background: {PANEL}; border-top: 1px solid {BORDER}; color: {MUTED
 QStatusBar::item {{ border: none; }}
 QToolButton#StatusBtn {{
     background: transparent; border: 1px solid {BORDER_SOFT}; border-radius: 4px;
-    color: {MUTED}; padding: 0 6px; font-size: 11px;
+    color: {MUTED}; padding: 0 6px; font-size: 12px;
 }}
 QToolButton#StatusBtn:hover {{ color: {TEXT}; border-color: {ACCENT}; background: {PANEL_3}; }}
 QLabel#LicenseChip {{
     background: rgba(245,181,68,0.16); color: {WARN};
     border: 1px solid #7A4A1D; border-radius: 9px;
-    padding: 2px 9px; font-size: 11px; font-weight: 600;
+    padding: 2px 9px; font-size: 12px; font-weight: 600;
 }}
 QLabel#StatusText {{ color: {MUTED}; font-size: 12px; }}
 QLabel#StatusDivider {{ color: #2A3543; font-size: 12px; }}
@@ -300,12 +306,14 @@ QLabel#AuthTitle {{ font-size: 24px; font-weight: 800; color: {TEXT}; }}
 QLabel#AuthHeading {{ font-size: 22px; font-weight: 700; }}
 QLabel#AuthSub {{ color: {MUTED}; font-size: 12px; }}
 QLabel#AuthDev {{ font-size: 15px; color: {TEXT}; }}
-QLabel#AuthSection {{ font-size: 12px; font-weight: 600; color: {ACCENT}; }}
+QLabel#AuthSection {{ font-size: 12px; font-weight: 600; color: #9FB3FF; }}
 QLabel#AuthService {{ color: {MUTED}; font-size: 12px; }}
-QLabel#AuthMuted {{ color: {MUTED_2}; font-size: 11px; }}
+QLabel#AuthMuted {{ color: {MUTED_2}; font-size: 12px; }}
 QLabel#AuthLink {{ color: {MUTED}; font-size: 12px; }}
 QLabel#AuthLink a {{ color: {LINK}; text-decoration: none; }}
-QLabel#AuthStatus {{ color: {WARN}; font-size: 12px; }}
+QLabel#AuthStatus {{ color: {WARN}; font-size: 13px; }}
+QLabel#AuthStatus[kind="ok"] {{ color: {OK}; }}
+QLabel#AuthStatus[kind="err"] {{ color: {ERR}; }}
 QLineEdit#AuthCode {{
     background: #080C12;
     border: 2px solid {ACCENT};
@@ -421,39 +429,37 @@ QFrame#StudioStage QTabBar::tab {{
 """
 
 
-class _ClickFeedback(QObject):
-    """全局按钮点击反馈：在窗口底部短暂显示“已执行”，避免点了没反应。"""
+# 语义色 → 提示条配色（成功 / 警告 / 错误 / 信息）
+_TOAST_KINDS = {
+    "ok": ("#17251A", "#8CF0B0", "#2F6A45"),
+    "warn": ("#2A2213", "#FFD39A", "#7A5A1D"),
+    "err": ("#2A1717", "#FFB4B4", "#5A2A2A"),
+    "info": ("#151F33", "#B7C9FF", "#31477F"),
+}
 
-    def __init__(self, app: QApplication) -> None:
-        super().__init__(app)
-        self._label: QLabel | None = None
 
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802
-        if (event.type() == QEvent.Type.MouseButtonRelease
-                and isinstance(obj, QPushButton) and obj.isEnabled()):
-            text = obj.text().strip() or obj.toolTip().strip()
-            if text:
-                QTimer.singleShot(0, lambda b=obj, t=text: self._show(b, t))
-        return False
+def toast(parent, message: str, kind: str = "ok", msec: int = 2200) -> None:
+    """在窗口底部显示一条轻量提示（成功/警告/错误/信息）。
 
-    def _show(self, button: QPushButton, text: str) -> None:
-        try:
-            win = button.window()
-        except RuntimeError:
-            # 按钮所在页面在点击后立即重建（新建/切换项目会刷新整页），
-            # C++ 对象已销毁时这里直接跳过，不能让它弹“程序遇到问题”。
-            return
+    只用于“动作真的完成了”的场景：保存、激活成功、导出完成、清理缓存、
+    复制信息等。纯导航/切换/打开对话框的按钮不要调用。
+
+    ``parent`` 可以是窗口，也可以是任意控件（会自动取其所在窗口）。
+    """
+    if not message:
+        return
+    try:
+        if isinstance(parent, QWidget):
+            win = parent.window()
+        else:
+            win = parent
         if win is None:
             return
-        if self._label is not None:
-            try:
-                self._label.deleteLater()
-            except RuntimeError:
-                pass
-        label = QLabel(f"✓ 已执行：{text}", win)
+        bg, fg, border = _TOAST_KINDS.get(kind, _TOAST_KINDS["info"])
+        label = QLabel(f"{message}", win)
         label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         label.setStyleSheet(
-            "background:#17251A;color:#8CF0B0;border:1px solid #2F6A45;"
+            f"background:{bg};color:{fg};border:1px solid {border};"
             "border-radius:8px;padding:7px 12px;font-size:12px;font-weight:600;")
         label.adjustSize()
         x = max(12, (win.width() - label.width()) // 2)
@@ -461,8 +467,10 @@ class _ClickFeedback(QObject):
         label.move(x, y)
         label.show()
         label.raise_()
-        self._label = label
-        QTimer.singleShot(1600, lambda w=label: _delete_quietly(w))
+        QTimer.singleShot(int(msec), lambda w=label: _delete_quietly(w))
+    except RuntimeError:
+        # 窗口正在销毁时忽略：提示条只是锦上添花，不该让程序报错
+        return
 
 
 def _delete_quietly(widget) -> None:
@@ -471,6 +479,44 @@ def _delete_quietly(widget) -> None:
         widget.deleteLater()
     except RuntimeError:
         pass
+
+
+def nav_icon(key: str, size: int = 16):
+    """加载随包单色 SVG 导航图标，并生成默认/选中两种着色态。
+
+    找不到 SVG 或运行环境缺少 QtSvg 时返回空 QIcon，调用方回退 Unicode 字形。
+    """
+    from PySide6.QtCore import QByteArray, Qt
+    from PySide6.QtGui import QIcon, QPainter, QPixmap
+    from ..core.paths import resource_path
+
+    path = resource_path("icons", f"{key}.svg")
+    icon = QIcon()
+    if not path.is_file():
+        return icon
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+        raw = path.read_text(encoding="utf-8")
+    except Exception:
+        return icon
+
+    def _render(color: str) -> QPixmap:
+        data = QByteArray(raw.replace("currentColor", color).encode("utf-8"))
+        renderer = QSvgRenderer(data)
+        pm = QPixmap(size, size)
+        pm.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pm)
+        renderer.render(painter)
+        painter.end()
+        return pm
+
+    normal = _render(MUTED)
+    active = _render(TEXT)
+    icon.addPixmap(normal, QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(active, QIcon.Mode.Active, QIcon.State.Off)
+    icon.addPixmap(active, QIcon.Mode.Selected, QIcon.State.Off)
+    icon.addPixmap(active, QIcon.Mode.Normal, QIcon.State.On)
+    return icon
 
 
 def apply_theme(app: QApplication) -> None:
@@ -490,5 +536,6 @@ def apply_theme(app: QApplication) -> None:
     app.setPalette(pal)
     app.setFont(base_font(9))
     app.setStyleSheet(QSS.replace("__FAMILY__", family))
-    app._click_feedback = _ClickFeedback(app)  # type: ignore[attr-defined]
-    app.installEventFilter(app._click_feedback)  # type: ignore[attr-defined]
+    # v6.2.4：移除了全局“按钮点击即弹提示”的事件过滤器。
+    # 原因：它对「浏览…」「关闭」「切换」这类无副作用的按钮也弹“✓ 已执行”，
+    # 让用户误以为动作真的执行了。现在只由具体动作显式调用 theme.toast()。

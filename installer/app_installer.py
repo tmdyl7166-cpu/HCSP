@@ -354,7 +354,7 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
             shutil.rmtree(stale_internal, ignore_errors=True)
         report(56, "单文件形态，无运行时依赖目录。")
 
-    # 人脸合成模型随安装包内置；Ollama 与 Ollama 下载的大语言模型仍不随包。
+    # 人脸合成模型随安装包内置；基础分析 AI（Qwen3-VL-2B）与本地生成型大模型按需下载，不随包。
     models_src = payload / MODELS_DIR_NAME
     models_bundled = models_src.is_dir()
     if models_bundled:
@@ -429,11 +429,17 @@ class InstallerUI:
         self.root = tk.Tk()
         self.root.title(f"{APP_NAME} 安装程序 v{APP_VERSION}")
         self.root.configure(bg=BG)
-        self.root.geometry("780x710")
-        # 允许调整大小：不同 DPI / 字体缩放下，用户可拉大窗口查看完整授权页；
-        # 底部按钮用 side="bottom" 先占位，仍保证任何高度下都可见。
+        self.root.geometry("860x580")
         self.root.resizable(True, True)
-        self.root.minsize(780, 660)
+        self.root.minsize(820, 540)
+        ico_path = ROOT / "packaging" / "yl.ico"
+        if not ico_path.exists() and getattr(sys, "frozen", False):
+            ico_path = Path(getattr(sys, "_MEIPASS")) / "packaging" / "yl.ico"
+        if ico_path.exists():
+            try:
+                self.root.iconbitmap(default=str(ico_path))
+            except Exception:
+                pass
         # PyInstaller onefile 的解包发生在 Python 启动之前，代码层无法消除；
         # 但窗口一旦建立就先绘制出来，用户双击后能立刻看到安装器在启动，
         # 而不是面对十几秒“没反应”的白屏/黑屏。
@@ -495,120 +501,198 @@ class InstallerUI:
         for child in self.root.winfo_children():
             child.destroy()
 
-    def _logo(self, parent) -> None:
-        path = ROOT / "app" / "resources" / "icon.png"
+    def _brand_panel(self, parent, step: int = 1) -> None:
+        """左侧品牌栏（与主程序 ActivationDialog 保持一致的双栏风格）。"""
+        side = self.tk.Frame(parent, bg=PANEL, width=270)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        inner = self.tk.Frame(side, bg=PANEL)
+        inner.pack(fill="both", expand=True, padx=24, pady=24)
+
+        self._logo(inner, bg=PANEL)
+        self.tk.Label(inner, text=APP_NAME, bg=PANEL, fg=TEXT, wraplength=220, justify="left",
+                      font=("Microsoft YaHei UI", 16, "bold")).pack(anchor="w")
+        self.tk.Label(inner, text=f"v{APP_VERSION} · 安装向导", bg=PANEL, fg=MUTED,
+                      font=("Microsoft YaHei UI", 9)).pack(anchor="w", pady=(2, 16))
+
+        # 步骤指示条
+        steps = ("1  验证授权", "2  写入文件", "3  完成启动")
+        for idx, text in enumerate(steps, start=1):
+            if idx == step:
+                fg, bg_item, font_w = ACCENT, "#182235", "bold"
+            elif idx < step:
+                fg, bg_item, font_w = "#34D399", PANEL, "normal"
+            else:
+                fg, bg_item, font_w = "#64748B", PANEL, "normal"
+            lbl = self.tk.Label(inner, text=text, bg=bg_item, fg=fg, anchor="w",
+                                padx=10, pady=6, font=("Microsoft YaHei UI", 9, font_w))
+            lbl.pack(fill="x", pady=2)
+
+        spacer = self.tk.Frame(inner, bg=PANEL)
+        spacer.pack(fill="both", expand=True)
+
+        self.tk.Label(inner, text=f"开发人员：{branding.DEVELOPER}", bg=PANEL, fg=TEXT,
+                      font=("Microsoft YaHei UI", 10, "bold")).pack(anchor="w", pady=(8, 2))
+        self.tk.Label(inner, text="业务包含：", bg=PANEL, fg="#9FB3FF",
+                      font=("Microsoft YaHei UI", 9, "bold")).pack(anchor="w", pady=(2, 1))
+        for item in branding.SERVICES:
+            self.tk.Label(inner, text=f"· {item}", bg=PANEL, fg=MUTED, wraplength=220,
+                          justify="left", font=("Microsoft YaHei UI", 8)).pack(anchor="w")
+        link = self.tk.Label(inner, text=f"TG：{branding.TELEGRAM_LABEL}",
+                             bg=PANEL, fg="#4FB8FF", cursor="hand2",
+                             font=("Microsoft YaHei UI", 9, "underline"))
+        link.pack(anchor="w", pady=(8, 0))
+        link.bind("<Button-1>", lambda _e: webbrowser.open(branding.TELEGRAM_URL))
+
+    def _logo(self, parent, bg: str | None = None) -> None:
+        bg_c = bg or BG
+        path = ROOT / "app" / "resources" / "icon_64.png"
+        if not path.exists():
+            path = ROOT / "app" / "resources" / "icon.png"
         if not path.exists() and getattr(sys, "frozen", False):
-            path = Path(getattr(sys, "_MEIPASS")) / "app" / "resources" / "icon.png"
+            base = Path(getattr(sys, "_MEIPASS")) / "app" / "resources"
+            path = base / "icon_64.png" if (base / "icon_64.png").exists() else base / "icon.png"
         try:
             image = self.tk.PhotoImage(file=str(path))
-            factor = max(1, image.width() // 48)
-            image = image.subsample(factor, factor)
+            if image.width() > 64:
+                factor = max(1, image.width() // 56)
+                image = image.subsample(factor, factor)
             self._logo_image = image
-            self.tk.Label(parent, image=image, bg=BG, bd=0).pack(anchor="w", pady=(0, 10))
+            self.tk.Label(parent, image=image, bg=bg_c, bd=0).pack(anchor="w", pady=(0, 10))
         except Exception:
             pass
 
-    def _header(self, parent) -> None:
-        self._logo(parent)
-        title_row = self.tk.Frame(parent, bg=BG)
-        title_row.pack(fill="x")
-        self.tk.Label(title_row, text=APP_NAME, bg=BG, fg=TEXT,
-                      font=("Microsoft YaHei UI", 22, "bold")).pack(side="left")
-        self.tk.Label(title_row, text=f"v{APP_VERSION}", bg=BG, fg=MUTED,
-                      font=("Microsoft YaHei UI", 9)).pack(side="left", padx=(10, 0), pady=(8, 0))
-        intro_row = self.tk.Frame(parent, bg=BG)
-        intro_row.pack(fill="x", pady=(2, 0))
-        self.tk.Label(intro_row, text=branding.PRODUCT_INTRO, bg=BG, fg=MUTED,
-                      font=("Microsoft YaHei UI", 9)).pack(side="left")
-        self.help_btn = self.tk.Button(
-            intro_row, text="功能说明书", command=self._open_help, bg=ACCENT, fg="#0B1020",
-            activebackground="#9FB5FF", activeforeground="#0B1020", relief="flat", bd=0,
-            padx=20, pady=8, cursor="hand2",
-            font=("Microsoft YaHei UI", 11, "bold"))
-        self.help_btn.pack(side="right")
-        self.tk.Label(parent, text=f"开发人员：{branding.DEVELOPER}", bg=BG, fg=ACCENT,
-                      font=("Microsoft YaHei UI", 22, "bold")).pack(anchor="w", pady=(6, 0))
-        self.tk.Label(parent, text="业务包含：", bg=BG, fg=ACCENT,
-                      font=("Microsoft YaHei UI", 10, "bold")).pack(anchor="w", pady=(3, 1))
-        for item in branding.SERVICES:
-            self.tk.Label(parent, text=f"·  {item}", bg=BG, fg=MUTED,
-                          font=("Microsoft YaHei UI", 9)).pack(anchor="w")
-        link = self.tk.Label(parent, text=f"联系方式 TG：{branding.TELEGRAM_LABEL}",
-                             bg=BG, fg=ACCENT, cursor="hand2",
-                             font=("Microsoft YaHei UI", 9, "underline"))
-        link.pack(anchor="w", pady=(6, 0))
-        link.bind("<Button-1>", lambda _e: webbrowser.open(branding.TELEGRAM_URL))
+    def _paste_to_var(self, var, *, digits_only: bool = False, format_code: bool = False) -> None:
+        try:
+            text = (self.root.clipboard_get() or "").strip()
+        except Exception:
+            return
+        if not text:
+            return
+        if digits_only:
+            text = "".join(ch for ch in text if ch.isdigit())[:6]
+        elif format_code:
+            raw = "".join(ch for ch in text.upper() if ch.isalnum())[:20]
+            text = "-".join(raw[i:i + 4] for i in range(0, len(raw), 4))
+        var.set(text)
 
     def _gate_page(self) -> None:
         self._clear()
-        outer = self.tk.Frame(self.root, bg=BG)
-        outer.pack(fill="both", expand=True, padx=34, pady=14)
-        # 底部按钮先占位：内容再长也只会压缩中间区域，不会把「验证并安装」裁掉。
-        # 历史缺陷：Tk 固定 780x690，按钮放在内容末尾，只露出约 15 px。
-        footer = self.tk.Frame(outer, bg=BG)
-        footer.pack(side="bottom", fill="x", pady=(10, 0))
+        shell = self.tk.Frame(self.root, bg=BG)
+        shell.pack(fill="both", expand=True)
+        self._brand_panel(shell, step=1)
+        sep = self.tk.Frame(shell, bg="#232C38", width=1)
+        sep.pack(side="left", fill="y")
+
+        right = self.tk.Frame(shell, bg=BG)
+        right.pack(side="left", fill="both", expand=True, padx=32, pady=24)
+
+        # 底部按钮先占位，防止小屏/高 DPI 裁切
+        footer = self.tk.Frame(right, bg=BG)
+        footer.pack(side="bottom", fill="x", pady=(12, 0))
         self.verify_btn = self.tk.Button(
             footer, text="验证并安装", command=self._verify, bg=ACCENT, fg="#0B1020",
-            activebackground="#7C99FF", relief="flat", bd=0, padx=22, pady=9,
-            font=("Microsoft YaHei UI", 11, "bold"))
+            activebackground="#7C99FF", relief="flat", bd=0, padx=24, pady=9,
+            cursor="hand2", font=("Microsoft YaHei UI", 11, "bold"))
         self.verify_btn.pack(side="left")
         self.install_btn = self.verify_btn
+        self.tk.Button(
+            footer, text="退出", command=self._on_close, bg="#1A222D", fg=MUTED,
+            activebackground="#253143", activeforeground=TEXT, relief="flat", bd=0,
+            padx=16, pady=9, font=("Microsoft YaHei UI", 9)).pack(side="left", padx=(10, 0))
         self.gate_hint = self.tk.Label(
             footer, text="", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9))
         self.gate_hint.pack(side="right", pady=(8, 0))
         self._gate_tick = self.root.after(200, self._refresh_gate_hint)
-        self._header(outer)
-        self.tk.Label(outer, text="安装验证", bg=BG, fg=TEXT,
-                      font=("Microsoft YaHei UI", 15, "bold")).pack(anchor="w", pady=(6, 2))
+
+        head_row = self.tk.Frame(right, bg=BG)
+        head_row.pack(fill="x")
+        self.tk.Label(head_row, text="安装验证", bg=BG, fg=TEXT,
+                      font=("Microsoft YaHei UI", 18, "bold")).pack(side="left")
+        self.help_btn = self.tk.Button(
+            head_row, text="功能说明书", command=self._open_help, bg="#1A222D", fg=TEXT,
+            activebackground="#283749", activeforeground=TEXT, relief="flat", bd=0,
+            padx=14, pady=6, cursor="hand2", font=("Microsoft YaHei UI", 9))
+        self.help_btn.pack(side="right")
+
         self.tk.Label(
-            outer,
-            text="安装授权验证码与永久激活码任选其一；填写永久码可在安装后直接永久激活。\n"
-                 "动态码每 30 秒更新；填满 6 位后自动开始安装，连续失败 5 次退出安装。\n"
-                 "安装包已内置人脸合成模型；Ollama 与 Ollama 下载的大语言模型不随包。",
+            right,
+            text="离线授权，无需管理员权限。人脸合成模型已随安装包内置；\n"
+                 "基础分析 AI（Qwen3-VL-2B）与本地生成型大模型按需下载，不随包。",
             bg=BG, fg=MUTED, justify="left",
-            font=("Microsoft YaHei UI", 9)).pack(anchor="w", pady=(0, 7))
+            font=("Microsoft YaHei UI", 9)).pack(anchor="w", pady=(6, 16))
 
-        self.tk.Label(outer, text="安装授权验证码输入：", bg=BG, fg=TEXT,
-                      font=("Microsoft YaHei UI", 10)).pack(anchor="w")
-        self.install_code_var = self.tk.StringVar()
-        install_entry = self.tk.Entry(
-            outer, textvariable=self.install_code_var, bg="#080C12", fg=TEXT,
-            insertbackground=TEXT, relief="flat", highlightthickness=2,
-            highlightbackground=ACCENT, highlightcolor=ACCENT,
-            font=("Consolas", 16), width=30)
-        install_entry.pack(anchor="w", ipady=4, pady=(2, 1))
-        self.install_entry = install_entry
-        self.tk.Label(outer, text="夜灵本人 Google Authenticator 中的 6 位动态码",
-                      bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 8)).pack(anchor="w")
-        # 验证码输入框正下方的倒计时：只提示刷新节奏，不展示 Base32 密钥。
-        self.totp_countdown = self.tk.Label(
-            outer, text="距离下次刷新：30s", bg=BG, fg=ACCENT,
-            font=("Microsoft YaHei UI", 8))
-        self.totp_countdown.pack(anchor="w", pady=(1, 0))
-
-        self.tk.Label(outer, text="永久激活码输入：", bg=BG, fg=TEXT,
-                      font=("Microsoft YaHei UI", 10)).pack(anchor="w", pady=(9, 0))
+        # 方式一：永久激活码卡片
+        card = self.tk.Frame(right, bg=PANEL, highlightbackground="#3D5399", highlightthickness=1)
+        card.pack(fill="x", pady=(0, 12))
+        c_in = self.tk.Frame(card, bg=PANEL)
+        c_in.pack(fill="x", padx=16, pady=12)
+        self.tk.Label(c_in, text="方式一：永久激活码（推荐）", bg=PANEL, fg="#9FB3FF",
+                      font=("Microsoft YaHei UI", 9, "bold")).pack(anchor="w")
+        perm_row = self.tk.Frame(c_in, bg=PANEL)
+        perm_row.pack(fill="x", pady=(6, 4))
         self.permanent_var = self.tk.StringVar()
         permanent_entry = self.tk.Entry(
-            outer, textvariable=self.permanent_var, bg="#080C12", fg=TEXT,
-            insertbackground=TEXT, relief="flat", highlightthickness=2,
+            perm_row, textvariable=self.permanent_var, bg="#080C12", fg=TEXT,
+            insertbackground=TEXT, relief="flat", highlightthickness=1,
             highlightbackground="#3A4658", highlightcolor=ACCENT,
-            font=("Consolas", 16), width=30)
-        permanent_entry.pack(anchor="w", ipady=4, pady=(2, 1))
+            font=("Consolas", 14))
+        permanent_entry.pack(side="left", fill="x", expand=True, ipady=6)
         self.permanent_entry = permanent_entry
-        self.tk.Label(outer, text="固定 20 位激活码；填写后安装完成即永久激活",
-                      bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 8)).pack(anchor="w")
+        self.tk.Button(
+            perm_row, text="粘贴",
+            command=lambda: self._paste_to_var(self.permanent_var, format_code=True),
+            bg="#1A222D", fg=TEXT, relief="flat", bd=0, padx=12, pady=6,
+            cursor="hand2", font=("Microsoft YaHei UI", 9)).pack(side="left", padx=(8, 0))
+        self.tk.Label(c_in, text="20 位十六进制激活码；填写后安装完成即永久激活本机",
+                      bg=PANEL, fg=MUTED, font=("Microsoft YaHei UI", 8)).pack(anchor="w")
 
-        self.status = self.tk.Label(outer, text="", bg=BG, fg=ERR,
-                                    font=("Microsoft YaHei UI", 9))
-        self.status.pack(anchor="w", pady=(8, 3))
+        # 方式二：6 位动态码
+        self.tk.Label(right, text="方式二：6 位动态码（Google Authenticator）", bg=BG, fg=TEXT,
+                      font=("Microsoft YaHei UI", 9, "bold")).pack(anchor="w", pady=(4, 4))
+        totp_row = self.tk.Frame(right, bg=BG)
+        totp_row.pack(fill="x")
+        self.install_code_var = self.tk.StringVar()
+        install_entry = self.tk.Entry(
+            totp_row, textvariable=self.install_code_var, bg="#080C12", fg=TEXT,
+            insertbackground=TEXT, relief="flat", highlightthickness=2,
+            highlightbackground=ACCENT, highlightcolor=ACCENT,
+            font=("Consolas", 16), width=18)
+        install_entry.pack(side="left", ipady=5)
+        self.install_entry = install_entry
+        self.tk.Button(
+            totp_row, text="粘贴",
+            command=lambda: self._paste_to_var(self.install_code_var, digits_only=True),
+            bg="#1A222D", fg=TEXT, relief="flat", bd=0, padx=12, pady=6,
+            cursor="hand2", font=("Microsoft YaHei UI", 9)).pack(side="left", padx=(8, 0))
+        self.totp_countdown = self.tk.Label(
+            totp_row, text="剩余 30s", bg=BG, fg=ACCENT, font=("Microsoft YaHei UI", 9))
+        self.totp_countdown.pack(side="left", padx=(12, 0))
+        self.tk.Label(right, text="填满 6 位后自动开始安装，连续失败 5 次退出安装。",
+                      bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 8)).pack(anchor="w", pady=(3, 12))
+
+        # 安装路径预览与更改
+        self.tk.Label(right, text="安装目录（建议预留 4 GB 空间）", bg=BG, fg=MUTED,
+                      font=("Microsoft YaHei UI", 9)).pack(anchor="w")
+        dir_row = self.tk.Frame(right, bg=BG)
+        dir_row.pack(fill="x", pady=(4, 8))
+        self.tk.Entry(dir_row, textvariable=self.target_var, bg="#0D131A", fg=TEXT,
+                      insertbackground=TEXT, relief="flat", highlightthickness=1,
+                      highlightbackground="#232C38", font=("Microsoft YaHei UI", 9)).pack(
+            side="left", fill="x", expand=True, ipady=5)
+        self.tk.Button(dir_row, text="更改…", command=self._browse, bg="#1A222D", fg=TEXT,
+                       relief="flat", bd=0, padx=12, pady=5, cursor="hand2",
+                       font=("Microsoft YaHei UI", 9)).pack(side="left", padx=(8, 0))
+
+        self.status = self.tk.Label(right, text="", bg=BG, fg=ERR, wraplength=480,
+                                    justify="left", font=("Microsoft YaHei UI", 9))
+        self.status.pack(anchor="w", pady=(6, 0))
         self.install_status = self.status
         install_entry.focus_set()
         install_entry.bind("<Return>", lambda _e: self._verify())
         permanent_entry.bind("<Return>", lambda _e: self._verify())
         self.install_code_var.trace_add("write", self._auto_gate_changed)
         self.permanent_var.trace_add("write", self._auto_gate_changed)
-        # 窗口真正激活后再强制聚焦验证码输入框，避免焦点落到永久码输入框。
         self._focus_after = self.root.after(100, self._focus_code_entry)
         self.root.bind("<Map>", self._focus_code_entry, add="+")
         self._fit_gate_window()
@@ -639,15 +723,15 @@ class InstallerUI:
             scaling = float(self.root.tk.call("tk", "scaling"))
             # 100%/125% 下 690 已能完整显示（底部按钮先占位）；只有 150% 字体
             # 明显变大时才按内容撑高，避免在 768p 屏幕上把窗口顶出屏幕。
-            need_w = max(780, int(self.root.winfo_reqwidth()))
-            need_h = 710 if scaling <= 1.75 else max(710, int(self.root.winfo_reqheight()))
+            need_w = max(860, int(self.root.winfo_reqwidth()))
+            need_h = 580 if scaling <= 1.75 else max(580, int(self.root.winfo_reqheight()))
             screen_w = int(self.root.winfo_screenwidth())
             screen_h = int(self.root.winfo_screenheight())
-            width = min(need_w, max(780, screen_w - 60))
-            height = min(need_h, max(660, screen_h - 100))
+            width = min(need_w, max(820, screen_w - 60))
+            height = min(need_h, max(540, screen_h - 100))
             self.root.geometry(f"{width}x{height}")
         except Exception:
-            self.root.geometry("780x710")
+            self.root.geometry("860x580")
 
     def _refresh_gate_hint(self) -> None:
         """底部动态码提示：默认只显示倒计时，避免把第二因素直接展示给安装者。
@@ -806,11 +890,14 @@ class InstallerUI:
 
     def _progress_page(self) -> None:
         self._clear()
-        outer = self.tk.Frame(self.root, bg=BG)
-        outer.pack(fill="both", expand=True, padx=34, pady=18)
-        self._header(outer)
+        shell = self.tk.Frame(self.root, bg=BG)
+        shell.pack(fill="both", expand=True)
+        self._brand_panel(shell, step=2)
+        self.tk.Frame(shell, bg="#232C38", width=1).pack(side="left", fill="y")
+        outer = self.tk.Frame(shell, bg=BG)
+        outer.pack(side="left", fill="both", expand=True, padx=34, pady=28)
         self.tk.Label(outer, text="正在安装", bg=BG, fg=TEXT,
-                      font=("Microsoft YaHei UI", 16, "bold")).pack(anchor="w", pady=(10, 2))
+                      font=("Microsoft YaHei UI", 18, "bold")).pack(anchor="w", pady=(10, 4))
         self.tk.Label(outer, text="验证通过，正在写入程序并完成授权，请稍候。",
                       bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(anchor="w", pady=(0, 12))
         self._progress_value = 0
@@ -931,24 +1018,27 @@ class InstallerUI:
     def _success_page(self, result: dict) -> None:
         self._clear()
         activated = self.gate_mode == "permanent"
-        outer = self.tk.Frame(self.root, bg=BG)
-        outer.pack(fill="both", expand=True, padx=34, pady=20)
-        self._header(outer)
+        shell = self.tk.Frame(self.root, bg=BG)
+        shell.pack(fill="both", expand=True)
+        self._brand_panel(shell, step=3)
+        self.tk.Frame(shell, bg="#232C38", width=1).pack(side="left", fill="y")
+        outer = self.tk.Frame(shell, bg=BG)
+        outer.pack(side="left", fill="both", expand=True, padx=34, pady=28)
         self.tk.Label(outer, text="安装完成，正在启动程序…", bg=BG, fg=TEXT,
-                      font=("Microsoft YaHei UI", 15, "bold")).pack(anchor="w", pady=(16, 4))
+                      font=("Microsoft YaHei UI", 18, "bold")).pack(anchor="w", pady=(16, 4))
         self.status = self.tk.Label(outer, text=f"已安装到：{result['target']}", bg=BG, fg=MUTED,
-                                    justify="left", wraplength=700,
+                                    justify="left", wraplength=500,
                                     font=("Microsoft YaHei UI", 9))
-        self.status.pack(anchor="w", pady=(0, 10))
+        self.status.pack(anchor="w", pady=(0, 12))
         self.tk.Label(
             outer,
             text=("本机已永久激活，启动后直接进入软件。" if activated else
                   "安装验证已完成，首次启动会直接进入软件。\n"
                   "关闭软件后再次启动，需要重新输入验证码。\n"
                   "人脸合成模型已随安装包写入本机，无需联网下载；\n"
-                  "Ollama 与 Ollama 下载的大语言模型不随包，需要时在设置页安装。"),
+                  "基础分析 AI（Qwen3-VL-2B）与本地生成型大模型按需下载，不随包。"),
             bg=BG, fg=TEXT, justify="left", font=("Microsoft YaHei UI", 10)
-        ).pack(anchor="w", pady=(0, 14))
+        ).pack(anchor="w", pady=(0, 16))
         button_row = self.tk.Frame(outer, bg=BG)
         button_row.pack(anchor="w")
         self._start_button = self.tk.Button(

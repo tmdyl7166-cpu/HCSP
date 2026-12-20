@@ -2,17 +2,18 @@
 from __future__ import annotations
 
 import time
+import zlib
 from pathlib import Path
 
 import cv2
-from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFontMetrics
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QFontMetrics, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox,
-    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
-    QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
-    QSpinBox, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QListWidget,
+    QListWidgetItem, QMessageBox, QLineEdit, QPlainTextEdit, QProgressBar,
+    QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QTabWidget,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..ai import llama_cpp_client
@@ -20,7 +21,7 @@ from ..core import (ai_presets, cache, gpu, hardware, health, image_ai,
                     model_download, models)
 from ..core.faces import FaceDetector
 from ..core.media import imread_unicode, imwrite_unicode, probe
-from ..core.paths import LOGS_DIR, MODELS_DIR, OUTPUTS_DIR, display_text
+from ..core.paths import LOGS_DIR, MODELS_DIR, OUTPUTS_DIR, TEMP_DIR, display_text
 from ..core.realtime import FrameStats, LiveSwapper, VirtualCamera
 from ..core.settings import settings
 from ..core.support import friendly_error
@@ -235,6 +236,7 @@ class OutputsPage(FitPage):
     def header_actions(self) -> list:
         return [self._btn("打开输出目录", self._open_dir),
                 self._btn("打开选中文件位置", self._open_selected),
+                self._btn("从历史移除", self._delete_selected),
                 self._btn("清理缓存", self._clean_cache)]
 
     def build_body(self) -> None:
@@ -251,6 +253,31 @@ class OutputsPage(FitPage):
         self.cache_hint = ElidedLabel("缓存占用统计中…", "Muted2")
         h.addWidget(self.cache_hint, 1)
         self.body_lay.addWidget(info)
+
+        # v6.2.5：成果页改成“缩略图 + 明细”双视图。
+        # 上半部分是缩略图网格（图片直接读，视频抽一帧做封面），
+        # 下半部分保留原有明细表格，两者选中状态联动。
+        self.detail_hint = ElidedLabel("未选中成果", "Muted2")
+        self.body_lay.addWidget(self.detail_hint)
+
+        split = QSplitter(Qt.Orientation.Vertical)
+        split.setChildrenCollapsible(False)
+        split.setHandleWidth(6)
+
+        self.grid = QListWidget()
+        self.grid.setObjectName("OutputGrid")
+        self.grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.grid.setMovement(QListWidget.Movement.Static)
+        self.grid.setIconSize(QSize(96, 128))
+        self.grid.setGridSize(QSize(150, 168))
+        self.grid.setWordWrap(True)
+        self.grid.setSpacing(4)
+        self.grid.setUniformItemSizes(False)
+        self.grid.setMinimumHeight(150)
+        self.grid.currentItemChanged.connect(self._on_grid_selected)
+        self.grid.itemDoubleClicked.connect(lambda _i: self._preview())
+        split.addWidget(self.grid)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["版本", "类型", "文件", "分辨率", "时间", "备注"])
@@ -269,12 +296,81 @@ class OutputsPage(FitPage):
             self.table.setColumnWidth(col, width)
         self.table.setMinimumHeight(80)
         self.table.itemDoubleClicked.connect(lambda _i: self._preview())
-        self.body_lay.addWidget(self.table, 1)
+        self.table.itemSelectionChanged.connect(self._on_table_selected)
+        split.addWidget(self.table)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 2)
+        self.body_lay.addWidget(split, 1)
 
     def _btn(self, text: str, cb) -> QPushButton:
         b = QPushButton(text)
         b.clicked.connect(cb)
         return b
+
+    # ---- 缩略图网格与明细表联动 ----
+    def _on_grid_selected(self, cur, _prev=None) -> None:
+        """选中缩略图 → 同步明细表选中行并更新说明。"""
+        if cur is None:
+            return
+        path = str(cur.data(Qt.ItemDataRole.UserRole) or "")
+        rows = self.table.selectionModel().selectedRows()
+        row = -1
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, 2)
+            if it is not None and str(it.data(Qt.ItemDataRole.UserRole) or "") == path:
+                row = r
+                break
+        if row >= 0:
+            self.table.blockSignals(True)
+            self.table.selectRow(row)
+            self.table.blockSignals(False)
+        self.detail_hint.setText(str(cur.data(Qt.ItemDataRole.UserRole + 1) or path))
+
+    def _on_table_selected(self) -> None:
+        """选中明细行 → 同步缩略图高亮。"""
+        rows = self.table.selectionModel().selectedRows()
+        if not rows:
+            return
+        path = str(self.table.item(rows[0].row(), 2).data(Qt.ItemDataRole.UserRole) or "")
+        if not path:
+            return
+        for i in range(self.grid.count()):
+            it = self.grid.item(i)
+            if str(it.data(Qt.ItemDataRole.UserRole) or "") == path:
+                self.grid.blockSignals(True)
+                self.grid.setCurrentItem(it)
+                self.grid.blockSignals(False)
+                break
+
+    def _grid_thumb(self, path: str) -> QIcon:
+        """生成缩略图图标：图片直接缩放，视频抽一帧做封面，其余用空白图标。
+
+        视频抽帧耗时，所以按路径缓存到临时目录，避免每次刷新都重新解码。
+        """
+        p = Path(path)
+        if not p.exists():
+            return QIcon()
+        try:
+            suffix = p.suffix.lower()
+            if suffix in (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"):
+                key = f"{zlib.crc32(str(p).encode('utf-8')) & 0xFFFFFFFF:08x}"
+                dst = Path(TEMP_DIR) / "ui_thumbs" / f"{key}.jpg"
+                if not dst.exists():
+                    from ..core.media import make_thumbnail
+                    make_thumbnail(path, dst, at_ratio=0.1, max_w=320)
+                if dst.exists():
+                    pm = QPixmap(str(dst))
+                    if not pm.isNull():
+                        return QIcon(pm.scaled(96, 128, Qt.AspectRatioMode.KeepAspectRatio,
+                                               Qt.TransformationMode.SmoothTransformation))
+                return QIcon()
+            pm = QPixmap(str(p))
+            if pm.isNull():
+                return QIcon()
+            return QIcon(pm.scaled(96, 128, Qt.AspectRatioMode.KeepAspectRatio,
+                                    Qt.TransformationMode.SmoothTransformation))
+        except Exception:
+            return QIcon()
 
     def _open_dir(self) -> None:
         prj = self.mw.project
@@ -286,9 +382,38 @@ class OutputsPage(FitPage):
 
     def _selected_path(self) -> str:
         rows = self.table.selectionModel().selectedRows()
-        if not rows:
-            return ""
-        return str(self.table.item(rows[0].row(), 2).data(Qt.ItemDataRole.UserRole) or "")
+        if rows:
+            it = self.table.item(rows[0].row(), 2)
+            if it is not None:
+                p = str(it.data(Qt.ItemDataRole.UserRole) or "")
+                if p:
+                    return p
+        cur = self.grid.currentItem()
+        if cur is not None:
+            return str(cur.data(Qt.ItemDataRole.UserRole) or "")
+        return ""
+
+    def _delete_selected(self) -> None:
+        """从历史里移除选中记录（不删除硬盘文件）。"""
+        path = self._selected_path()
+        if not path:
+            self.mw.status_message("请先在列表里选中一条成果")
+            return
+        sc = self.mw.scene
+        removed = 0
+        if sc and getattr(sc, "outputs", None):
+            before = len(sc.outputs)
+            sc.outputs = [o for o in sc.outputs if str(o.get("path") or "") != path]
+            removed = before - len(sc.outputs)
+        if removed:
+            try:
+                self.mw.mark_dirty()
+            except Exception:
+                pass
+            self.mw.status_message("已从历史中移除该记录（硬盘文件保留，可在输出目录中查看）")
+        else:
+            self.mw.status_message("该成果来自任务队列，无法从历史移除；请在任务页清理")
+        self.refresh()
 
     def _open_selected(self) -> None:
         path = self._selected_path()
@@ -323,6 +448,8 @@ class OutputsPage(FitPage):
         prj = self.mw.project
         sc = self.mw.scene
         self.table.setRowCount(0)
+        self.grid.clear()
+        self.detail_hint.setText("未选中成果 · 双击缩略图或明细行可预览")
         rows = list(sc.outputs if sc else [])
         seen = {str(o.get("path") or "") for o in rows}
         # 统一队列里已完成的任务也进入历史，保证没有项目/场景时 AI 成果不丢
@@ -350,6 +477,18 @@ class OutputsPage(FitPage):
                     it.setData(Qt.ItemDataRole.UserRole, o.get("path", ""))
                 self.table.setItem(r, c, it)
             self.table.setRowHeight(r, 28)
+            # 缩略图条目：图标 + 名称，UserRole 存路径，UserRole+1 存一行说明
+            path = str(o.get("path") or "")
+            gi = QListWidgetItem(o.get("name", "") or Path(path).name or "—")
+            gi.setData(Qt.ItemDataRole.UserRole, path)
+            gi.setData(Qt.ItemDataRole.UserRole + 1,
+                       f"{vals[0]} · {vals[1]} · {vals[3]} · {vals[4]}")
+            gi.setToolTip(f"{path}\n{vals[5]}" if path else vals[5])
+            # 只给前 24 条生成封面，避免历史很长时刷新变慢
+            if path and self.grid.count() <= 24:
+                gi.setIcon(self._grid_thumb(path))
+            gi.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+            self.grid.addItem(gi)
         for i, w in enumerate([64, 60, 120, 100, 148, 160]):
             self.table.setColumnWidth(i, w)
         total = sum(len(s.outputs) for s in prj.scenes) if prj else 0
@@ -400,11 +539,25 @@ class SettingsPage(BasePage):
     """设置页：只讲人话，不暴露代码与参数细节。"""
 
     def build(self) -> None:
-        area, lay = scroll_host()
-        self.area = area
-        self.v.addWidget(area)
         acts = [self._btn("运行环境自检", self.run_check), self._btn("打开日志文件夹", self.open_logs)]
-        lay.addWidget(page_header("设置", "运行环境与模型配置", acts))
+        # v6.2.5：设置页改成 5 个页签，避免一长条列表找不到入口。
+        # 页头固定在上方不随内容滚动；卡片先放进暂存布局，最后再按页签归位。
+        head_host = QWidget()
+        head_lay = QVBoxLayout(head_host)
+        head_lay.setContentsMargins(T.PAGE_MARGIN_L, T.PAGE_MARGIN_T, T.PAGE_MARGIN_R, 0)
+        head_lay.setSpacing(0)
+        head_lay.addWidget(page_header("设置", "运行环境与模型配置", acts))
+        self.v.addWidget(head_host)
+
+        area, host_lay = scroll_host()
+        self.area = area
+        self.v.addWidget(area, 1)
+        stage = QWidget()
+        stage_lay = QVBoxLayout(stage)
+        stage_lay.setContentsMargins(0, 0, 0, 0)
+        stage_lay.setSpacing(T.PAGE_GAP)
+        host_lay.addWidget(stage)
+        lay = stage_lay
 
         # 运行状态
         self.status_card = Card("运行状态")
@@ -938,7 +1091,7 @@ class SettingsPage(BasePage):
         self.path_card.box.addLayout(self.path_body)
         lay.addWidget(self.path_card)
 
-        cache_card = Card("缓存与磁盘", "处理产生的临时文件超过 30 天会在启动时自动清理，也可以现在手动清")
+        self.cache_card = Card("缓存与磁盘", "处理产生的临时文件超过 30 天会在启动时自动清理，也可以现在手动清")
         self.cache_hint = label("正在统计…", "Muted2", wrap=True)
         rowc = QHBoxLayout()
         rowc.setSpacing(8)
@@ -946,8 +1099,8 @@ class SettingsPage(BasePage):
         btn_cache.clicked.connect(self._clean_cache)
         rowc.addWidget(btn_cache)
         rowc.addStretch(1)
-        cache_card.box.addLayout(rowc)
-        cache_card.box.addWidget(self.cache_hint)
+        self.cache_card.box.addLayout(rowc)
+        self.cache_card.box.addWidget(self.cache_hint)
 
         # 中间产物清理：只动 artifacts_* 与已完成的 resume_*.json，最终结果始终保留
         self.chk_artifacts_clean = QCheckBox("任务完成后自动清理中间产物（保留最终结果）")
@@ -965,20 +1118,20 @@ class SettingsPage(BasePage):
         btn_clean_artifacts = QPushButton("立即清理中间产物")
         btn_clean_artifacts.clicked.connect(self._clean_artifacts)
         rowc2.addWidget(btn_clean_artifacts)
-        cache_card.box.addLayout(rowc2)
+        self.cache_card.box.addLayout(rowc2)
         self.chk_artifacts_clean.toggled.connect(
             lambda _on: self._save_artifacts_settings())
         self.chk_artifacts_clean_on_exit.toggled.connect(
             lambda _on: self._save_artifacts_settings())
-        lay.addWidget(cache_card)
+        lay.addWidget(self.cache_card)
 
-        lic = Card("使用须知")
-        lic.box.addWidget(label(
+        self.lic_card = Card("使用须知")
+        self.lic_card.box.addWidget(label(
             "换脸属于对真实人脸的编辑。请只处理你本人或已获得明确授权的人脸素材；"
             "对外发布合成内容时，建议显著标注“AI 合成”。"
             "换脸模型（inswapper / InsightFace / GFPGAN）标注为非商业研究用途，商用前请自行核查授权。",
             "Muted2", wrap=True))
-        lay.addWidget(lic)
+        lay.addWidget(self.lic_card)
 
         # 技术支持信息（折叠在最后，普通用户无需看）
         self.debug_card = Card("技术支持信息", "遇到问题反馈时，把这段文字发给我们即可")
@@ -989,6 +1142,40 @@ class SettingsPage(BasePage):
         lay.addStretch(1)
         self._worker = None
         self._import_worker = None
+
+        # v6.2.5：把卡片按 5 个页签归位（只挪布局归属，控件与信号都不重建）。
+        # 页签放在同一个滚动容器里：页面级仍是一条纵向滚动条，切换页签不重建控件。
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("SettingsTabs")
+        self.tabs.setDocumentMode(True)
+        self._tab_lays: list[QVBoxLayout] = []
+        groups = (
+            ("运行与健康", ("status_card", "health_card")),
+            ("模型与 AI", ("model_card", "llama_card", "image_ai_card", "version_card")),
+            ("画质与性能", ("perf_card", "quality_card")),
+            ("电脑与显示", ("device_card", "frame_card", "ai_card")),
+            ("文件与支持", ("path_card", "cache_card", "lic_card", "debug_card")),
+        )
+        for title, names in groups:
+            page = QWidget()
+            tl = QVBoxLayout(page)
+            tl.setContentsMargins(0, 0, 0, 0)
+            tl.setSpacing(T.PAGE_GAP)
+            self.tabs.addTab(page, title)
+            self._tab_lays.append(tl)
+            for name in names:
+                w = getattr(self, name, None)
+                if w is None:
+                    continue
+                lay.removeWidget(w)
+                tl.addWidget(w)
+            tl.addStretch(1)
+        # 页签直接挂到滚动容器布局：stage 只是卡片暂存容器，稍后会销毁；
+        # 若把页签加进 stage 再销毁 stage，会把整个设置页内容一起从控件树上摘掉。
+        host_lay.addWidget(self.tabs)
+        # 暂存布局不再需要
+        stage.setParent(None)
+        stage.deleteLater()
 
     # ------------------------------------------------------------------
     def _btn(self, text: str, cb) -> QPushButton:

@@ -84,6 +84,23 @@ ENCODING_HINT = ("请求里有无法放进 HTTP 请求头的字符（常见原�
                  "全角字符或零宽空格，或接口地址里含中文）；请重新粘贴纯英文/数字/半角符号的密钥后重试")
 
 
+# 厂商品牌名（界面展示用）：内部编号 YL1API… 对外应显示真实服务商品牌
+VENDOR_NAMES = {
+    "vidu": "Vidu",
+    "gemini": "Google Gemini",
+    "gpt": "OpenAI GPT",
+    "alibaba": "阿里云 MaaS",
+}
+
+# 按钮等窄位置使用的短名
+VENDOR_SHORT = {
+    "vidu": "Vidu",
+    "gemini": "Gemini",
+    "gpt": "GPT",
+    "alibaba": "阿里 MaaS",
+}
+
+
 @dataclass(frozen=True)
 class ApiImageAI:
     key: str            # 设置键：YL1API / YL2API / YL3API / YL4API
@@ -98,8 +115,18 @@ class ApiImageAI:
     docs_url: str = ""
 
     @property
+    def vendor_name(self) -> str:
+        """服务商品牌名（界面直接展示厂商，而不是只显示内部编号）。"""
+        return VENDOR_NAMES.get(self.provider, self.provider)
+
+    @property
+    def vendor_short(self) -> str:
+        """窄按钮用的短名。"""
+        return VENDOR_SHORT.get(self.provider, self.provider)
+
+    @property
     def display(self) -> str:
-        return f"{self.label}（{self.provider} 接口）"
+        return f"{self.label} · {self.vendor_name}"
 
 
 API_TYPES: tuple[ApiImageAI, ...] = (
@@ -641,6 +668,7 @@ def api_status() -> dict[str, dict]:
         out[item.key] = {
             "label": item.label,
             "provider": item.provider,
+            "vendor": item.vendor_name,
             "activated": is_api_activated(item.key),
             "verified": is_api_verified(item.key),
             "masked": masked_key(item.key),

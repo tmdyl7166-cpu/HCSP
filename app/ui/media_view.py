@@ -191,13 +191,17 @@ class CanvasBox(QWidget):
 
 
 class FrameCanvas(QWidget):
-    """按统一规格画框显示一帧，支持缩放、人脸框叠加与提示条。"""
+    """按统一规格画框显示一帧，支持缩放、人脸框叠加、提示条与文件拖入。"""
+
+    fileDropped = Signal(str)
 
     def __init__(self, placeholder: str = "等待导入素材", parent=None,
                  min_height: int = 220, show_stage_hint: bool = True,
                  role: str = "main"):
         super().__init__(parent)
         self.setStyleSheet(EMPTY_STYLE)
+        self.setAcceptDrops(True)
+        self._drag_over = False
         self._pix: QPixmap | None = None
         self._frame: np.ndarray | None = None
         self._placeholder = placeholder
@@ -226,6 +230,38 @@ class FrameCanvas(QWidget):
         if self._stage_fill:
             self.setMinimumSize(80, 60)
         self.update()
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            self._set_drag_over(True)
+            return
+        super().dragEnterEvent(event)
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self._set_drag_over(False)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        urls = event.mimeData().urls()
+        self._set_drag_over(False)
+        if urls:
+            path = urls[0].toLocalFile()
+            if path:
+                self.fileDropped.emit(path)
+                event.acceptProposedAction()
+                return
+        super().dropEvent(event)
+
+    def _set_drag_over(self, on: bool) -> None:
+        on = bool(on)
+        if on == self._drag_over:
+            return
+        self._drag_over = on
+        self.update()
+
+    def is_drag_over(self) -> bool:
+        return bool(self._drag_over)
 
     def stage_fill(self) -> bool:
         return bool(self._stage_fill)
@@ -369,6 +405,7 @@ class FrameCanvas(QWidget):
             self._draw_placeholder(p)
             if self._banner:
                 self._draw_banner(p, stage, self._banner)
+            self._draw_drop_hint(p, rect)
             return
 
         target, source, scale = self._layout(stage)
@@ -438,6 +475,26 @@ class FrameCanvas(QWidget):
         if self._banner:
             self._draw_banner(p, stage, self._banner)
 
+        self._draw_drop_hint(p, rect)
+
+    def _draw_drop_hint(self, p: QPainter, rect: QRectF) -> None:
+        """文件拖到画布上方时的落点提示（v6.2.5）。"""
+        if not self._drag_over:
+            return
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(theme.ACCENT), 2, Qt.PenStyle.DashLine))
+        p.drawRoundedRect(rect.adjusted(1, 1, -1, -1), 10, 10)
+        text = "松开即可导入"
+        p.setFont(QFont(theme.FONT_FAMILY, 10, QFont.Weight.DemiBold))
+        fm = p.fontMetrics()
+        w = min(max(60.0, rect.width() - 24), fm.horizontalAdvance(text) + 28)
+        box = QRectF(rect.center().x() - w / 2, rect.center().y() - 16, w, 32)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(108, 139, 255, 235))
+        p.drawRoundedRect(box, 8, 8)
+        p.setPen(QColor("#0B1020"))
+        p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
     def _draw_banner(self, p: QPainter, rect, text: str) -> None:
         p.setFont(QFont(theme.FONT_FAMILY, 9, QFont.Weight.DemiBold))
         fm = p.fontMetrics()
@@ -449,6 +506,127 @@ class FrameCanvas(QWidget):
         p.drawRoundedRect(box, 8, 8)
         p.setPen(QColor("#1A1200"))
         p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
+
+class BeforeAfterCanvas(QWidget):
+    """原图 / 合成结果拖拽滑动对比画布（Before / After Split View）。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumHeight(180)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setCursor(Qt.CursorShape.SplitHCursor)
+        self._before: QPixmap | None = None
+        self._after: QPixmap | None = None
+        self._split: float = 0.5
+        self._dragging = False
+        self._b_label = "原图"
+        self._a_label = "合成结果"
+
+    def set_labels(self, before: str = "", after: str = "") -> None:
+        if before:
+            self._b_label = before
+        if after:
+            self._a_label = after
+        self.update()
+
+    def set_frames(self, before: np.ndarray | None, after: np.ndarray | None) -> None:
+        self._before = QPixmap.fromImage(bgr_to_qimage(before)) if before is not None else None
+        self._after = QPixmap.fromImage(bgr_to_qimage(after)) if after is not None else None
+        self.update()
+
+    def set_split(self, ratio: float) -> None:
+        self._split = max(0.02, min(0.98, float(ratio)))
+        self.update()
+
+    def split(self) -> float:
+        return float(self._split)
+
+    def is_empty(self) -> bool:
+        return ((self._before is None or self._before.isNull())
+                and (self._after is None or self._after.isNull()))
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dragging = True
+            self._update_split(event.position().x())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._dragging:
+            self._update_split(event.position().x())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        self._dragging = False
+        super().mouseReleaseEvent(event)
+
+    def _update_split(self, x: float) -> None:
+        w = max(1, self.width())
+        self.set_split(x / w)
+
+    @staticmethod
+    def _fit_rect(pix: QPixmap, rect: QRectF) -> QRectF:
+        """按比例放进画布并居中（原图与结果尺寸不一致时不拉伸）。"""
+        sc = min(rect.width() / max(1, pix.width()), rect.height() / max(1, pix.height()))
+        dw, dh = pix.width() * sc, pix.height() * sc
+        return QRectF(rect.x() + (rect.width() - dw) / 2,
+                      rect.y() + (rect.height() - dh) / 2, dw, dh)
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = QRectF(self.rect().adjusted(1, 1, -1, -1))
+        p.setBrush(QColor("#070A0F"))
+        p.setPen(QPen(QColor(theme.BORDER_SOFT), 1))
+        p.drawRoundedRect(rect, 10, 10)
+        before = self._before if (self._before is not None and not self._before.isNull()) else None
+        after = self._after if (self._after is not None and not self._after.isNull()) else None
+        if before is None and after is None:
+            p.setPen(QColor(theme.MUTED_2))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "合成完成后可在此左右拖动对比原图与结果")
+            return
+        dest_b = self._fit_rect(before, rect) if before is not None else None
+        dest_a = self._fit_rect(after, rect) if after is not None else None
+        ref = dest_a or dest_b
+        sx = ref.x() + ref.width() * self._split
+        top, bottom = ref.top(), ref.bottom()
+
+        if before is not None and dest_b is not None:
+            p.save()
+            p.setClipRect(QRectF(dest_b.x(), dest_b.y(),
+                                 max(0.0, sx - dest_b.x()), dest_b.height()))
+            p.drawPixmap(dest_b, before, QRectF(before.rect()))
+            p.restore()
+        if after is not None and dest_a is not None:
+            p.save()
+            p.setClipRect(QRectF(sx, dest_a.y(),
+                                 max(0.0, dest_a.right() - sx), dest_a.height()))
+            p.drawPixmap(dest_a, after, QRectF(after.rect()))
+            p.restore()
+
+        p.setPen(QPen(QColor("#E8EEF8"), 2))
+        p.drawLine(int(sx), int(top), int(sx), int(bottom))
+        cy = ref.center().y()
+        p.setBrush(QColor("#6C8BFF"))
+        p.setPen(QPen(QColor("#FFFFFF"), 1.5))
+        p.drawEllipse(QRectF(sx - 11, cy - 11, 22, 22))
+        p.setPen(QPen(QColor("#0B1020"), 1.8))
+        p.drawText(QRectF(sx - 11, cy - 11, 22, 22), Qt.AlignmentFlag.AlignCenter, "↔")
+
+        p.setFont(QFont(theme.FONT_FAMILY, 9, QFont.Weight.DemiBold))
+        p.setPen(QColor("#E8EEF8"))
+        if sx - ref.x() > 46:
+            p.drawText(QRectF(ref.x() + 8, ref.y() + 8, 80, 20),
+                       Qt.AlignmentFlag.AlignLeft, self._b_label)
+        if ref.right() - sx > 68:
+            p.drawText(QRectF(ref.right() - 88, ref.y() + 8, 80, 20),
+                       Qt.AlignmentFlag.AlignRight, self._a_label)
 
 
 class CompareCanvas(QWidget):
@@ -528,7 +706,7 @@ class PreviewArea(QWidget):
     requestParams = Signal()
     snapshotRequested = Signal()
 
-    TABS = ("输入素材", "合成预览", "最终输出", "原始对比")
+    TABS = ("输入素材", "合成预览", "最终输出", "原始对比", "滑动对比")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -577,8 +755,12 @@ class PreviewArea(QWidget):
         self.canvas_preview = FrameCanvas("合成预览将在此显示")
         self.canvas_output = FrameCanvas("尚未生成正式输出")
         self.canvas_compare = CompareCanvas()
+        # v6.2.5：原图 / 结果 拖拽滑动对比（与 AR 页同一组件）
+        self.canvas_before_after = BeforeAfterCanvas()
+        self.canvas_before_after.set_labels("原图", "合成结果")
         for name, w in zip(self.TABS, (self.canvas_input, self.canvas_preview,
-                                       self.canvas_output, self.canvas_compare)):
+                                       self.canvas_output, self.canvas_compare,
+                                       self.canvas_before_after)):
             page = QWidget()
             pl = QVBoxLayout(page)
             pl.setContentsMargins(8, 8, 8, 8)
@@ -695,10 +877,12 @@ class PreviewArea(QWidget):
             self.canvas_output.clear("尚未生成正式输出")
             self.canvas_output.set_tag("")
             self.canvas_compare.set_frames(None, None)
+            self.canvas_before_after.set_frames(None, None)
         if not target:
             for c in (self.canvas_input, self.canvas_preview):
                 c.clear("导入目标素材后在此预览")
                 c.set_banner("")
+            self.canvas_before_after.set_frames(None, None)
             self.scene_label.setText("未选择场景")
             self._set_transport_enabled(False)
             return
@@ -720,6 +904,7 @@ class PreviewArea(QWidget):
             self.canvas_input.set_frame(frame)
             self.canvas_preview.set_frame(frame)
             self.canvas_compare.set_frames(frame, frame)
+            self.canvas_before_after.set_frames(frame, None)
             self.seek.setRange(0, max(0, self.reader.frame_count - 1))
             self.seek.setValue(0)
             self._update_time()
@@ -732,6 +917,7 @@ class PreviewArea(QWidget):
             self.canvas_input.set_frame(frame)
             self.canvas_preview.set_frame(frame)
             self.canvas_compare.set_frames(frame, frame)
+            self.canvas_before_after.set_frames(frame, None)
             self.canvas_input.set_caption(f"{frame.shape[1]}×{frame.shape[0]}" if frame is not None else "")
             self.canvas_preview.set_caption(self.canvas_input._caption)
             self.seek.setRange(0, 0)
@@ -779,6 +965,12 @@ class PreviewArea(QWidget):
     def _frame_cache(self) -> np.ndarray | None:
         return getattr(self, "_last_frame", None)
 
+    def _compare_before(self) -> np.ndarray | None:
+        """滑动对比里的「原图」：静态图取目标图，视频取当前预览帧。"""
+        if self._img_frame is not None:
+            return self._img_frame
+        return self._frame_cache
+
     def set_banner(self, text: str) -> None:
         self._banner = text
         self.canvas_preview.set_banner(text)
@@ -811,6 +1003,8 @@ class PreviewArea(QWidget):
             self.canvas_output.set_fit_mode(None)
         self.canvas_output.set_frame(frame)
         self.canvas_output.set_tag(tag)
+        # v6.2.5：滑动对比——左边是目标素材原图，右边是刚生成的输出
+        self.canvas_before_after.set_frames(self._compare_before(), frame)
         cap_text = f"{info.width}×{info.height}"
         if info.kind == "video":
             cap_text += f" · {info.duration:.1f}s · {info.fps:.2f}fps"
@@ -958,6 +1152,8 @@ class PreviewArea(QWidget):
         if index == 3:
             self._render_compare()
         if index == 2 and self._output_path:
+            self.show_output(self._output_path, self._output_tag)
+        if index == 4 and self._output_path and self.canvas_before_after.is_empty():
             self.show_output(self._output_path, self._output_tag)
 
     def _capture_frame(self) -> np.ndarray | None:

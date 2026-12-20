@@ -152,9 +152,79 @@ class Card(QFrame):
         self._density_pad = (int(pad_v), int(pad_h))
         self.box.setContentsMargins(int(pad_h), int(pad_v), int(pad_h), int(pad_v))
         self.box.setSpacing(int(gap))
+        # 运行期改内边距/间距后，父布局里的 QWidgetItem 仍缓存旧的最小尺寸，
+        # 不主动失效的话滚动区会按旧高度算出多余滚动条。
+        self.box.invalidate()
+        self.updateGeometry()
 
     def add_stretch(self, stretch: int = 1) -> None:
         self.box.addStretch(stretch)
+
+
+class DropCard(Card):
+    """整张卡片都能接收文件拖入（v6.2.5）。
+
+    - 拖入时边框高亮（QSS：``QFrame#Card[dragActive="true"]``）；
+    - 松手后发出 ``fileDropped(path)``，由页面决定怎么处理；
+    - ``accept`` 传逗号分隔的扩展名（如 ``"jpg,png,mp4"``），为空则不限制。
+    """
+
+    fileDropped = Signal(str)
+
+    def __init__(self, title: str = "", subtitle: str = "", parent: QWidget | None = None,
+                 accept: str = ""):
+        super().__init__(title, subtitle, parent)
+        self._accept = {e.strip().lower().lstrip(".")
+                        for e in str(accept or "").split(",") if e.strip()}
+        self._drag_over = False
+        self.setAcceptDrops(True)
+
+    def _first_path(self, event) -> str:
+        md = event.mimeData()
+        if md is None or not md.hasUrls():
+            return ""
+        for url in md.urls():
+            path = url.toLocalFile()
+            if not path:
+                continue
+            if self._accept and Path(path).suffix.lower().lstrip(".") not in self._accept:
+                continue
+            return path
+        return ""
+
+    def _set_drag_over(self, on: bool) -> None:
+        on = bool(on)
+        if on == self._drag_over:
+            return
+        self._drag_over = on
+        self.setProperty("dragActive", on)
+        style = self.style()
+        style.unpolish(self)
+        style.polish(self)
+        self.update()
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if self._first_path(event):
+            event.acceptProposedAction()
+            self._set_drag_over(True)
+            return
+        super().dragEnterEvent(event)
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self._set_drag_over(False)
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        path = self._first_path(event)
+        self._set_drag_over(False)
+        if path:
+            event.acceptProposedAction()
+            self.fileDropped.emit(path)
+            return
+        super().dropEvent(event)
+
+    def is_drag_over(self) -> bool:
+        return bool(self._drag_over)
 
 
 def field_pair(text: str, widget: QWidget, label_width: int = 96) -> QWidget:
@@ -224,7 +294,7 @@ class Pill(QLabel):
             self.setText(text)
         self.setStyleSheet(
             f"color:{fg}; background:{bg}; border-radius:10px;"
-            f"padding:2px 9px; font-size:11px; font-weight:600;")
+            f"padding:2px 9px; font-size:12px; font-weight:600;")
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
 
@@ -485,8 +555,10 @@ class PathRow(RowBase):
         super().__init__(name, parent)
         self._mode = mode
         self._filter = filter_text
+        self.setAcceptDrops(True)
         self.edit = QLineEdit(value)
-        self.edit.setPlaceholderText("默认为项目输出目录")
+        self.edit.setAcceptDrops(False)
+        self.edit.setPlaceholderText("默认为项目输出目录（支持拖入文件）")
         self.h.addWidget(self.edit, 1)
         btn = QPushButton("浏览")
         btn.setObjectName("Ghost")
@@ -494,6 +566,22 @@ class PathRow(RowBase):
         btn.clicked.connect(self._browse)
         self.h.addWidget(btn)
         self.edit.textChanged.connect(self.changed)
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+            return
+        super().dragEnterEvent(event)
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        urls = event.mimeData().urls()
+        if urls:
+            path = urls[0].toLocalFile()
+            if path:
+                self.edit.setText(path)
+                event.acceptProposedAction()
+                return
+        super().dropEvent(event)
 
     def _browse(self) -> None:
         if self._mode == "dir":
@@ -572,7 +660,7 @@ class MediaCard(QFrame):
         else:
             self.thumb_label.setText("无缩略图")
             self.thumb_label.setStyleSheet(
-                "background:#0B1017;border-radius:7px;color:#4A5666;font-size:11px;")
+                "background:#0B1017;border-radius:7px;color:#4A5666;font-size:12px;")
 
         name = label(title, "CardTitle")
         name.setToolTip(title)
@@ -622,7 +710,7 @@ class PersonCard(QFrame):
             thumb.setPixmap(thumbnail_pixmap(tpath, 84, 126))
         else:
             thumb.setText("无人脸图")
-        thumb.setStyleSheet("background:#0B1017;border-radius:8px;color:#4A5666;font-size:11px;")
+        thumb.setStyleSheet("background:#0B1017;border-radius:8px;color:#4A5666;font-size:12px;")
         row = QHBoxLayout()
         row.addStretch(1)
         row.addWidget(thumb)
@@ -656,7 +744,7 @@ class PersonCard(QFrame):
 
         self.cb = QCheckBox("选择此人物")
         self.cb.setChecked(selected)
-        self.cb.setStyleSheet("font-size:11px;")
+        self.cb.setStyleSheet("font-size:12px;")
         v.addWidget(self.cb)
         self.cb.toggled.connect(lambda on: self.toggled.emit(self.pid, on))
         self.set_selected(selected)

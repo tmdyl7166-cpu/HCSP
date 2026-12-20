@@ -4,8 +4,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QSizePolicy, QVBoxLayout, QWidget,
+    QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QProgressBar,
+    QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from ..core import branding, help_doc, licensing
@@ -118,8 +118,18 @@ class ActivationDialog(QDialog):
         self.code_edit.setMaxLength(29)
         self.code_edit.setClearButtonEnabled(True)
         self.code_edit.setMinimumHeight(48)
+        self.code_edit.textEdited.connect(self._format_activation_code)
         self.code_edit.returnPressed.connect(self._activate)
-        card_layout.addWidget(self.code_edit)
+        code_row = QHBoxLayout()
+        code_row.setSpacing(8)
+        code_row.addWidget(self.code_edit, 1)
+        self.paste_code_btn = QPushButton("粘贴")
+        self.paste_code_btn.setObjectName("GhostButton")
+        self.paste_code_btn.setMinimumHeight(48)
+        self.paste_code_btn.setFixedWidth(64)
+        self.paste_code_btn.clicked.connect(lambda: self._paste_into(self.code_edit, True))
+        code_row.addWidget(self.paste_code_btn)
+        card_layout.addLayout(code_row)
         hint = QLabel("20 位十六进制，可带连字符，不区分大小写")
         hint.setObjectName("AuthMuted")
         card_layout.addWidget(hint)
@@ -142,6 +152,12 @@ class ActivationDialog(QDialog):
         self.totp_edit.setMinimumHeight(38)
         self.totp_edit.returnPressed.connect(self._temporary)
         temp_row.addWidget(self.totp_edit, 1)
+        self.paste_totp_btn = QPushButton("粘贴")
+        self.paste_totp_btn.setObjectName("GhostButton")
+        self.paste_totp_btn.setMinimumHeight(38)
+        self.paste_totp_btn.setFixedWidth(64)
+        self.paste_totp_btn.clicked.connect(lambda: self._paste_into(self.totp_edit, False))
+        temp_row.addWidget(self.paste_totp_btn)
         self.temp_btn = QPushButton("临时进入")
         self.temp_btn.setMinimumHeight(38)
         self.temp_btn.clicked.connect(self._temporary)
@@ -152,9 +168,18 @@ class ActivationDialog(QDialog):
         temp_hint.setWordWrap(True)
         right.addWidget(temp_hint)
 
+        cd_row = QHBoxLayout()
+        cd_row.setSpacing(8)
+        self.totp_bar = QProgressBar()
+        self.totp_bar.setRange(0, 30)
+        self.totp_bar.setValue(30)
+        self.totp_bar.setTextVisible(False)
+        self.totp_bar.setFixedHeight(4)
+        cd_row.addWidget(self.totp_bar, 1)
         self.totp_countdown = QLabel("")
         self.totp_countdown.setObjectName("AuthMuted")
-        right.addWidget(self.totp_countdown)
+        cd_row.addWidget(self.totp_countdown)
+        right.addLayout(cd_row)
         self._totp_timer = QTimer(self)
         self._totp_timer.setInterval(250)
         self._totp_timer.timeout.connect(self._tick_totp)
@@ -167,7 +192,6 @@ class ActivationDialog(QDialog):
         self.status.setMinimumHeight(40)
         right.addWidget(self.status)
         right.addStretch(1)
-
         bottom = QHBoxLayout()
         self.help_btn = QPushButton("功能说明书")
         self.help_btn.setObjectName("GhostButton")
@@ -183,20 +207,51 @@ class ActivationDialog(QDialog):
 
         root.addWidget(body, 1)
 
+    def _format_activation_code(self, text: str) -> None:
+        """自动按 4 位十六进制分节插入连字符（XXXX-XXXX-XXXX-XXXX-XXXX）。"""
+        raw = "".join(ch for ch in text.upper() if ch.isalnum())[:20]
+        grouped = "-".join(raw[i:i + 4] for i in range(0, len(raw), 4))
+        if grouped != text:
+            self.code_edit.blockSignals(True)
+            self.code_edit.setText(grouped)
+            self.code_edit.setCursorPosition(len(grouped))
+            self.code_edit.blockSignals(False)
+
+    def _paste_into(self, target: QLineEdit, format_code: bool) -> None:
+        text = (QApplication.clipboard().text() or "").strip()
+        if not text:
+            return
+        if format_code:
+            self._format_activation_code(text)
+        else:
+            digits = "".join(ch for ch in text if ch.isdigit())[:6]
+            target.setText(digits)
+        target.setFocus()
+
     def _tick_totp(self) -> None:
-        """实时显示当前 30 秒窗口剩余时间；不展示动态码本身。"""
+        """实时显示当前 30 秒窗口剩余时间与进度条；不展示动态码本身。"""
         left = licensing.totp_seconds_left()
-        self.totp_countdown.setText(f"动态码每 30 秒刷新：剩余 {left} 秒")
-        self.totp_countdown.setStyleSheet("color:#e5534b;" if left <= 5 else "")
+        self.totp_countdown.setText(f"剩余 {left} 秒")
+        if hasattr(self, "totp_bar"):
+            self.totp_bar.setValue(max(0, min(30, int(left))))
+        self.totp_countdown.setStyleSheet("color:#F87171;" if left <= 5 else "")
+
+    def _set_status(self, text: str, kind: str = "info") -> None:
+        """更新底部状态行，并用颜色区分成功/失败/提示。"""
+        self.status.setText(text)
+        self.status.setProperty("kind", kind)
+        # 动态属性变化后必须重新抛光，否则新样式不生效
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
 
     def _fail(self, message: str) -> None:
         """记录一次失败（跨进程累计）；达到上限后锁定 5 分钟并禁用输入。"""
         locked, note = licensing.record_failure()
         self._apply_lock()
         if locked:
-            self.status.setText(note)
+            self._set_status(note, "err")
             return
-        self.status.setText(f"{message}；{note}。")
+        self._set_status(f"{message}；{note}。", "err")
 
     def _apply_lock(self) -> None:
         """按当前锁定状态启用/禁用按钮；锁定时显示剩余时间。"""
@@ -205,7 +260,7 @@ class ActivationDialog(QDialog):
         for widget in (self.activate_btn, self.temp_btn, self.code_edit, self.totp_edit):
             widget.setEnabled(not blocked)
         if blocked:
-            self.status.setText(f"验证失败次数过多，请等待 {format_lock(left)} 后再试。")
+            self._set_status(f"验证失败次数过多，请等待 {format_lock(left)} 后再试。", "err")
 
     def _activate(self) -> None:
         if licensing.locked_seconds():
@@ -213,7 +268,7 @@ class ActivationDialog(QDialog):
             return
         code = self.code_edit.text()
         if not code.strip():
-            self.status.setText("请先输入固定激活码。")
+            self._set_status("请先输入固定激活码。", "err")
             self.code_edit.setFocus()
             return
         ok, msg = licensing.activate(code)
@@ -222,7 +277,7 @@ class ActivationDialog(QDialog):
             return
         licensing.clear_failures()
         self.mode = "permanent"
-        self.status.setText(f"✓ {msg}")
+        self._set_status(f"✓ {msg}", "ok")
         self.accept()
 
     def _temporary(self) -> None:
@@ -237,14 +292,14 @@ class ActivationDialog(QDialog):
             return
         licensing.clear_failures()
         self.mode = "totp"
-        self.status.setText("✓ 验证通过，本次运行已放行。")
+        self._set_status("✓ 验证通过，本次运行已放行。", "ok")
         self.accept()
 
     def _open_manual(self) -> None:
         if help_doc.open_manual():
-            self.status.setText("已在浏览器打开《夜灵 AI Face Studio 功能说明书》。")
+            self._set_status("已在浏览器打开《夜灵 AI Face Studio 功能说明书》。", "ok")
         else:
-            self.status.setText("功能说明书未找到，请检查安装包资源是否完整。")
+            self._set_status("功能说明书未找到，请检查安装包资源是否完整。", "err")
 
 
 def ensure_licensed(parent: QWidget | None = None) -> bool:

@@ -142,7 +142,8 @@ def verify_bundled_assets() -> None:
                 "虚拟摄像头 DLL 哈希不一致（请运行 tools/stamp_vendor_hash.py 重建清单）")
     for rel in ("app/resources/功能说明书.html",
                 "app/resources/certs/AmazonRootCA1.pem",
-                "app/resources/licenses/manifest.json"):
+                "app/resources/licenses/manifest.json",
+                "app/resources/icons/overview.svg"):
         if not (ROOT / rel).is_file():
             problems.append(f"内置资源缺失：{rel}")
 

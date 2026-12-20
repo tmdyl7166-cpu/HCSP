@@ -177,6 +177,11 @@ def run_api_activation(parent, mw, key: str, secret: str, *,
             parent, f"{label} 已激活",
             (res.get("save_message") or "密钥验证通过，已激活") +
             f"\n验证地址：{res.get('endpoint') or ''}\n密钥已加密保存，界面只显示掩码。")
+        try:
+            from . import theme
+            theme.toast(parent, f"{label} 已激活", "ok")
+        except Exception:
+            pass
     else:
         if res.get("ok") and res.get("save_message"):
             msg = "密钥验证通过，但保存失败：" + str(res.get("save_message"))

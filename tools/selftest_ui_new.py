@@ -44,19 +44,24 @@ def main() -> int:
     check("状态栏显示当前版本", win.status_version.text() == f"v{_APP_VER}",
           win.status_version.text())
 
-    # ---- AI 自动合成工作台：5 个窗口 ----
+    # ---- AI 自动合成工作台：5 个功能区 ----
     win.navigate("ai")
     app.processEvents()
     ai = win.page_ai
     check("AI 工作台是独立主页面且可见",
           ai.isVisible() and win.stack.currentWidget() is ai, type(ai).__name__)
     ai_texts = [x.text() for x in ai.findChildren(QLabel)]
-    windows = ("参考照片添加识别窗口", "文字描述输入窗口", "做图 AI 选择列表",
-               "生成方案反馈", "最终效果窗口")
-    check("AI 页 5 个功能窗口齐全",
+    # v6.2.4：卡片标题去掉冗余的「窗口」后缀
+    windows = ("参考照片识别", "文字描述输入", "做图 AI 选择",
+               "生成方案反馈", "最终效果")
+    check("AI 页 5 个功能区齐全",
           all(any(t == x for t in ai_texts) for x in windows),
           " / ".join(x for x in windows if not any(t == x for t in ai_texts)) or "ok")
     check("AI 页有 4 个 API 选项", len(ai.ai_type_buttons) == 4, list(ai.ai_type_buttons))
+    check("AI 页 API 选项显示厂商品牌名",
+          all(any(ch.isalpha() for ch in b.text())
+              for b in ai.ai_type_buttons.values()),
+          " / ".join(b.text() for b in ai.ai_type_buttons.values()))
     check("AI 页有 3 个本地模型选项", len(ai.ai_local_buttons) == 3,
           list(ai.ai_local_buttons))
     check("AI 页每个本地模型都有下载按钮",
@@ -75,13 +80,13 @@ def main() -> int:
           any("版本" in p.toolTip() for p in ai.engine_pills.values()),
           next(iter(ai.engine_pills.values())).toolTip()[:40])
 
-    # ---- AR 自动合成：3 个窗口 + 全自动 ----
+    # ---- AR 自动合成：3 个功能区 + 全自动 ----
     win.navigate("ar")
     app.processEvents()
     ar = win.page_ar
     ar_texts = [x.text() for x in ar.findChildren(QLabel)]
-    ar_windows = ("身份源照片选择窗口", "目标图片/视频选择窗口", "最终合成照片窗口")
-    check("AR 页 3 个功能窗口齐全",
+    ar_windows = ("身份源照片", "目标图片/视频", "最终合成照片")
+    check("AR 页 3 个功能区齐全",
           all(any(t == x for t in ar_texts) for x in ar_windows),
           " / ".join(x for x in ar_windows if not any(t == x for t in ar_texts)) or "ok")
     check("AR 页已移除手动识别/AI优化控件",

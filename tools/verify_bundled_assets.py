@@ -116,7 +116,13 @@ def check_tools() -> None:
           f"{dll.stat().st_size} 字节" if dll.is_file() else "文件缺失")
     for rel in ("app/resources/功能说明书.html",
                 "app/resources/certs/AmazonRootCA1.pem",
-                "app/resources/licenses/manifest.json"):
+                "app/resources/licenses/manifest.json",
+                "app/resources/icons/overview.svg",
+                "app/resources/icons/ai.svg",
+                "app/resources/icons/ar.svg",
+                "app/resources/icons/outputs.svg",
+                "app/resources/icons/camera.svg",
+                "app/resources/icons/settings.svg"):
         path = ROOT / rel
         check(path.is_file(), f"内置资源 {rel}", "存在" if path.is_file() else "文件缺失")
     from app.core import net_ssl
@@ -137,6 +143,11 @@ def check_packaging() -> None:
           "app.spec 收集 imageio-ffmpeg", "已配置")
     check('"vendor" / "obs-virtualcam"' in app_spec, "app.spec 收集虚拟摄像头", "已配置")
     check('"app/resources/certs"' in app_spec, "app.spec 收集根证书", "已配置")
+    check('"app/resources/icons"' in app_spec, "app.spec 收集 SVG 图标", "已配置")
+    check('"PySide6.QtSvg"' in app_spec, "app.spec 收集 QtSvg", "已配置")
+    onedir_spec = (ROOT / "packaging" / "app_onedir.spec").read_text("utf-8")
+    check('"app/resources/icons"' in onedir_spec, "app_onedir.spec 收集 SVG 图标", "已配置")
+    check('"PySide6.QtSvg"' in onedir_spec, "app_onedir.spec 收集 QtSvg", "已配置")
     installer_spec = (ROOT / "packaging" / "installer.spec").read_text("utf-8")
     check('PAYLOAD / "Models"' in installer_spec, "installer.spec 收集 Models", "已配置")
 

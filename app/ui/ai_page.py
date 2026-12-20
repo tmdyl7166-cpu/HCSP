@@ -27,7 +27,8 @@ from ..core.settings import settings
 from ..core.support import button_guard, require_model_ready
 from ..engines import registry
 from . import layout_tokens as T
-from .common import Card, ElidedLabel, PathRow, Pill, label
+from . import theme
+from .common import Card, DropCard, ElidedLabel, PathRow, Pill, label
 from .media_view import CanvasBox, FrameCanvas, PreviewArea
 from .pages import BasePage, page_header
 from .studio import StudioActionBar, StudioShell, rail_host
@@ -311,9 +312,11 @@ class AiPage(BasePage):
         self.right_lay.setSpacing(T.CARD_GAP)
         self._three_col: bool | None = None
 
-        # ---- 窗口 1：参考照片添加识别窗口 ----
-        self.ref_card = Card("参考照片添加识别窗口")
-        self.prev_source = FrameCanvas("还没有参考照片", min_height=72, role="thumb")
+        # ---- 卡片 1：参考照片识别 ----
+        self.ref_card = DropCard("参考照片识别", accept="jpg,jpeg,png,webp,bmp")
+        self.ref_card.fileDropped.connect(self._drop_source)
+        self.prev_source = FrameCanvas("还没有参考照片（可把图片拖到这里）", min_height=72, role="thumb")
+        self.prev_source.fileDropped.connect(self._drop_source)
         self.prev_source_box = CanvasBox(self.prev_source, max_w=56, max_h=84, thumb=True)
         ref_row = QHBoxLayout()
         ref_row.setSpacing(8)
@@ -328,8 +331,8 @@ class AiPage(BasePage):
         self.ref_hint.hide()
         self.input_lay.addWidget(self.ref_card)
 
-        # ---- 窗口 2：文字描述输入窗口 ----
-        self.need_card = Card("文字描述输入窗口")
+        # ---- 卡片 2：文字描述输入 ----
+        self.need_card = Card("文字描述输入")
         self.req = QLineEdit()
         self.req.setPlaceholderText("例如：自然换脸，不要太假")
         self.need_card.box.addWidget(self.req)
@@ -351,28 +354,26 @@ class AiPage(BasePage):
         self.need_card.box.addLayout(row)
         self.input_lay.addWidget(self.need_card)
 
-        # ---- 窗口 3：做图 AI 选择列表（7 个选项，紧凑排布）----
-        self.ai_select_card = Card("做图 AI 选择列表")
+        # ---- 卡片 3：做图 AI 选择（API 4 个 + 本地模型）----
+        self.ai_select_card = Card("做图 AI 选择")
         self.ai_select_layout = self.ai_select_card.box
         self.ai_select_layout.setSpacing(6)
 
-        # v6.2.3：API 接口类型改为 2 列网格（YL1/YL2 一行、YL3/YL4 一行）。
-        # 4 个按钮若排一行（4×70+间距≈292）会把左栏最小宽度撑过最小窗口下的可用宽，
-        # 2 列后最宽一行只有 2×70+4=144，左栏在 1120×720 仍不横向滚动。
-        # 第 3 列放「做图 AI 就绪状态」单行省略标签（不参与最小宽度竞争），
-        # 这样新增一行按钮不会额外增加卡片高度（1024×640 左栏仍无纵向滚动）。
+        # v6.2.4：API 接口类型仍为 2 列网格，但按钮改为「厂商名 + 内部编号」，
+        # 字号提升到 12px、按钮加宽到 92px（此前 70px + 11px 字体几乎看不清）。
+        # 最宽一行 2×92+4=188，左栏最小宽度 272 时仍不横向滚动。
         self.ai_type_buttons: dict[str, QPushButton] = {}
         api_row = QGridLayout()
         api_row.setContentsMargins(0, 0, 0, 0)
-        api_row.setHorizontalSpacing(4)
-        api_row.setVerticalSpacing(2)
+        api_row.setHorizontalSpacing(6)
+        api_row.setVerticalSpacing(4)
         for index, item in enumerate(image_ai.api_types()):
-            btn = QPushButton(item.label)
-            btn.setToolTip(f"{item.label}（{item.provider} 接口）：{item.note}")
+            btn = QPushButton(item.vendor_short)
+            btn.setToolTip(f"{item.label} · {item.vendor_name} 接口：{item.note}")
             btn.setCheckable(True)
-            btn.setFixedHeight(24)
-            btn.setFixedWidth(70)
-            btn.setStyleSheet("padding: 2px 2px; font-size: 11px;")
+            btn.setFixedHeight(28)
+            btn.setFixedWidth(92)
+            btn.setStyleSheet("padding: 2px 4px; font-size: 12px;")
             btn.clicked.connect(lambda _=False, key=item.key: self._on_ai_type_selected(key))
             api_row.addWidget(btn, index // 2, index % 2)
             self.ai_type_buttons[item.key] = btn
@@ -409,6 +410,12 @@ class AiPage(BasePage):
         key_row.addWidget(self.btn_api_activate)
         key_row.addWidget(self.btn_api_endpoint)
         key_lay.addLayout(key_row)
+        # v6.2.4：激活失败原因直接在密钥行下方内联显示（红色小字），
+        # 不用只靠弹窗——弹窗关闭后用户就找不到失败原因了。
+        self.api_error = label("", "Muted2", wrap=True)
+        self.api_error.setStyleSheet("color:#F87171;font-size:12px;")
+        self.api_error.hide()
+        key_lay.addWidget(self.api_error)
         self.ai_select_layout.addWidget(self.api_key_box)
         # 兼容对象：接口地址 / 模型输入（不在界面常驻，由「接口设置…」弹窗修改）
         self.api_base_edit = QLineEdit()
@@ -431,7 +438,7 @@ class AiPage(BasePage):
             btn.setToolTip(f"{item.label}：{item.components_text}｜{item.note}")
             btn.setCheckable(True)
             btn.setMinimumHeight(24)
-            btn.setStyleSheet("padding: 2px 4px; font-size: 11px;")
+            btn.setStyleSheet("padding: 2px 4px; font-size: 12px;")
             btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_selected(key))
             dbtn = QPushButton("下载")
@@ -447,7 +454,7 @@ class AiPage(BasePage):
 
         self.right_lay.addWidget(self.ai_select_card)
 
-        # ---- 窗口 4：生成方案反馈 ----
+        # ---- 卡片 4：生成方案反馈 ----
         self.plan_card = Card("生成方案反馈")
         self.plan_human = ElidedLabel("还没有方案", "PageSub")
         self.plan_card.box.addWidget(self.plan_human)
@@ -540,10 +547,15 @@ class AiPage(BasePage):
         eng_grid = QGridLayout()
         eng_grid.setHorizontalSpacing(T.SPACE_XS)
         eng_grid.setVerticalSpacing(T.SPACE_XS)
+        self._eng_grid = eng_grid
         eng_grid.addWidget(label("引擎状态", "Muted2"), 0, 0)
         for i, d in enumerate(registry.describe_all()):
             pill = Pill(d["name"], "warn" if (d.get("blocked") or not d["available"]) else "ok")
             pill.setToolTip(self._engine_tooltip(d))
+            # 胶囊文字不能反过来决定栏宽：三栏时右栏最宽 320px、最小左栏 272px，
+            # 3 列网格每列只有 77~96px，文字过长会把卡片撑出横向滚动。
+            pill.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            pill.setMinimumWidth(0)
             self.engine_pills[d["id"]] = pill
             idx = i + 1
             eng_grid.addWidget(pill, idx // 3, idx % 3)
@@ -556,8 +568,10 @@ class AiPage(BasePage):
         self.right_lay.addStretch(1)
 
         # ---- 目标素材（输入，挂在左栏 Tab「输入」第三张卡）----
-        self.target_card = Card("目标素材（可选）")
-        self.target_thumb = FrameCanvas("目标首帧", min_height=72, role="thumb")
+        self.target_card = DropCard("目标素材（可选）", accept="jpg,jpeg,png,webp,bmp,mp4,mov,mkv,avi,webm")
+        self.target_card.fileDropped.connect(self._drop_target)
+        self.target_thumb = FrameCanvas("目标首帧（可拖入图片/视频）", min_height=72, role="thumb")
+        self.target_thumb.fileDropped.connect(self._drop_target)
         self.target_thumb_box = CanvasBox(self.target_thumb, max_w=56, max_h=84, thumb=True)
         target_row = QHBoxLayout()
         target_row.setSpacing(8)
@@ -572,7 +586,7 @@ class AiPage(BasePage):
         self.input_lay.addWidget(self.target_card)
         self.input_lay.addStretch(1)
 
-        # ---- 窗口 5：最终效果窗口（中央舞台）----
+        # ---- 卡片 5：最终效果（中央舞台）----
         self.stage_preview = PreviewArea()
         self.stage_preview.setMinimumHeight(0)
         # AI 工作台的素材和结果可能是横图/任意比例；统一画框仍用于确定
@@ -580,6 +594,8 @@ class AiPage(BasePage):
         self.stage_preview.set_display_fit("fit")
         self.prev_target = self.stage_preview.canvas_input
         self.res_img = self.stage_preview.canvas_output
+        # v6.2.5：舞台「输入素材」画框也接受拖入（等价于把文件拖到目标素材卡）
+        self.prev_target.fileDropped.connect(self._drop_target)
         stage = QWidget()
         sv = QVBoxLayout(stage)
         sv.setContentsMargins(0, 0, 0, 0)
@@ -587,7 +603,7 @@ class AiPage(BasePage):
         stage_head = QHBoxLayout()
         stage_head.setContentsMargins(0, 0, 0, 0)
         stage_head.setSpacing(T.SPACE_S)
-        stage_head.addWidget(label("最终效果窗口", "CardTitle"))
+        stage_head.addWidget(label("最终效果", "CardTitle"))
         self.stage_hint = label("", "Muted2", wrap=False)
         self.stage_hint.hide()
         stage_head.addWidget(self.stage_hint, 1)
@@ -818,9 +834,21 @@ class AiPage(BasePage):
         pad_v, pad_h = m["card_pad"]
         for card in self.findChildren(Card):
             card.apply_density(pad_v, pad_h, int(m["gap"]) // 2 or 6)
-        for lay in (getattr(self, "input_lay", None), getattr(self, "ai_tab_lay", None)):
+        for lay in (getattr(self, "input_lay", None), getattr(self, "ai_tab_lay", None),
+                    getattr(self, "right_lay", None)):
             if lay is not None:
                 lay.setSpacing(int(m["gap"]))
+        # 致密档（页面高 < 600）左栏「AI 与方案」页签只差 2px 就会溢出滚动：
+        # 把引擎胶囊网格的行距从 4 收到 2，换来 4px 余量。
+        grid = getattr(self, "_eng_grid", None)
+        if grid is not None:
+            grid.setVerticalSpacing(2 if density == "dense" else T.SPACE_XS)
+            grid.invalidate()
+        # 上面改了间距，必须让页签与容器重新上报最小尺寸，否则滚动区仍用旧缓存
+        for w in (getattr(self, "input_tab", None), getattr(self, "ai_tab", None),
+                  getattr(self, "right_body", None), getattr(self, "rail_tabs", None)):
+            if w is not None:
+                w.updateGeometry()
 
     def reset_scroll(self) -> None:
         shell = getattr(self, "shell", None)
@@ -885,8 +913,14 @@ class AiPage(BasePage):
             btn.blockSignals(True)
             btn.setChecked(kind == "api" and name == key)
             btn.blockSignals(False)
-            btn.setText(f"{info.get('label') or name}"
-                        + (" ✔" if info.get("activated") else ""))
+            # 按钮主体显示厂商品牌名，内部编号放到提示里，避免只看到 YL1API 这类代号
+            short = str(info.get("vendor") or name)
+            short = {"Google Gemini": "Gemini", "OpenAI GPT": "GPT",
+                     "阿里云 MaaS": "阿里 MaaS"}.get(short, short)
+            btn.setText(short + (" ✔" if info.get("activated") else ""))
+            btn.setToolTip(
+                f"{info.get('label') or name} · {info.get('vendor') or ''}："
+                f"{info.get('note') or ''}")
         for name, pair in getattr(self, "ai_local_buttons", {}).items():
             btn, dbtn = pair
             info = local_status.get(name) or {}
@@ -938,16 +972,31 @@ class AiPage(BasePage):
         base = self.api_base_edit.text().strip() if hasattr(self, "api_base_edit") else ""
         model = self.api_model_edit.text().strip() if hasattr(self, "api_model_edit") else ""
         if not secret:
-            QMessageBox.information(self, "缺少 API 密钥", "请先粘贴 API 密钥，再点击「激活」。")
+            self._set_api_error("请先粘贴 API 密钥，再点击「激活」。")
+            self.api_key_edit.setFocus()
             return
         res = run_api_activation(self, self.mw, key, secret,
                                  base_url=base or None, model=model or None)
         if res.get("saved"):
             self.api_key_edit.clear()
+            self._set_api_error("")
+        else:
+            msg = str(res.get("message") or "验证失败")
+            hint = str(res.get("hint") or "")
+            self._set_api_error(msg + (f"｜{hint}" if hint else ""))
         self._refresh_image_ai_list()
         if res.get("saved") and hasattr(self, "api_base_edit"):
             self.api_base_edit.setText(image_ai.api_base_url(key))
             self.api_model_edit.setText(image_ai.api_model(key))
+
+    def _set_api_error(self, text: str) -> None:
+        """在密钥行下方显示/隐藏激活失败原因。"""
+        box = getattr(self, "api_error", None)
+        if box is None:
+            return
+        text = (text or "").strip()
+        box.setText(text)
+        box.setVisible(bool(text))
 
     def _open_api_endpoint(self) -> None:
         from .api_activation import open_endpoint_dialog
@@ -1053,6 +1102,29 @@ class AiPage(BasePage):
             result = (img, f"{Path(path).name} · 未识别到清晰人脸，暂显示整张照片")
         self._media_cache[key] = result
         return result
+
+    def _drop_source(self, path: str) -> None:
+        """把文件拖到参考照片卡 / 来源画框：只接受图片。"""
+        path = str(path or "").strip()
+        if not path or Path(path).suffix.lower() not in IMAGE_EXT or not Path(path).is_file():
+            self.mw.status_message("参考照片只支持图片文件（jpg / png / webp / bmp）")
+            return
+        self.row_source.set_value(path)
+        self._update_media_preview()
+        self.mw.status_message(f"已拖入参考照片：{Path(path).name}")
+
+    def _drop_target(self, path: str) -> None:
+        """把文件拖到目标素材卡 / 目标缩略图 / 舞台输入画框：图片或视频。"""
+        path = str(path or "").strip()
+        if not path:
+            return
+        ext = Path(path).suffix.lower()
+        if (ext not in IMAGE_EXT and ext not in VIDEO_EXT) or not Path(path).is_file():
+            self.mw.status_message("目标素材只支持图片或视频文件")
+            return
+        self.row_target.set_value(path)
+        self._update_media_preview()
+        self.mw.status_message(f"已拖入目标素材：{Path(path).name}")
 
     def _update_media_preview(self) -> None:
         """来源只呈现大头照；目标素材与结果都按统一画框显示。"""
@@ -1180,8 +1252,10 @@ class AiPage(BasePage):
         for d in registry.describe_all():
             p = self.engine_pills.get(d["id"])
             if p:
-                p.setText(f"{d['name']}·禁用" if d.get("blocked") else
-                          f"{d['name']}·就绪" if d["available"] else f"{d['name']}·缺失")
+                # 胶囊只显示引擎名：3 列网格最窄列约 77px，再拼「·就绪/·缺失/·禁用」
+                # 会把卡片最小宽撑到 340px（超出右栏 320px / 最小左栏 272px）。
+                # 状态用颜色（ok/warn）+ tooltip 全文表达。
+                p.setText(str(d["name"]))
                 p.set_kind("warn" if (d.get("blocked") or not d["available"]) else "ok")
                 model = d.get("model_version") or ""
                 sha = (d.get("sha256") or "")[:12]
@@ -1511,6 +1585,7 @@ class AiPage(BasePage):
         self.log_view.appendPlainText(f"生成完成：{Path(out).name}")
         self.status.setText(f"生成完成：{Path(out).name}")
         self.mw.status_message(f"AI 自动合成完成：{Path(out).name}")
+        theme.toast(self, f"AI 自动合成完成：{Path(out).name}", "ok")
         try:
             self.mw.register_output("image", out, "AI自动合成工作台｜API 生成", "final")
         except Exception as exc:

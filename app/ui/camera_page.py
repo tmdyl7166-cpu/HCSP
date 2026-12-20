@@ -143,6 +143,19 @@ class CameraPage(BasePage):
         self._tuning: dict = {"feather": 0.22, "color": True, "only_largest": True}
         self._ai_worker: _LiveAdviceWorker | None = None
         self._placeholder_warned = False
+        # 采集/录制状态必须在 build() 里就绪：closeEvent / hideEvent 会直接调用 stop()，
+        # 放到 reset_scroll() 里会导致未进过该页时退出崩溃（AttributeError: timer）。
+        self.cap: cv2.VideoCapture | None = None
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.detector = FaceDetector()
+        self._scan_worker: _DeviceScanWorker | None = None
+        self._writer: cv2.VideoWriter | None = None
+        self._record_path = ""
+        self._frame_no = 0
+        self._last_boxes: list[dict] = []
+        self._t0 = 0.0
+        self._scanned = False
 
         head = page_header(
             "虚拟摄像头",
@@ -391,18 +404,6 @@ class CameraPage(BasePage):
                 sc.verticalScrollBar().setValue(0)
             except Exception:
                 pass
-
-        self.cap: cv2.VideoCapture | None = None
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self._tick)
-        self.detector = FaceDetector()
-        self._scan_worker: _DeviceScanWorker | None = None
-        self._writer: cv2.VideoWriter | None = None
-        self._record_path = ""
-        self._frame_no = 0
-        self._last_boxes: list[dict] = []
-        self._t0 = 0.0
-        self._scanned = False
 
     # ------------------------------------------------------------------ 设备
     def scan_devices(self) -> None:
@@ -768,10 +769,12 @@ class CameraPage(BasePage):
             self.mw.status_message("还没有换脸身份：请选择一张正脸照片，否则摄像头画面不会换脸")
 
     def stop(self) -> None:
-        self.timer.stop()
+        timer = getattr(self, "timer", None)
+        if timer is not None:
+            timer.stop()
         if getattr(self, "_scan_worker", None) is not None and self._scan_worker.isRunning():
             self._scan_worker.wait(3000)
-        if self.cap is not None:
+        if getattr(self, "cap", None) is not None:
             self.cap.release()
             self.cap = None
         if self.live is not None:

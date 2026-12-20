@@ -134,9 +134,9 @@ def ui_checks() -> None:
     app.processEvents()
     ai = win.page_ai
     texts = [x.text() for x in ai.findChildren(QLabel)]
-    need = ("参考照片添加识别窗口", "文字描述输入窗口", "做图 AI 选择列表",
-            "生成方案反馈", "最终效果窗口")
-    check("AI 页 5 个窗口齐全", all(any(t == x for t in texts) for x in need),
+    need = ("参考照片识别", "文字描述输入", "做图 AI 选择",
+            "生成方案反馈", "最终效果")
+    check("AI 页 5 个功能区齐全", all(any(t == x for t in texts) for x in need),
           " / ".join(x for x in need if not any(t == x for t in texts)) or "ok")
     check("AI 页 4 个 API 选项 + 3 个本地选项",
           len(ai.ai_type_buttons) == 4 and len(ai.ai_local_buttons) == 3,
@@ -152,8 +152,8 @@ def ui_checks() -> None:
     app.processEvents()
     ar = win.page_ar
     ar_texts = [x.text() for x in ar.findChildren(QLabel)]
-    need_ar = ("身份源照片选择窗口", "目标图片/视频选择窗口", "最终合成照片窗口")
-    check("AR 页 3 个窗口齐全", all(any(t == x for t in ar_texts) for x in need_ar),
+    need_ar = ("身份源照片", "目标图片/视频", "最终合成照片")
+    check("AR 页 3 个功能区齐全", all(any(t == x for t in ar_texts) for x in need_ar),
           " / ".join(x for x in need_ar if not any(t == x for t in ar_texts)) or "ok")
     check("AR 页已移除手动元素（识别按钮/AI优化勾选）",
           not hasattr(ar, "btn_detect") and not hasattr(ar, "ai_check")

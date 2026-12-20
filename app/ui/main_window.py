@@ -149,6 +149,10 @@ class MainWindow(QMainWindow):
         self._dirty_pages: set = set()  # 待刷新的非可见页面，切换到时再懒加载
 
         self.setWindowTitle(APP_NAME)
+        # v6.2.4：窗口图标使用随包的真实产品图标（找不到资源时保持系统默认）
+        _icon_pm = self._app_icon_pixmap(64)
+        if _icon_pm is not None:
+            self.setWindowIcon(QIcon(_icon_pm))
         # 布局状态：侧栏折叠 / 参数面板收起 / 底部 Dock 展开，均写入设置持久化
         self._nav_compact = bool(self.settings.get("ui_nav_compact", False))
         # v5.2.0：参数面板默认收起（只有宽屏且用户手动打开才常驻）；底部 Dock 默认折叠
@@ -426,6 +430,28 @@ class MainWindow(QMainWindow):
         self._status_bar()
         self._menus()
 
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _app_icon_pixmap(size: int) -> QPixmap | None:
+        """加载随包的真实产品图标；找不到资源时返回 None（调用方回退到字母块）。"""
+        cands = [Path(__file__).resolve().parents[1] / "resources" / "icon.png"]
+        if getattr(sys, "frozen", False):
+            base = Path(getattr(sys, "_MEIPASS", ""))
+            cands.append(base / "app" / "resources" / "icon.png")
+            cands.append(base / "resources" / "icon.png")
+        for p in cands:
+            try:
+                if not p.is_file():
+                    continue
+                pm = QPixmap(str(p))
+                if pm.isNull():
+                    continue
+                return pm.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+            except Exception:
+                continue
+        return None
+
     def _top_bar(self) -> QWidget:
         """顶栏只留品牌、项目状态与主操作；其余入口收进「⋯」菜单，窄窗口也不拥挤。"""
         bar = QFrame()
@@ -435,13 +461,20 @@ class MainWindow(QMainWindow):
         h.setContentsMargins(T.SPACE_M, 0, T.SPACE_M, 0)
         h.setSpacing(T.SPACE_S)
 
-        mark = QLabel("夜")
+        # v6.2.4：顶栏用真实产品图标（透明底圆角 PNG），不再用「夜」字色块；
+        # 找不到资源时回退到渐变字母块，保证离线/裁剪版也能正常显示。
+        mark = QLabel()
         mark.setFixedSize(26, 26)
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        mark.setStyleSheet(
-            f"background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {theme.ACCENT},"
-            f"stop:1 {theme.ACCENT_2});border-radius:7px;color:#0B1020;"
-            "font-size:14px;font-weight:700;")
+        icon_pm = self._app_icon_pixmap(26)
+        if icon_pm is not None:
+            mark.setPixmap(icon_pm)
+        else:
+            mark.setText("夜")
+            mark.setStyleSheet(
+                f"background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {theme.ACCENT},"
+                f"stop:1 {theme.ACCENT_2});border-radius:7px;color:#0B1020;"
+                "font-size:14px;font-weight:700;")
         h.addWidget(mark)
 
         brand = QVBoxLayout()
@@ -452,7 +485,7 @@ class MainWindow(QMainWindow):
         # 在品牌名下方显示可点击的 Telegram 联系方式（醒目颜色）
         b2 = QLabel(f'<a href="{branding.TELEGRAM_URL}">{branding.TELEGRAM_LABEL}</a>')
         b2.setObjectName("BrandLink")
-        b2.setStyleSheet("font-size:10px;")
+        b2.setStyleSheet("font-size:12px;color:#7C8AA0;")
         b2.setTextFormat(Qt.TextFormat.RichText)
         b2.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         b2.setOpenExternalLinks(True)
@@ -471,7 +504,7 @@ class MainWindow(QMainWindow):
         h.addStretch(1)
 
         # 未激活提示：胶囊代替整行激活条，点击打开授权对话框
-        self.license_chip = Pill("未激活", "warn")
+        self.license_chip = Pill("未激活 · 点击激活", "warn")
         self.license_chip.setObjectName("LicenseChip")
         self.license_chip.setToolTip("本机未永久激活：点击输入 20 位固定激活码")
         self.license_chip.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -482,7 +515,7 @@ class MainWindow(QMainWindow):
         self.btn_save = QPushButton("保存")
         self.btn_save.setObjectName("Primary")
         self.btn_save.setToolTip("保存当前项目（Ctrl+S）")
-        self.btn_save.setFixedHeight(30)
+        self.btn_save.setFixedHeight(32)
         self.btn_save.setMinimumWidth(72)
         h.addWidget(self.btn_save)
 
@@ -566,8 +599,15 @@ class MainWindow(QMainWindow):
         nav.setObjectName("NavList")
         nav.setFrameShape(QFrame.Shape.NoFrame)
         nav.setSpacing(2)
+        nav.setIconSize(QSize(16, 16))
+        self._nav_icons: dict[str, QIcon] = {}
         for i, (key, text) in enumerate(NAV, start=1):
-            it = QListWidgetItem(T.nav_text(i, key, text, self._nav_compact))
+            ico = theme.nav_icon(key, 16)
+            self._nav_icons[key] = ico
+            if not ico.isNull():
+                it = QListWidgetItem(ico, "" if self._nav_compact else text)
+            else:
+                it = QListWidgetItem(T.nav_text(i, key, text, self._nav_compact))
             it.setData(Qt.ItemDataRole.UserRole, key)
             it.setSizeHint(QSize(0, T.NAV_ITEM_H))
             if self._nav_compact:
@@ -670,7 +710,12 @@ class MainWindow(QMainWindow):
             item = self.nav.item(i - 1)
             if item is None:
                 continue
-            item.setText(T.nav_text(i, key, text, compact))
+            ico = getattr(self, "_nav_icons", {}).get(key)
+            if ico is not None and not ico.isNull():
+                item.setIcon(ico)
+                item.setText("" if compact else text)
+            else:
+                item.setText(T.nav_text(i, key, text, compact))
             item.setToolTip(text if compact else "")
         self.side_bar.setFixedWidth(width)
 
@@ -1045,6 +1090,7 @@ class MainWindow(QMainWindow):
         self.refresh_all()
         self.navigate("workspace")
         self.status_message(f"已创建项目：{prj.root}")
+        theme.toast(self, f"已创建项目：{prj.name}", "ok")
 
     def open_project(self, path: str | Path | None = None, silent: bool = False) -> None:
         if path is None:
@@ -1069,18 +1115,25 @@ class MainWindow(QMainWindow):
         self.refresh_all()
         if not silent:
             self.status_message(f"已打开项目：{prj.name}")
+            theme.toast(self, f"已打开项目：{prj.name}", "ok")
         self.navigate("overview")
 
     def save_project(self, silent: bool = False) -> None:
         if not self.project:
             if not silent:
                 self.status_message("没有可保存的项目")
+                theme.toast(self, "没有可保存的项目", "warn")
             return
         backup_project(self.project, BACKUPS_DIR)
         ok = self.project.save()
         self._update_title()
         if not silent:
-            self.status_message("项目已保存" if ok else "保存失败，请检查磁盘权限")
+            if ok:
+                self.status_message("项目已保存")
+                theme.toast(self, "项目已保存", "ok")
+            else:
+                self.status_message("保存失败，请检查磁盘权限")
+                theme.toast(self, "保存失败，请检查磁盘权限", "err")
         self.refresh_all()
 
     # ------------------------------------------------------------------

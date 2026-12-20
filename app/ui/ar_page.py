@@ -19,8 +19,9 @@ from ..core.media import FrameReader, imread_unicode, make_thumbnail, probe
 from ..core.paths import OUTPUTS_DIR, TEMP_DIR
 from ..core.settings import settings
 from . import layout_tokens as T
-from .common import Card, ElidedLabel, Pill, label
-from .media_view import CanvasBox, FrameCanvas
+from . import theme
+from .common import Card, DropCard, ElidedLabel, Pill, label
+from .media_view import BeforeAfterCanvas, CanvasBox, FrameCanvas
 from .pages import BasePage, page_header
 from .studio import StagePanel, StudioActionBar, StudioShell, rail_host
 from ..core.support import require_model_ready
@@ -152,12 +153,14 @@ class ArPage(BasePage):
         rail, rail_lay = rail_host()
         self.rail = rail
 
-        # ---- 窗口 1：身份源照片选择窗口 ----
-        self.source_card = Card("身份源照片选择窗口")
-        self.source_view = FrameCanvas("还没有身份源照片", min_height=84, role="thumb")
+        # ---- 卡片 1：身份源照片 ----
+        self.source_card = DropCard("身份源照片", accept="jpg,jpeg,png,webp,bmp")
+        self.source_card.fileDropped.connect(self.set_source)
+        self.source_view = FrameCanvas("还没有身份源照片（可把图片拖到这里）", min_height=84, role="thumb")
         # v6.2.2：选图后的画布与窗口一致化（铺满卡片宽度并随窗口高度放大），
         # 不再固定 96×144 的小缩略图居中显示
         self.source_view.set_stage_fill(True)
+        self.source_view.fileDropped.connect(self.set_source)
         self.source_view_box = CanvasBox(self.source_view, fill=True)
         self.source_card.box.addWidget(self.source_view_box, 1)
         sh = QHBoxLayout()
@@ -174,11 +177,13 @@ class ArPage(BasePage):
         # v6.2.2：两张卡平分左栏高度，画布随卡片一起长高（无滚动、不留空白）
         rail_lay.addWidget(self.source_card, 1)
 
-        # ---- 窗口 2：目标图片/视频选择窗口 ----
-        self.target_card = Card("目标图片/视频选择窗口")
-        self.target_view = FrameCanvas("还没有目标素材", min_height=84, role="thumb")
+        # ---- 卡片 2：目标图片/视频 ----
+        self.target_card = DropCard("目标图片/视频", accept="jpg,jpeg,png,webp,bmp,mp4,mov,mkv,avi,webm")
+        self.target_card.fileDropped.connect(self.set_target)
+        self.target_view = FrameCanvas("还没有目标素材（可把图片/视频拖到这里）", min_height=84, role="thumb")
         # v6.2.2：同上，画布铺满窗口（与身份源窗口同宽、同策略）
         self.target_view.set_stage_fill(True)
+        self.target_view.fileDropped.connect(self.set_target)
         self.target_view_box = CanvasBox(self.target_view, fill=True)
         self.target_card.box.addWidget(self.target_view_box, 1)
         th = QHBoxLayout()
@@ -204,7 +209,7 @@ class ArPage(BasePage):
         self.person_view.setReadOnly(True)
         rail_lay.addWidget(self.target_card, 1)
 
-        # ---- 窗口 3：最终合成照片窗口（中央舞台）----
+        # ---- 卡片 3：最终合成照片（中央舞台）----
         self.preview_view = FrameCanvas("选择目标素材后显示目标画面", min_height=160)
         self.out_view = FrameCanvas("合成结果会显示在这里", min_height=160)
         self.preview_view.set_fit_mode("fit")
@@ -246,10 +251,13 @@ class ArPage(BasePage):
         fv.setSpacing(4)
         fv.addWidget(self.face_strip)
         fv.addWidget(self.out_card)
+        self.compare_view = BeforeAfterCanvas()
+        self.compare_view.set_labels("目标原图", "最终合成")
         stage_panel = StagePanel(
             [("目标预览", CanvasBox(self.preview_view)),
-             ("最终合成照片", CanvasBox(self.out_view))],
-            title="最终合成照片窗口",
+             ("最终合成照片", CanvasBox(self.out_view)),
+             ("滑动对比", self.compare_view)],
+            title="最终合成照片",
             subtitle="",
             footer=footer)
         self.preview_card = stage_panel
@@ -477,6 +485,32 @@ class ArPage(BasePage):
     @staticmethod
     def _is_video(path: str) -> bool:
         return Path(path).suffix.lower() in VIDEO_EXT
+
+    @staticmethod
+    def _first_frame(path: str):
+        """取图片本身或视频首帧（滑动对比用）。"""
+        if not path or not Path(path).exists():
+            return None
+        if not ArPage._is_video(path):
+            return imread_unicode(path)
+        dst = TEMP_DIR / "ui_previews" / f"cmp_{Path(path).stem}_{abs(hash(path))}.jpg"
+        thumb = make_thumbnail(path, dst) or ""
+        return imread_unicode(thumb) if thumb else None
+
+    def _update_compare_view(self, out: str) -> None:
+        """v6.2.5：把目标原图与合成结果放进滑动对比（视频取各自首帧）。"""
+        view = getattr(self, "compare_view", None)
+        if view is None or not out:
+            return
+        try:
+            if self._is_video(out):
+                view.set_labels("目标首帧", "合成首帧")
+            else:
+                view.set_labels("目标原图", "最终合成")
+            before = self._first_frame(self._target_path) if self._target_path else None
+            view.set_frames(before, self._first_frame(out))
+        except Exception:
+            pass
 
     def _show_image(self, view: FrameCanvas, path: str) -> None:
         """把图片 / 视频首帧装进统一画框显示（视频先抽一帧缩略图）。"""
@@ -722,6 +756,7 @@ class ArPage(BasePage):
             return
         self.out_path.setText(f"输出文件：{out}")
         self._show_image(self.out_view, out)
+        self._update_compare_view(out)
         if hasattr(self, "stage_panel"):
             self.stage_panel.tabs.setCurrentIndex(1)
         info = probe(out)
@@ -730,6 +765,7 @@ class ArPage(BasePage):
         self.time_label.setText(
             f"输出时长：{duration} · 总用时 {elapsed:.1f}s · 处理进度：100%")
         self.mw.status_message(f"AR 自动合成完成：{Path(out).name}")
+        theme.toast(self, f"AR 自动合成完成：{Path(out).name}", "ok")
         self.mw.register_output(
             "image" if not self._is_video(out) else "video", out,
             "AR 自动合成", "final")
@@ -788,6 +824,7 @@ class ArPage(BasePage):
         note = str(self._opt_result.get("note") or "")
         if self._opt_result.get("saved") and out and Path(out).exists():
             self._show_image(self.out_view, out)
+            self._update_compare_view(out)
             if hasattr(self, "stage_panel"):
                 self.stage_panel.tabs.setCurrentIndex(1)
             self.out_path.setText(f"优化结果：{out}")

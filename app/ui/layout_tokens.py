@@ -19,8 +19,8 @@ SPACE_XL = 24
 TOPBAR_H = 48
 STATUSBAR_H = 24
 LICENSEBAR_H = 0          # 激活条改为顶栏胶囊，不再占用整行高度
-SIDEBAR_W = 200
-SIDEBAR_COMPACT_W = 60
+SIDEBAR_W = 184
+SIDEBAR_COMPACT_W = 56
 INSPECTOR_W = 300
 DOCK_HEAD_H = 0           # 底部 Dock 不再常驻折叠头
 DOCK_MIN_H = 200
@@ -126,6 +126,15 @@ FS_BODY = 13
 FS_AUX = 12
 FS_BIG = 24
 
+# ---- 按钮高度（统一，避免各页自行写死）----
+BTN_PRIMARY_H = 34
+BTN_SECONDARY_H = 30
+BTN_GHOST_H = 28
+BTN_CHIP_H = 26
+
+# ---- 最小可读字号（中文下限，再小就改用辅助说明）----
+FS_MIN = 12
+
 # ---- 圆角 ----
 RADIUS_CARD = 12
 RADIUS_CTRL = 8
@@ -148,15 +157,19 @@ NAV_GLYPHS: dict[str, str] = {
     "ai": "✦",
     "ar": "◈",
     "outputs": "▧",
-    "camera": "⌾",
+    "camera": "◉",
     "settings": "⚙",
 }
 NAV_ITEM_H = 40
 
 
 def nav_text(index: int, key: str, title: str, compact: bool = False) -> str:
-    """导航项文字：宽模式带序号与图标，折叠模式只留图标。"""
+    """导航项文字：折叠模式只留图标；宽模式为「图标 + 名称」。
+
+    v6.2.4：去掉原先的「01  02  …」序号前缀——序号既占宽度又把注意力
+    引到无意义的数字上，图标 + 名称已经足够区分。
+    """
     glyph = NAV_GLYPHS.get(key, "•")
     if compact:
         return glyph
-    return f"{index:02d}  {glyph} {title}"
+    return f"{glyph} {title}"
