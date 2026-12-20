@@ -5,10 +5,10 @@
 - 产品版本：**v6.2.1**（源码版本 6.2.1 / 文件版本 6.2.1.0；干净安装包已按 v6.2.1 重新构建）
 - 运行平台：Windows 10 / 11 x64（不支持 ARM64、32 位、Windows 7/8）
 - 当前安装包：`dist/夜灵 AI Face Studio 安装程序.exe`
-  - 构建时间：2026-12-20 21:42:50（M49 / onefile）；已通过构建前版本一致性门禁、随包资源预检与 `_verify_w3_release.py` 5/5
-  - 体积：**1,190,853,303 字节（1135.7 MB）**
-  - SHA256：`15d1b8bae27f9b4a4d6cf9228c4934f444858a7fe6a1fd072a0ea217c409f37f`（与 `dist/SHA256.txt` 一致）
-  - 自检：`selftest_v621.py` 16/16；`selftest_v61.py` 17/17；`selftest_ui_new.py` 71/71；`selftest_layout_fit.py` 181/181；`selftest_no_scroll.py` 142/142；`selftest_degradation.py` 12/12；`selftest_realtime_tracking.py` 12/12；`selftest_gfpgan_gate.py` 4/4；`selftest_identity.py` 7/7；`_verify_v600.py` 80/80；`_verify_w3_release.py` 5/5；`selftest_realtime.py` 换脸链路正常（未装内置虚拟摄像头，驱动项 exit 2）；冻结主程序 `--shot` exit 0（80,442 B）
+  - 构建时间：2026-12-20 23:25:53（M49 / onefile，含 AR 左栏画布补丁重打包）；已通过构建前版本一致性门禁、随包资源预检与 `_verify_w3_release.py` 5/5
+  - 体积：**1,190,857,071 字节（1135.7 MB）**
+  - SHA256：`33a5dc1316d179ad2ef6c5e606b7023606d12864f8d156cbe8486f23d1d2fd6c`（与 `dist/SHA256.txt` 一致）
+  - 自检：`selftest_v621.py` 16/16；`selftest_v61.py` 17/17；`selftest_ui_new.py` 71/71；`selftest_layout_fit.py` 181/181；`selftest_no_scroll.py` 142/142；`selftest_degradation.py` 12/12；`selftest_realtime_tracking.py` 12/12；`selftest_gfpgan_gate.py` 4/4；`selftest_identity.py` 7/7；`_verify_v600.py` 80/80；`_verify_w3_release.py` 5/5；`selftest_realtime.py` 换脸链路正常（未装内置虚拟摄像头，驱动项 exit 2）；冻结主程序 `--shot` exit 0（800×736、15,553 B）
 - 开发者：**夜灵** · Telegram：<https://t.me/lygg666>
 
 > 内置功能说明书：程序顶部「功能说明书」按钮、安装器授权页、启动授权窗口三处均可打开 [app/resources/功能说明书.html](app/resources/功能说明书.html)。
@@ -139,8 +139,9 @@
 | 性能与资源 | ORT 线程按物理核数显式设置（上限 6，本机 4 核 → 4）；`JobScheduler._finish()` 在低内存（< max(1 GB, vram_reserve×2)）时调用 `release_sessions()` |
 | 设置界面 | 新增自动修复模型、实时解析、自动/优先 Real-ESRGAN、多块并行、实时像素增强/最长边/超分倍率/固定全图间隔；Pixel Boost 提示明确“不是 AI 超分” |
 | 验证 | `tools.selftest_v621` **16/16**；`tools.selftest_v61` 17/17；`selftest_ui_new` 71/71；`selftest_layout_fit` 181/181；`selftest_no_scroll` 142/142；`selftest_degradation` 12/12；`selftest_realtime_tracking` 12/12；`selftest_gfpgan_gate` 4/4；`selftest_identity` 7/7；`_verify_v600` 80/80（修正 4 条 v6.2.0 FitPage 后的过期滚动断言）；`selftest_realtime` 换脸链路正常（本机未安装内置虚拟摄像头，仅驱动项 exit 2） |
-| 打包 | `python packaging/build_release.py`（onefile） | `dist/夜灵 AI Face Studio 安装程序.exe` **1,190,853,303 B（1135.7 MB）**，2026-12-20 21:42:50，SHA256 `15d1b8bae27f9b4a4d6cf9228c4934f444858a7fe6a1fd072a0ea217c409f37f` |
-| 产物校验 | `tools.verification._verify_w3_release.py` | **5/5 PASS**（体积 / SHA256 / 文件版本 6.2.1.0 / 主程序归档 313 项 / 安装器归档 969 项、payload/Models 8 文件；不含 ollama / .gguf / blobs）；冻结主程序 `--shot` exit 0（80,442 B） |
+| 打包 | `python packaging/build_release.py`（onefile） | `dist/夜灵 AI Face Studio 安装程序.exe` **1,190,857,071 B（1135.7 MB）**，2026-12-20 23:25:53，SHA256 `33a5dc1316d179ad2ef6c5e606b7023606d12864f8d156cbe8486f23d1d2fd6c` |
+| 产物校验 | `tools.verification._verify_w3_release.py` | **5/5 PASS**（体积 / SHA256 / 文件版本 6.2.1.0 / 主程序归档 313 项 / 安装器归档 969 项、payload/Models 8 文件；不含 ollama / .gguf / blobs）；冻结主程序 `--shot` exit 0（800×736、15,553 B） |
+| AR 左栏画布（v6.2.1 补丁） | AR 自动合成页左栏两个选择窗口 | 画布与窗口同宽铺满（1440×900 下 96×144 → 314×237），6 档窗口左栏无滚动；主舞台/AI/摄像头页 2:3 画框不变（[docs/界面布局优化.md](docs/界面布局优化.md) §十四） |
 
 ## 七（历史）、v6.1.0 验证与构建记录（2026-12-20 / M48）
 

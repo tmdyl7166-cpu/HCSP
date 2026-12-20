@@ -1,6 +1,6 @@
 # 文档索引
 
-产品版本：**v6.2.1**（源码版本 6.2.1 / Windows 文件版本 6.2.1.0；专项自检 `tools.selftest_v621` 16/16、`selftest_v61` 17/17、`selftest_ui_new` 71/71、`selftest_layout_fit` 181/181、`selftest_no_scroll` 142/142。当前安装包为 **v6.2.1 / M49**：`dist/夜灵 AI Face Studio 安装程序.exe` **1,190,853,303 B（1135.7 MB，2026-12-20 21:42:50）** / SHA256 `15d1b8bae27f9b4a4d6cf9228c4934f444858a7fe6a1fd072a0ea217c409f37f`；`tools.verification._verify_w3_release` **5/5 PASS**，冻结主程序 `--shot` 冒烟 exit 0（80,442 B）。详见 [v6/v6.2.1_optimization_record.md](v6/v6.2.1_optimization_record.md)。）
+产品版本：**v6.2.1**（源码版本 6.2.1 / Windows 文件版本 6.2.1.0；专项自检 `tools.selftest_v621` 16/16、`selftest_v61` 17/17、`selftest_ui_new` 71/71、`selftest_layout_fit` 181/181、`selftest_no_scroll` 142/142。当前安装包为 **v6.2.1 / M49（含 AR 左栏画布补丁重打包）**：`dist/夜灵 AI Face Studio 安装程序.exe` **1,190,857,071 B（1135.7 MB，2026-12-20 23:25:53）** / SHA256 `33a5dc1316d179ad2ef6c5e606b7023606d12864f8d156cbe8486f23d1d2fd6c`；`tools.verification._verify_w3_release` **5/5 PASS**，冻结主程序 `--shot` 冒烟 exit 0（800×736、15,553 B）。详见 [v6/v6.2.1_optimization_record.md](v6/v6.2.1_optimization_record.md)。）
 
 > **内置化口径（v6.0.0 起）**：除 **基础分析 AI（Qwen3-VL-2B）与本地生成型大模型（本地 YL 模型 1/2/3）**外，人脸模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 等运行工具全部随安装包内置，运行时不下载。历史文档中“下载模型 / 一键安装换脸模型”的表述属于旧行为，以 [内置化与离线交付.md](内置化与离线交付.md) 为准。
 

@@ -85,6 +85,8 @@ def payload_app() -> Path:
     key = next((k for k in reader.toc
                 if k.replace("\\", "/") == "payload/夜灵 AI Face Studio.exe"), None)
     assert key, "安装器归档中找不到 payload/夜灵 AI Face Studio.exe"
+    # 构建后按流程会清理 Cache/，这里先确保临时目录存在再写提取产物。
+    TMP_APP.parent.mkdir(parents=True, exist_ok=True)
     TMP_APP.write_bytes(reader.extract(key))
     return TMP_APP
 
