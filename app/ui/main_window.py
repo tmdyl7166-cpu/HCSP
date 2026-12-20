@@ -9,13 +9,13 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPixmap
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QCursor, QAction, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMainWindow, QMessageBox, QProgressDialog, QPushButton, QSizePolicy,
-    QSplitter, QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
-    QWidget, QScrollArea, QMenu,
+    QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
+    QSizePolicy, QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QToolButton,
+    QVBoxLayout, QWidget, QScrollArea, QMenu,
 )
 
 from ..core import gpu, health, licensing, branding
@@ -31,7 +31,7 @@ from ..core.support import qt_critical_pending, show_error
 from ..core.swap import EngineStatus, SwapEngine
 from . import layout_tokens as T
 from . import theme
-from .common import Pill, label
+from .common import ElidedLabel, Pill, label
 from .inspector import Inspector
 from .media_view import PreviewArea
 from .ai_page import AiPage
@@ -112,6 +112,23 @@ class _PrewarmWorker(QThread):
             self.done.emit(False, f"{type(exc).__name__}: {exc}")
 
 
+def compute_default_geometry(avail: QRect) -> QRect:
+    """按屏幕可用区计算默认窗口：完整落在工作区内并居中。
+
+    纯函数，供启动与自测复用；WINDOW_MAX_* 只限制宽屏上的默认上限，
+    小屏优先保证不越界（可用区比最小尺寸更小时直接铺满可用区）。
+    """
+    if avail.width() <= 0 or avail.height() <= 0:
+        return QRect(0, 0, T.WINDOW_DEFAULT_W, T.WINDOW_DEFAULT_H)
+    mx = max(40, min(160, int(avail.width() * 0.10)))
+    my = max(32, min(90, int(avail.height() * 0.08)))
+    w = min(max(avail.width() - mx, 960), T.WINDOW_MAX_W, avail.width())
+    h = min(max(avail.height() - my, 560), T.WINDOW_MAX_H, avail.height())
+    x = avail.x() + (avail.width() - w) // 2
+    y = avail.y() + (avail.height() - h) // 2
+    return QRect(x, y, w, h)
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -138,10 +155,14 @@ class MainWindow(QMainWindow):
         self._inspector_hidden = bool(self.settings.get("ui_inspector_hidden", True))
         self._inspector_manual = bool(self.settings.get("ui_inspector_manual", False))
         self._dock_expanded = bool(self.settings.get("ui_dock_expanded", False))
-        self.setMinimumSize(T.WINDOW_MIN_W, T.WINDOW_MIN_H)
-        self.resize(*self._default_window_size())
+        self._license_collapsed = bool(self.settings.get("ui_license_hidden", False))
+        self._density = ""
+        self._geo_restored = False
+        self._screen_wired = False
         self._build()
         self._wire()
+        self._restore_or_center_geometry()
+        self._refresh_license_bar()
 
         self.undo_timer = QTimer(self)
         self.undo_timer.setSingleShot(True)
@@ -184,61 +205,131 @@ class MainWindow(QMainWindow):
     def root_dir(self) -> Path:
         return PROJECTS_DIR.parent
 
-    # ---------------- 窗口几何（默认尺寸 + 记忆恢复） ----------------
-    def _default_window_size(self) -> tuple[int, int]:
-        """默认窗口按当前屏幕可用区域计算，避免超出工作区被系统压扁。"""
-        w, h = T.WINDOW_DEFAULT_W, T.WINDOW_DEFAULT_H
-        scr = QApplication.primaryScreen()
+    # ---------------- 窗口几何（居中默认 + 记忆恢复 + 换屏/DPI 保护） ----------------
+    @staticmethod
+    def _primary_avail() -> QRect:
+        scr = QGuiApplication.primaryScreen() or QApplication.primaryScreen()
         if scr is not None:
-            avail = scr.availableGeometry()
-            w = min(w, max(T.WINDOW_MIN_W, avail.width() - T.WINDOW_MARGIN_W))
-            h = min(h, max(T.WINDOW_MIN_H, avail.height() - T.WINDOW_MARGIN_H))
-        return w, h
+            return scr.availableGeometry()
+        return QRect(0, 0, 1280, 720)
 
-    def _restore_geometry(self) -> None:
-        """恢复上次窗口位置与大小；越界、过小或损坏的值直接忽略并保持默认。"""
-        geo = str(self.settings.get("ui_window_geo", "") or "")
-        if geo:
-            try:
-                x, y, w, h = (int(v) for v in geo.split(","))
-            except Exception:
-                x = y = w = h = 0
-            if w >= T.WINDOW_MIN_W and h >= T.WINDOW_MIN_H:
-                scr = QApplication.screenAt(QPoint(x, y)) or QApplication.primaryScreen()
-                if scr is not None:
-                    avail = scr.availableGeometry()
-                    w = min(w, avail.width())
-                    h = min(h, avail.height())
-                    x = max(avail.left(), min(x, avail.right() - w + 1))
-                    y = max(avail.top(), min(y, avail.bottom() - h + 1))
-                    self.setGeometry(x, y, w, h)
-        sizes = self.settings.get("ui_splitter_sizes") or []
-        if isinstance(sizes, list) and len(sizes) == 3:
-            try:
-                vals = [int(v) for v in sizes]
-            except Exception:
-                vals = []
-            # 隐藏面板会在关闭时记成 0；宽度不合理就纠正，避免侧栏被压扁
-            if vals and sum(vals) > 600:
-                if self._nav_compact:
-                    vals[0] = max(T.SIDEBAR_COMPACT_W, min(vals[0], T.SIDEBAR_W))
-                elif vals[0] < T.SIDEBAR_W - 40:
-                    vals[0] = T.SIDEBAR_W
-                else:
-                    vals[0] = min(vals[0], T.SIDEBAR_W)
-                if vals[2] and vals[2] < 260:
-                    vals[2] = T.INSPECTOR_W
-                self.body_splitter.setSizes(vals)
+    def _apply_min_size(self, avail: QRect) -> None:
+        """最小尺寸按逻辑工作区动态钳制，避免最小尺寸比屏幕还大。"""
+        mw = min(T.WINDOW_MIN_W, max(640, avail.width()))
+        mh = min(T.WINDOW_MIN_H, max(480, avail.height()))
+        self.setMinimumSize(mw, mh)
+
+    def _saved_geometry(self, screens: list) -> QRect | None:
+        """读取并校验上次保存的几何；越界/比例异常/旧版本一律返回 None。"""
+        try:
+            if int(self.settings.get("ui_geo_version", 0) or 0) < T.WINDOW_GEO_VERSION:
+                return None
+        except Exception:
+            return None
+        raw = str(self.settings.get("ui_window_geo", "") or "")
+        if not raw:
+            return None
+        try:
+            x, y, w, h = (int(v) for v in raw.split(","))
+        except Exception:
+            return None
+        if w < 600 or h < 400:
+            return None
+        rect = QRect(x, y, w, h)
+        best, best_area = None, 0
+        for scr in screens or []:
+            avail = scr.availableGeometry()
+            inter = avail.intersected(rect)
+            area = max(0, inter.width()) * max(0, inter.height())
+            if area > best_area:
+                best, best_area = scr, area
+        if best is None or best_area < rect.width() * rect.height() * 0.4:
+            return None
+        avail = best.availableGeometry()
+        # 换屏/改 DPI：保存的窗口比当前工作区明显大，直接按当前屏重新居中
+        if rect.width() > avail.width() * 1.10 or rect.height() > avail.height() * 1.10:
+            return compute_default_geometry(avail)
+        w = min(w, avail.width())
+        h = min(h, avail.height())
+        x = max(avail.left(), min(x, avail.right() - w + 1))
+        y = max(avail.top(), min(y, avail.bottom() - h + 1))
+        return QRect(x, y, w, h)
+
+    def _restore_or_center_geometry(self) -> None:
+        screens = list(QGuiApplication.screens())
+        avail = self._primary_avail()
+        self._apply_min_size(avail)
+        geo = self._saved_geometry(screens)
+        if geo is None:
+            scr = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+            avail = scr.availableGeometry() if scr is not None else avail
+            self._apply_min_size(avail)
+            geo = compute_default_geometry(avail)
+        self.setGeometry(geo)
         self._apply_nav_compact()
+        if bool(self.settings.get("ui_window_maximized", False)) and not ("--size" in sys.argv):
+            self.showMaximized()
+
+    def _wire_screen_watch(self) -> None:
+        app = QApplication.instance()
+        if app is not None:
+            try:
+                app.screenAdded.connect(self._on_screens_changed)
+                app.screenRemoved.connect(self._on_screens_changed)
+            except Exception:
+                pass
+        scr = self.screen() or QGuiApplication.primaryScreen()
+        if scr is not None:
+            try:
+                scr.availableGeometryChanged.connect(self._on_screens_changed)
+            except Exception:
+                pass
+
+    def _on_screens_changed(self, *_args) -> None:
+        if not hasattr(self, "_screen_timer"):
+            self._screen_timer = QTimer(self)
+            self._screen_timer.setSingleShot(True)
+            self._screen_timer.timeout.connect(self._ensure_on_screen)
+        self._screen_timer.start(80)
+
+    def _ensure_on_screen(self) -> None:
+        """窗口当前屏幕变化/分辨率变化后，保证窗口仍完整可见。"""
+        try:
+            if self.isMaximized() or self.isFullScreen():
+                return
+            screens = list(QGuiApplication.screens())
+            if not screens:
+                return
+            avail = self._primary_avail()
+            self._apply_min_size(avail)
+            g = self.geometry()
+            best, best_area = None, 0
+            for scr in screens:
+                a = scr.availableGeometry()
+                inter = a.intersected(g)
+                area = max(0, inter.width()) * max(0, inter.height())
+                if area > best_area:
+                    best, best_area = scr, area
+            if best is None or best_area < g.width() * g.height() * 0.4:
+                scr = self.screen() or QGuiApplication.primaryScreen()
+                avail = scr.availableGeometry() if scr is not None else avail
+                self.setGeometry(compute_default_geometry(avail))
+                return
+            avail = best.availableGeometry()
+            w, h = min(g.width(), avail.width()), min(g.height(), avail.height())
+            x = max(avail.left(), min(g.x(), avail.right() - w + 1))
+            y = max(avail.top(), min(g.y(), avail.bottom() - h + 1))
+            if (w, h, x, y) != (g.width(), g.height(), g.x(), g.y()):
+                self.setGeometry(x, y, w, h)
+        except Exception:
+            pass
 
     def _save_geometry(self) -> None:
         try:
-            g = self.geometry()
+            g = self.normalGeometry() if (self.isMaximized() or self.isFullScreen()) else self.geometry()
             self.settings.set("ui_window_geo", f"{g.x()},{g.y()},{g.width()},{g.height()}")
-            sizes = list(self.body_splitter.sizes())
-            # 面板隐藏时 QSplitter 会给出 0；这种值不写盘，否则下次启动会压扁侧栏
-            if len(sizes) == 3 and sum(sizes) > 600 and sizes[0] >= T.SIDEBAR_COMPACT_W:
-                self.settings.set("ui_splitter_sizes", sizes)
+            self.settings.set("ui_window_maximized", bool(self.isMaximized()))
+            self.settings.set("ui_geo_version", T.WINDOW_GEO_VERSION)
         except Exception:
             pass
 
@@ -250,15 +341,17 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
         v.addWidget(self._top_bar())
-        v.addWidget(self._activation_bar())
 
-        body = QSplitter(Qt.Orientation.Horizontal)
-        body.setChildrenCollapsible(False)
-        body.addWidget(self._side_bar())
+        body = QWidget()
+        body.setObjectName("BodyHost")
+        body_lay = QHBoxLayout(body)
+        body_lay.setContentsMargins(0, 0, 0, 0)
+        body_lay.setSpacing(0)
+        body_lay.addWidget(self._side_bar())
 
         self.stack = QStackedWidget()
-        # 工作区允许收窄：否则右侧参数面板展开时，QSplitter 会把左侧导航压到 70px
-        self.stack.setMinimumWidth(420)
+        # 工作区允许收窄；最窄时仍保证 2:3 画框可显示
+        self.stack.setMinimumWidth(320)
         # 页面构造只建界面；摄像头枚举、模型清单等重活放在各页 refresh()/showEvent 中
         # 首次可见时执行（refresh_all 只刷新当前可见页，其余标记脏页懒加载）。
         self.page_overview = OverviewPage(self)
@@ -277,22 +370,21 @@ class MainWindow(QMainWindow):
         for p in (self.page_overview, self.page_ai, self.page_ar, self.page_outputs,
                   self.page_camera, self.page_settings):
             self.stack.addWidget(p)
-        body.addWidget(self.stack)
+        body_lay.addWidget(self.stack, 1)
 
         self.inspector = Inspector()
-        body.addWidget(self.inspector)
-        self.body_splitter = body
-        body.setSizes([T.SIDEBAR_W, 980, T.INSPECTOR_W])
-        body.setStretchFactor(1, 1)
+        self.inspector.setFixedWidth(T.INSPECTOR_W)
+        self.inspector.setVisible(False)
+        body_lay.addWidget(self.inspector)
+        self.body_splitter = body  # 兼容旧引用名（不再是 QSplitter）
         v.addWidget(body, 1)
 
         self.bottom_dock = self._bottom_dock()
-        v.addWidget(self.bottom_dock)
-        # 首屏是项目概览：默认收起参数中心与底部时间线，让四块概览完整显示
-        self.inspector.setVisible(False)
         self.bottom_dock.setVisible(False)
+        v.addWidget(self.bottom_dock)
         self.setCentralWidget(root)
         self._apply_nav_compact()
+        self._apply_inspector_state()
 
         self.preview: PreviewArea = self.page_workspace.preview
         self._status_bar()
@@ -304,25 +396,27 @@ class MainWindow(QMainWindow):
         bar.setObjectName("TopBar")
         bar.setFixedHeight(T.TOPBAR_H)
         h = QHBoxLayout(bar)
-        h.setContentsMargins(T.SPACE_L, 0, T.SPACE_M, 0)
-        h.setSpacing(T.SPACE_S + 2)
+        h.setContentsMargins(T.SPACE_M, 0, T.SPACE_M, 0)
+        h.setSpacing(T.SPACE_S)
 
         mark = QLabel("夜")
-        mark.setFixedSize(30, 30)
+        mark.setFixedSize(26, 26)
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mark.setStyleSheet(
             f"background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 {theme.ACCENT},"
-            f"stop:1 {theme.ACCENT_2});border-radius:8px;color:#0B1020;"
-            "font-size:16px;font-weight:700;")
+            f"stop:1 {theme.ACCENT_2});border-radius:7px;color:#0B1020;"
+            "font-size:14px;font-weight:700;")
         h.addWidget(mark)
 
         brand = QVBoxLayout()
         brand.setSpacing(0)
         b1 = QLabel("夜灵 AI Face Studio")
         b1.setObjectName("Brand")
+        b1.setStyleSheet("font-size:17px;font-weight:700;")
         # 在品牌名下方显示可点击的 Telegram 联系方式（醒目颜色）
         b2 = QLabel(f'<a href="{branding.TELEGRAM_URL}">{branding.TELEGRAM_LABEL}</a>')
         b2.setObjectName("BrandLink")
+        b2.setStyleSheet("font-size:10px;")
         b2.setTextFormat(Qt.TextFormat.RichText)
         b2.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         b2.setOpenExternalLinks(True)
@@ -330,7 +424,7 @@ class MainWindow(QMainWindow):
         brand.addWidget(b1)
         brand.addWidget(b2)
         h.addLayout(brand)
-        h.addSpacing(T.SPACE_M)
+        h.addSpacing(T.SPACE_S)
 
         self.project_pill = Pill("未打开项目", "muted")
         self.project_pill.setToolTip("当前项目")
@@ -340,19 +434,28 @@ class MainWindow(QMainWindow):
         h.addWidget(self.save_pill)
         h.addStretch(1)
 
+        # 未激活提示：胶囊代替整行激活条，点击打开授权对话框
+        self.license_chip = Pill("未激活", "warn")
+        self.license_chip.setObjectName("LicenseChip")
+        self.license_chip.setToolTip("本机未永久激活：点击输入 20 位固定激活码")
+        self.license_chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.license_chip.mousePressEvent = self._on_license_chip_click
+        h.addWidget(self.license_chip)
+
         # 唯一主操作：保存
         self.btn_save = QPushButton("保存")
         self.btn_save.setObjectName("Primary")
         self.btn_save.setToolTip("保存当前项目（Ctrl+S）")
-        self.btn_save.setMinimumWidth(88)
+        self.btn_save.setFixedHeight(30)
+        self.btn_save.setMinimumWidth(72)
         h.addWidget(self.btn_save)
 
         # 其余入口进「⋯」菜单（快捷键仍由窗口级 QAction 提供）
         self.btn_more = QToolButton()
         self.btn_more.setObjectName("IconBtn")
         self.btn_more.setText("⋯")
-        self.btn_more.setFixedHeight(34)
-        self.btn_more.setMinimumWidth(44)
+        self.btn_more.setFixedHeight(30)
+        self.btn_more.setMinimumWidth(40)
         self.btn_more.setToolTip("更多操作：新建项目 / 打开项目 / 功能说明书 / 设置")
         self.btn_more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(self)
@@ -360,7 +463,9 @@ class MainWindow(QMainWindow):
         self.act_open = QAction("打开项目    Ctrl+O", self)
         self.act_help = QAction("功能说明书", self)
         self.act_settings = QAction("设置", self)
-        for a in (self.act_new, self.act_open, None, self.act_help, self.act_settings):
+        self.act_inspector = QAction("高级参数", self)
+        for a in (self.act_new, self.act_open, None, self.act_help,
+                  self.act_inspector, self.act_settings):
             if a is None:
                 menu.addSeparator()
             else:
@@ -369,117 +474,56 @@ class MainWindow(QMainWindow):
         h.addWidget(self.btn_more)
         return bar
 
-    def _activation_bar(self) -> QWidget:
-        """未永久激活时，在顶部显示紧凑提醒条（44px，可收起），不挤占工作区。"""
-        bar = QFrame()
-        bar.setObjectName("LicenseBar")
-        bar.setFixedHeight(T.LICENSEBAR_H)
-        h = QHBoxLayout(bar)
-        h.setContentsMargins(T.SPACE_L, 0, T.SPACE_M, 0)
-        h.setSpacing(T.SPACE_S)
+    def _on_license_chip_click(self, event) -> None:
+        if event is not None and event.button() == Qt.MouseButton.LeftButton:
+            self._open_activation_dialog()
+            event.accept()
 
-        self.license_label = QLabel("本机未永久激活：输入 20 位固定激活码，激活后此提示永久消失。")
-        self.license_label.setObjectName("LicenseText")
-        h.addWidget(self.license_label, 1)
-
-        self.license_edit = QLineEdit()
-        self.license_edit.setObjectName("LicenseEdit")
-        self.license_edit.setPlaceholderText("XXXX-XXXX-XXXX-XXXX-XXXX")
-        self.license_edit.setMaxLength(29)
-        self.license_edit.setFixedWidth(300)
-        self.license_edit.setFixedHeight(32)
-        self.license_edit.returnPressed.connect(self._activate_from_bar)
-        h.addWidget(self.license_edit)
-
-        self.license_btn = QPushButton("永久激活当前电脑")
-        self.license_btn.setObjectName("LicenseBtn")
-        self.license_btn.setFixedHeight(32)
-        self.license_btn.clicked.connect(self._activate_from_bar)
-        h.addWidget(self.license_btn)
-
-        # 激活结果就地提示，空时隐藏，不再长期占用宽度
-        self.license_status = QLabel("")
-        self.license_status.setObjectName("LicenseText")
-        self.license_status.setMaximumWidth(220)
-        self.license_status.setWordWrap(False)
-        self.license_status.hide()
-        h.addWidget(self.license_status)
-
-        self.btn_license_hide = QToolButton()
-        self.btn_license_hide.setObjectName("LicenseHide")
-        self.btn_license_hide.setText("收起")
-        self.btn_license_hide.setToolTip("收起激活提示条（可从「设置」或下次启动再次显示）")
-        self.btn_license_hide.clicked.connect(self._collapse_license_bar)
-        h.addWidget(self.btn_license_hide)
-
-        self.license_bar = bar
-        self._license_collapsed = bool(self.settings.get("ui_license_hidden", False))
-        self._refresh_license_bar()
-        return bar
+    def _open_activation_dialog(self) -> None:
+        from .activation_dialog import ActivationDialog
+        dlg = ActivationDialog(self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            licensing.clear_failures()
+            self._refresh_license_bar()
+            self.status_message("本机已验证/激活，授权提示已关闭")
+        else:
+            self._refresh_license_bar()
 
     def _collapse_license_bar(self) -> None:
         self._license_collapsed = True
         self.settings.set("ui_license_hidden", True)
-        self.license_bar.hide()
-        self.status_message("已收起激活提示条；需要时可在「设置」页重新显示")
+        if hasattr(self, "license_chip"):
+            self.license_chip.hide()
+        self.status_message("已收起激活提示；需要时可在「设置」或下次启动再次显示")
 
     def _refresh_license_bar(self) -> None:
-        ok, _msg = licensing.license_status()
-        # 已永久激活，或本次启动已通过安装通行证/启动授权窗口验证：
-        # 都不再显示顶部激活条，避免“授权窗口 + 激活条”两个验证界面同时出现。
-        if ok or licensing.session_verified():
-            self.license_bar.hide()
+        chip = getattr(self, "license_chip", None)
+        if chip is None:
             return
-        # 兜底：开发截图（--shot）等绕过启动门禁的入口若留下一次性通行证，
-        # 在首次构造主界面时消费并隐藏激活条。
+        ok, _msg = licensing.license_status()
+        # 已永久激活，或本次启动已通过安装通行证/启动授权窗口验证：不再提示
+        if ok or licensing.session_verified():
+            chip.hide()
+            return
+        # 兜底：开发截图（--shot）等绕过启动门禁的入口若留下一次性通行证
         if licensing.consume_first_run_pass():
             licensing.mark_session_verified()
-            self.license_bar.hide()
+            chip.hide()
             return
         if getattr(self, "_license_collapsed", False):
-            self.license_bar.hide()
+            chip.hide()
             return
-        self.license_bar.show()
-        self.license_status.hide()
-        self.license_status.setText("")
-
-    def _activate_from_bar(self) -> None:
-        code = self.license_edit.text().strip()
-        if not code:
-            self.license_status.setText("请先输入固定激活码")
-            self.license_status.show()
-            self.license_edit.setFocus()
-            self.status_message("请先输入固定激活码")
-            return
-        left = licensing.locked_seconds()
-        if left:
-            note = f"验证失败次数过多，请等待 {max(1, (left + 59) // 60)} 分钟后再试"
-            self.license_status.setText(note)
-            self.license_status.show()
-            self.status_message(note)
-            return
-        ok, msg = licensing.activate(code)
-        if not ok:
-            _locked, note = licensing.record_failure()
-            self.license_status.setText(f"{msg}；{note}")
-            self.license_status.show()
-            self.status_message(f"激活失败：{msg}")
-            return
-        licensing.clear_failures()
-        self.license_status.setText(msg)
-        self.status_message("本机已永久激活，授权提示已关闭")
-        self.license_edit.clear()
-        self._refresh_license_bar()
+        chip.show()
 
 
     def _side_bar(self) -> QWidget:
         side = QFrame()
         side.setObjectName("SideBar")
-        side.setMinimumWidth(T.SIDEBAR_COMPACT_W)
-        side.setMaximumWidth(T.SIDEBAR_W)
+        width = T.SIDEBAR_COMPACT_W if self._nav_compact else T.SIDEBAR_W
+        side.setFixedWidth(width)
         self.side_bar = side
         v = QVBoxLayout(side)
-        v.setContentsMargins(0, T.SPACE_M, 0, T.SPACE_S)
+        v.setContentsMargins(0, T.SPACE_S, 0, T.SPACE_S)
         v.setSpacing(T.SPACE_XS)
 
         nav = QListWidget()
@@ -500,11 +544,12 @@ class MainWindow(QMainWindow):
 
         foot = QWidget()
         fl = QVBoxLayout(foot)
-        fl.setContentsMargins(T.SPACE_M, T.SPACE_S, T.SPACE_M, 0)
+        fl.setContentsMargins(T.SPACE_M, 0, T.SPACE_S, 0)
         fl.setSpacing(T.SPACE_XS)
-        self.side_project = label("未打开项目", "Muted2", wrap=True)
+        self.side_project = ElidedLabel("未打开项目", "Muted2")
         fl.addWidget(self.side_project)
-        self.side_storage = label("", "Hint", wrap=True)
+        self.side_storage = label("", "Hint", wrap=False)
+        self.side_storage.hide()
         fl.addWidget(self.side_storage)
         self.btn_nav_toggle = QToolButton()
         self.btn_nav_toggle.setObjectName("NavToggle")
@@ -524,21 +569,23 @@ class MainWindow(QMainWindow):
         self.status_message("侧边栏已收起为图标" if self._nav_compact else "侧边栏已展开")
 
     def showEvent(self, event) -> None:  # noqa: N802
-        """首次显示后再恢复几何，保证显式设置的尺寸（如 --size）不会被旧值覆盖。"""
+        """首次显示后连接屏幕变化监听并应用响应式；几何已在 show() 前完成。"""
         super().showEvent(event)
-        if getattr(self, "_geo_restored", False):
-            return
-        self._geo_restored = True
-        self._restore_geometry()
-        self._apply_responsive_layout()
+        if not self._screen_wired:
+            self._screen_wired = True
+            self._wire_screen_watch()
+        if not self._geo_restored:
+            self._geo_restored = True
+            self._apply_responsive_layout()
 
     def _apply_responsive_layout(self) -> None:
         """按实际窗口尺寸做自适应（窗口尺寸变化时调用，带 80ms 防抖）。
 
         规则：
-        - 宽 < 1280：侧栏自动收起为 68px 图标栏（用户手动改过后不再覆盖）；
-        - 参数面板：手动打开后只在 >= 1100 宽时显示；未手动时仅 >= 1500 自动显示；
-        - 底部 Dock 默认折叠，不再按高度自动展开，避免抢走舞台高度。
+        - 窗口宽 < 1120：侧栏自动收起为 60px 图标栏（用户手动改过后不再覆盖）；
+        - 参数面板：不再随窗口宽度自动展开（只能从「高级参数」手动打开）；
+        - 底部 Dock 默认隐藏，按需从状态栏按钮展开；
+        - 页面高度驱动三档密度（舒适/紧凑/致密），下发给所有页面。
         """
         if not bool(self.settings.get("ui_nav_manual", False)):
             want_compact = self.width() < T.RESPONSIVE_COMPACT_W
@@ -546,13 +593,26 @@ class MainWindow(QMainWindow):
                 self._nav_compact = want_compact
                 self.settings.set("ui_nav_compact", want_compact)
                 self._apply_nav_compact()
-        if not self._inspector_manual:
-            want_show = self.width() >= T.INSPECTOR_AUTO_W
-            if bool(self._inspector_hidden) == want_show:
-                self._inspector_hidden = not want_show
-                self.settings.set("ui_inspector_hidden", self._inspector_hidden)
         self._apply_inspector_state()
         self._apply_dock_state()
+        density = T.density_for_height(max(1, self.stack.height()))
+        if density != self._density:
+            self._density = density
+            for page in [self.stack.widget(i) for i in range(self.stack.count())]:
+                fn = getattr(page, "apply_density", None)
+                if callable(fn):
+                    try:
+                        fn(density)
+                    except Exception:
+                        pass
+            for page in (self.page_overview, self.page_ai, self.page_ar,
+                         self.page_outputs, self.page_camera, self.page_settings):
+                fn = getattr(page, "apply_density", None)
+                if callable(fn):
+                    try:
+                        fn(density)
+                    except Exception:
+                        pass
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         """窗口尺寸变化后防抖重排；只改布局方向/宽度，不重建页面控件。"""
@@ -574,58 +634,22 @@ class MainWindow(QMainWindow):
         for name in ("side_project", "side_storage"):
             w = getattr(self, name, None)
             if w is not None:
-                w.setVisible(not compact)
+                w.setVisible(not compact and name != "side_storage")
         for i, (key, text) in enumerate(NAV, start=1):
             item = self.nav.item(i - 1)
             if item is None:
                 continue
             item.setText(T.nav_text(i, key, text, compact))
             item.setToolTip(text if compact else "")
-        sizes = self.body_splitter.sizes() if hasattr(self, "body_splitter") else []
-        if sizes and len(sizes) == 3:
-            sizes[0] = width
-            self.body_splitter.setSizes(sizes)
-        self.side_bar.setMaximumWidth(width if compact else T.SIDEBAR_W)
+        self.side_bar.setFixedWidth(width)
 
     def _bottom_dock(self) -> QWidget:
-        """底部面板：默认只留 36px 折叠头，点开才占用高度（状态持久化）。"""
+        """底部抽屉面板：不常驻、不占高度；由状态栏按钮按需展开（状态持久化）。"""
         dock = QFrame()
         dock.setObjectName("BottomDock")
         v = QVBoxLayout(dock)
         v.setContentsMargins(T.SPACE_S, T.SPACE_XS, T.SPACE_S, T.SPACE_XS)
         v.setSpacing(T.SPACE_XS)
-
-        head = QFrame()
-        head.setObjectName("DockHead")
-        head.setFixedHeight(T.DOCK_HEAD_H - 8)
-        hl = QHBoxLayout(head)
-        hl.setContentsMargins(T.SPACE_M, 0, T.SPACE_S, 0)
-        hl.setSpacing(T.SPACE_S)
-        self.btn_dock_toggle = QToolButton()
-        self.btn_dock_toggle.setObjectName("NavToggle")
-        self.btn_dock_toggle.clicked.connect(self._toggle_dock)
-        hl.addWidget(self.btn_dock_toggle)
-        self.dock_title = QLabel("场景时间线 / 任务队列")
-        self.dock_title.setObjectName("DockTitle")
-        hl.addWidget(self.dock_title)
-        self.dock_hint = QLabel("")
-        self.dock_hint.setObjectName("Hint")
-        hl.addWidget(self.dock_hint)
-        # 标题栏文字区域也可点：此前只有左侧小箭头绑定了事件，
-        # 用户点文字没有任何反应。箭头/按钮自己的点击不会传播到这里。
-        for widget in (head, self.dock_title, self.dock_hint):
-            widget.setCursor(Qt.CursorShape.PointingHandCursor)
-            widget.mousePressEvent = self._on_dock_head_click
-        hl.addStretch(1)
-        self.btn_inspector_toggle = QToolButton()
-        self.btn_inspector_toggle.setObjectName("NavToggle")
-        self.btn_inspector_toggle.setCheckable(True)
-        self.btn_inspector_toggle.setChecked(not self._inspector_hidden)
-        self.btn_inspector_toggle.setText("参数面板")
-        self.btn_inspector_toggle.setToolTip("显示 / 收起右侧参数中心（收起后工作区多出约 300px）")
-        self.btn_inspector_toggle.clicked.connect(self._toggle_inspector)
-        hl.addWidget(self.btn_inspector_toggle)
-        v.addWidget(head)
 
         self.bottom_tabs = QTabWidget()
         self.bottom_tabs.setDocumentMode(True)
@@ -658,17 +682,20 @@ class MainWindow(QMainWindow):
         self._apply_dock_state()
         return dock
 
-    def _on_dock_head_click(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._toggle_dock()
-            event.accept()
-            return
-        event.ignore()
-
     def _toggle_dock(self) -> None:
         self._dock_expanded = not self._dock_expanded
         self.settings.set("ui_dock_expanded", self._dock_expanded)
-        # 手动选择后不再跟随窗口高度自动展开
+        self.settings.set("ui_dock_manual", True)
+        self._apply_dock_state()
+
+    def _toggle_dock_tab(self, index: int) -> None:
+        """状态栏按钮：打开指定 tab；已展开且是同一 tab 时收起。"""
+        if self._dock_expanded and self.bottom_tabs.currentIndex() == index:
+            self._dock_expanded = False
+        else:
+            self._dock_expanded = True
+            self.bottom_tabs.setCurrentIndex(index)
+        self.settings.set("ui_dock_expanded", self._dock_expanded)
         self.settings.set("ui_dock_manual", True)
         self._apply_dock_state()
 
@@ -682,46 +709,33 @@ class MainWindow(QMainWindow):
                             else "已显示右侧参数面板")
 
     def _apply_inspector_state(self) -> None:
-        """参数面板只在 AI 工作台出现，并且只有宽屏才占宽度。"""
+        """参数面板只在 AI 工作台且用户手动打开时显示（不再随宽度自动展开）。"""
         try:
             key = NAV[self.stack.currentIndex()][0]
         except Exception:
             key = ""
         on_ai = (key == "ai")
-        # 窄屏强制收起：1024 宽时 224+320 会把舞台压到无法使用。
-        wide_enough = self.width() >= max(1100, T.INSPECTOR_AUTO_W - 400)
-        show = on_ai and wide_enough and not self._inspector_hidden
-        before = self.body_splitter.sizes() if hasattr(self, "body_splitter") else []
+        show = on_ai and not self._inspector_hidden
         if hasattr(self, "inspector"):
             self.inspector.setVisible(show)
-        # 面板从 0 宽展开时，QSplitter 会按最小宽度重排，可能把侧栏压到 70px；
-        # 这里记住展开前的三段宽度，再显式给出「侧栏 + 工作区 + 参数面板」。
-        if show and len(before) == 3 and before[2] < 240:
-            side = before[0] if before[0] >= T.SIDEBAR_COMPACT_W else T.SIDEBAR_W
-            total = sum(before) if sum(before) > 400 else self.body_splitter.width()
-            rest = total - side - T.INSPECTOR_W
-            if rest >= 360:
-                self.body_splitter.setSizes([side, rest, T.INSPECTOR_W])
         if hasattr(self, "btn_inspector_toggle"):
             self.btn_inspector_toggle.setChecked(not self._inspector_hidden)
             self.btn_inspector_toggle.setEnabled(on_ai)
 
     def _apply_dock_state(self) -> None:
-        """折叠时只保留标题条，展开时恢复 220~300px 内容高度。"""
+        """底部抽屉：未展开时完全隐藏（不占高度）；展开时固定 200~260px。"""
         expanded = bool(self._dock_expanded)
         if hasattr(self, "bottom_tabs"):
             self.bottom_tabs.setVisible(expanded)
-        if hasattr(self, "btn_dock_toggle"):
-            self.btn_dock_toggle.setText("▾" if expanded else "▸")
-            self.btn_dock_toggle.setToolTip(
-                "收起底部面板" if expanded else "展开底部面板（场景时间线 / 任务队列）")
         if hasattr(self, "bottom_dock"):
             if expanded:
                 self.bottom_dock.setMinimumHeight(T.DOCK_MIN_H)
                 self.bottom_dock.setMaximumHeight(T.DOCK_MAX_H)
+                self.bottom_dock.show()
             else:
-                self.bottom_dock.setMinimumHeight(T.DOCK_HEAD_H)
-                self.bottom_dock.setMaximumHeight(T.DOCK_HEAD_H)
+                self.bottom_dock.setMinimumHeight(0)
+                self.bottom_dock.setMaximumHeight(0)
+                self.bottom_dock.hide()
 
     def _status_bar(self) -> None:
         """状态栏承载运行态信息：健康 / 引擎 / 显卡 / 版本（顶栏只留项目状态与主操作）。"""
@@ -750,8 +764,25 @@ class MainWindow(QMainWindow):
 
         self.status_version = QLabel(f"v{APP_VERSION}")
         self.status_version.setObjectName("StatusText")
-        self.status_version.setStyleSheet("padding-right:10px;color:#5E6A7C;")
+        self.status_version.setStyleSheet("padding-right:8px;color:#5E6A7C;")
         sb.addPermanentWidget(self.status_version)
+
+        # 底部时间线 / 任务队列：按需展开，不常驻占高
+        self.btn_timeline = QToolButton()
+        self.btn_timeline.setObjectName("StatusBtn")
+        self.btn_timeline.setText("时间线")
+        self.btn_timeline.setToolTip("展开/收起场景时间线面板")
+        self.btn_timeline.setFixedHeight(20)
+        self.btn_timeline.clicked.connect(lambda: self._toggle_dock_tab(0))
+        sb.addPermanentWidget(self.btn_timeline)
+
+        self.btn_tasks = QToolButton()
+        self.btn_tasks.setObjectName("StatusBtn")
+        self.btn_tasks.setText("任务")
+        self.btn_tasks.setToolTip("展开/收起任务队列面板")
+        self.btn_tasks.setFixedHeight(20)
+        self.btn_tasks.clicked.connect(lambda: self._toggle_dock_tab(1))
+        sb.addPermanentWidget(self.btn_tasks)
 
     def _menus(self) -> None:
         m = self.menuBar()
@@ -783,6 +814,7 @@ class MainWindow(QMainWindow):
         self.act_open.triggered.connect(lambda: self.open_project())
         self.act_help.triggered.connect(lambda: self.show_help())
         self.act_settings.triggered.connect(lambda: self.navigate("settings"))
+        self.act_inspector.triggered.connect(lambda: self._toggle_inspector())
         self.inspector.paramsChanged.connect(self._on_params_changed)
         self.inspector.mappingChanged.connect(self.refresh_all)
         self.inspector.generatePreview.connect(self.generate_preview)
@@ -806,11 +838,15 @@ class MainWindow(QMainWindow):
         # 设备信息用非阻塞快照：probe() 会跑 nvidia-smi / powershell，
         # 首次调用在 1~8 秒，放在这里会直接把首屏和切页拖成“假死”。
         info = gpu.snapshot()
-        text = info.get("gpu_name", "未知显卡")
+        name = str(info.get("gpu_name") or "未知显卡")
+        if len(name) > 20:
+            name = name[:19] + "…"
+        text = name
         if info.get("vram_gb"):
             text += f" · {info['vram_gb']}GB"
         text += f" · {info.get('device', 'CPU')}"
         self.gpu_pill.set_kind("ok" if info.get("ort_ok") else "muted", text)
+        self.gpu_pill.setToolTip(gpu.summary(info))
         self.status_engine.setText(
             f"运算 {info.get('device', 'CPU')} · 换脸{'可用' if st.swap_ready else '未就绪'}")
         # 后台预热完成后补刷一次（最多 3 次），避免状态永远停在“检测中…”
@@ -907,12 +943,15 @@ class MainWindow(QMainWindow):
         index = min(row, self.stack.count() - 1)
         self.stack.setCurrentIndex(index)
         key = NAV[index][0] if index < len(NAV) else ""
-        # 参数中心与场景时间线只在 AI 工作台常驻；其余页面优先保证完整布局
         self._apply_inspector_state()
-        if hasattr(self, "bottom_dock"):
-            self.bottom_dock.setVisible(key == "ai")
-            self._apply_dock_state()
+        self._apply_dock_state()
         page = self.stack.widget(index)
+        reset = getattr(page, "reset_scroll", None)
+        if callable(reset):
+            try:
+                reset()
+            except Exception:
+                pass
         if hasattr(page, "refresh"):
             # 清除该页脏标记；延迟到下一个事件循环：先让页面立即显示，刷新不阻塞导航切换
             self._dirty_pages.discard(page)
@@ -937,18 +976,21 @@ class MainWindow(QMainWindow):
         if self.project:
             self.project_pill.set_kind("info", name)
             self.save_pill.set_kind("warn" if self.project.dirty else "ok", state)
-            self.side_project.setText(f"{name}\n{self.project.root}")
+            self.side_project.setText(name)
         else:
             self.project_pill.set_kind("muted", "未打开项目")
             self.save_pill.set_kind("muted", "—")
             self.side_project.setText("未打开项目")
+        storage_line = ""
         try:
             usage = shutil.disk_usage(str(PROJECTS_DIR.parent))
-            self.side_storage.setText(
-                f"磁盘剩余 {usage.free / 1024 ** 3:.1f} GB\n"
-                f"模型目录 Models/ · 缓存 Cache/")
+            storage_line = (f"磁盘剩余 {usage.free / 1024 ** 3:.1f} GB · "
+                            f"模型目录 Models/ · 缓存 Cache/")
+            self.side_storage.setText(storage_line)
         except Exception:
             self.side_storage.setText("")
+        tip = (f"{self.project.root}\n{storage_line}" if self.project else storage_line)
+        self.side_project.setToolTip(tip)
 
     # ------------------------------------------------------------------
     def new_project(self) -> None:

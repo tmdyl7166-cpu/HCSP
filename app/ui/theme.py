@@ -94,7 +94,7 @@ QLabel#BrandSub {{ font-size: 11px; color: {MUTED_2}; letter-spacing: 1px; }}
 QLabel#BrandLink {{ font-size: 12px; }}
 QLabel#BrandLink a {{ color: {LINK}; text-decoration: none; font-weight: 600; }}
 QLabel#BrandLink a:hover {{ color: #8AD4FF; text-decoration: underline; }}
-QLabel#PageTitle {{ font-size: 20px; font-weight: 700; }}
+QLabel#PageTitle {{ font-size: 18px; font-weight: 700; }}
 QLabel#PageSub {{ font-size: 12px; color: {MUTED}; }}
 QLabel#Muted {{ color: {MUTED}; }}
 QLabel#Muted2 {{ color: {MUTED_2}; font-size: 12px; }}
@@ -111,10 +111,10 @@ QPushButton {{
         stop:0 #263650, stop:1 #1B2534);
     border: 1px solid #3B4E6D;
     border-radius: 8px;
-    padding: 8px 14px;
+    padding: 6px 12px;
     color: #F2F6FF;
     font-weight: 600;
-    min-height: 22px;
+    min-height: 20px;
 }}
 QPushButton:hover {{ background: #2C3F5E; border-color: {ACCENT}; color: #FFFFFF; }}
 QPushButton:pressed {{ background: {ACCENT_DIM}; border-color: {ACCENT}; color: #FFFFFF; }}
@@ -125,7 +125,7 @@ QPushButton#Primary {{
     border: 2px solid #9FB3FF;
     color: #07101F;
     font-weight: 800;
-    padding: 9px 18px;
+    padding: 7px 16px;
 }}
 QPushButton#Primary:hover {{ background: #849BFF; border-color: #C5D2FF; color: #07101F; }}
 QPushButton#Primary:pressed {{ background: {ACCENT_DIM}; border-color: #6C8BFF; color: #FFFFFF; }}
@@ -196,7 +196,7 @@ QListWidget#NavList {{
     background: transparent; border: none; outline: none;
 }}
 QListWidget#NavList::item {{
-    height: 44px; padding-left: 14px; color: {MUTED}; border-radius: 9px;
+    height: 40px; padding-left: 12px; color: {MUTED}; border-radius: 9px;
     margin: 2px 8px; font-size: 13px;
 }}
 QListWidget#NavList::item:hover {{ background: {PANEL_3}; color: {TEXT}; }}
@@ -221,7 +221,7 @@ QTabWidget::pane {{
 QTabBar::tab {{
     background: transparent;
     color: {MUTED};
-    padding: 8px 18px;
+    padding: 6px 12px;
     margin-right: 4px;
     border: 1px solid transparent;
     border-top-left-radius: 8px;
@@ -240,9 +240,9 @@ QTableWidget {{
 }}
 QHeaderView::section {{
     background: {PANEL_3}; color: {MUTED}; border: none;
-    padding: 7px 8px; font-weight: 600;
+    padding: 5px 6px; font-weight: 600;
 }}
-QTableWidget::item {{ padding: 4px; }}
+QTableWidget::item {{ padding: 2px 6px; }}
 
 QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
@@ -263,8 +263,18 @@ QToolTip {{
 QMenu {{ background: {PANEL_2}; border: 1px solid {BORDER}; padding: 6px; border-radius: 8px; }}
 QMenu::item {{ padding: 6px 18px; border-radius: 6px; }}
 QMenu::item:selected {{ background: {ACCENT}; color: #0B1020; }}
-QStatusBar {{ background: {PANEL}; border-top: 1px solid {BORDER}; color: {MUTED}; min-height: 26px; }}
+QStatusBar {{ background: {PANEL}; border-top: 1px solid {BORDER}; color: {MUTED}; min-height: 24px; }}
 QStatusBar::item {{ border: none; }}
+QToolButton#StatusBtn {{
+    background: transparent; border: 1px solid {BORDER_SOFT}; border-radius: 4px;
+    color: {MUTED}; padding: 0 6px; font-size: 11px;
+}}
+QToolButton#StatusBtn:hover {{ color: {TEXT}; border-color: {ACCENT}; background: {PANEL_3}; }}
+QLabel#LicenseChip {{
+    background: rgba(245,181,68,0.16); color: {WARN};
+    border: 1px solid #7A4A1D; border-radius: 9px;
+    padding: 2px 9px; font-size: 11px; font-weight: 600;
+}}
 QLabel#StatusText {{ color: {MUTED}; font-size: 12px; }}
 QLabel#StatusDivider {{ color: #2A3543; font-size: 12px; }}
 QProgressBar {{
@@ -340,6 +350,15 @@ QToolButton#IconBtn {{
 QToolButton#IconBtn:hover {{ border-color: {ACCENT}; color: #FFFFFF; background: #283749; }}
 QToolButton#IconBtn:pressed {{ background: {ACCENT_DIM}; }}
 QToolButton#IconBtn::menu-indicator {{ image: none; width: 0; }}
+QToolButton#Ghost {{
+    background: {PANEL_3};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+    color: {TEXT};
+    padding: 4px 8px;
+}}
+QToolButton#Ghost:hover {{ border-color: {ACCENT}; color: #FFFFFF; }}
+QToolButton#Ghost::menu-indicator {{ image: none; width: 0; }}
 
 QFrame#LicenseBar {{
     background: #3A2410;
@@ -396,7 +415,7 @@ QFrame#StudioStage QTabWidget::pane {{
     background: #0C1117;
 }}
 QFrame#StudioStage QTabBar::tab {{
-    padding: 6px 14px;
+    padding: 5px 10px;
     margin-right: 2px;
 }}
 """

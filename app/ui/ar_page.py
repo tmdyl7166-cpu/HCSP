@@ -19,7 +19,7 @@ from ..core.media import FrameReader, imread_unicode, make_thumbnail, probe
 from ..core.paths import OUTPUTS_DIR, TEMP_DIR
 from ..core.settings import settings
 from . import layout_tokens as T
-from .common import Card, Pill, label
+from .common import Card, ElidedLabel, Pill, label
 from .media_view import CanvasBox, FrameCanvas
 from .pages import BasePage, page_header
 from .studio import StagePanel, StudioActionBar, StudioShell, rail_host
@@ -147,79 +147,61 @@ class ArPage(BasePage):
 
         head = page_header(
             "AR 自动合成",
-            "① 身份源照片 ② 目标图片/视频 ③ 最终合成照片；自动识别人物，确认后合成并默认优化增强")
+            "① 身份源 ② 目标素材 ③ 合成结果（自动优化）")
 
         rail, rail_lay = rail_host()
         self.rail = rail
 
         # ---- 窗口 1：身份源照片选择窗口 ----
-        self.source_card = Card("身份源照片选择窗口",
-                                "选择一张正脸照片作为身份来源，系统自动识别人脸并裁剪大头照")
-        self.source_view = FrameCanvas("还没有身份源照片", min_height=120, role="thumb")
-        self.source_view_box = CanvasBox(self.source_view, max_w=120, max_h=180, thumb=True)
+        self.source_card = Card("身份源照片选择窗口")
+        self.source_view = FrameCanvas("还没有身份源照片", min_height=84, role="thumb")
+        self.source_view_box = CanvasBox(self.source_view, max_w=64, max_h=96, thumb=True)
         self.source_card.box.addWidget(self.source_view_box, 0, Qt.AlignmentFlag.AlignHCenter)
         sh = QHBoxLayout()
-        sh.setSpacing(T.SPACE_S)
+        sh.setSpacing(6)
         self.source_pill = Pill("未选择", "muted")
         sh.addWidget(self.source_pill)
-        self.source_info = label("选择一张正脸照片作为身份来源", "Muted2", wrap=True)
+        self.source_info = ElidedLabel("选择一张正脸照片作为身份来源", "Muted2")
         sh.addWidget(self.source_info, 1)
         self.source_card.box.addLayout(sh)
         self.btn_source = QPushButton("选择身份源照片")
+        self.btn_source.setFixedHeight(30)
         self.btn_source.clicked.connect(self.choose_source)
         self.source_card.box.addWidget(self.btn_source)
         rail_lay.addWidget(self.source_card)
 
         # ---- 窗口 2：目标图片/视频选择窗口 ----
-        self.target_card = Card("目标图片/视频选择窗口",
-                                "选择目标图片或视频，系统自动识别画面中的人物")
-        self.target_view = FrameCanvas("还没有目标素材", min_height=120, role="thumb")
-        self.target_view_box = CanvasBox(self.target_view, max_w=120, max_h=180, thumb=True)
+        self.target_card = Card("目标图片/视频选择窗口")
+        self.target_view = FrameCanvas("还没有目标素材", min_height=84, role="thumb")
+        self.target_view_box = CanvasBox(self.target_view, max_w=64, max_h=96, thumb=True)
         self.target_card.box.addWidget(self.target_view_box, 0, Qt.AlignmentFlag.AlignHCenter)
         th = QHBoxLayout()
-        th.setSpacing(T.SPACE_S)
+        th.setSpacing(6)
         self.target_pill = Pill("未选择", "muted")
         th.addWidget(self.target_pill)
-        self.target_info = label("支持图片或视频", "Muted2", wrap=True)
+        self.target_info = ElidedLabel("支持图片或视频", "Muted2")
         self.target_info.setToolTip("选择目标素材后会自动识别人物并开始合成")
         th.addWidget(self.target_info, 1)
         self.target_card.box.addLayout(th)
         tb = QHBoxLayout()
-        tb.setSpacing(T.SPACE_S)
+        tb.setSpacing(6)
         self.btn_target = QPushButton("选择目标素材")
+        self.btn_target.setFixedHeight(30)
         self.btn_target.clicked.connect(self.choose_target)
         tb.addWidget(self.btn_target, 1)
         self.target_card.box.addLayout(tb)
+        self.person_summary = ElidedLabel("未识别人物", "Muted2")
+        self.target_card.box.addWidget(self.person_summary)
+        # 兼容旧引用：人物文本仍写入隐藏控件，不占布局高度
         self.person_view = QPlainTextEdit()
+        self.person_view.hide()
         self.person_view.setReadOnly(True)
-        self.person_view.setMaximumHeight(96)
-        self.person_view.setPlaceholderText("自动识别到的人物会显示在这里")
-        self.target_card.box.addWidget(self.person_view)
         rail_lay.addWidget(self.target_card)
-
-        # 进度与输出信息（紧凑，放在左栏）
-        self.out_card = Card("合成进度")
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 100)
-        self.progress.setValue(0)
-        self.progress.setTextVisible(True)
-        self.out_card.box.addWidget(self.progress)
-        self.time_label = label("输出时长：— · 处理进度：待开始", "Muted2", wrap=True)
-        self.out_card.box.addWidget(self.time_label)
-        self.cost_hint = label("", "Muted2", wrap=True)
-        self.cost_hint.setToolTip(
-            "按当前换脸模型与像素增强估算；CPU 实测基线，实际随素材与机器波动")
-        self.out_card.box.addWidget(self.cost_hint)
-        self.out_path = label("", "Hint", wrap=True)
-        self.out_card.box.addWidget(self.out_path)
-        self.ai_note = label("合成完成后会自动做一次优化增强（画质修复 + 身份校验 + 边缘融合）",
-                             "Muted2", wrap=True)
-        self.out_card.box.addWidget(self.ai_note)
         rail_lay.addStretch(1)
 
         # ---- 窗口 3：最终合成照片窗口（中央舞台）----
-        self.preview_view = FrameCanvas("选择目标素材后显示目标画面", min_height=260)
-        self.out_view = FrameCanvas("合成结果会显示在这里", min_height=260)
+        self.preview_view = FrameCanvas("选择目标素材后显示目标画面", min_height=160)
+        self.out_view = FrameCanvas("合成结果会显示在这里", min_height=160)
         self.preview_view.set_fit_mode("fit")
         self.out_view.set_fit_mode("fit")
         self.face_strip = QWidget()
@@ -228,41 +210,62 @@ class ArPage(BasePage):
         self.face_strip_layout.setSpacing(T.SPACE_S)
         self.face_strip_layout.addStretch(1)
         self.face_strip.hide()
-        self.preview_hint = label("选好身份源照片和目标素材后，点底部「确认合成」开始",
-                                  "Muted2", wrap=True)
+        self.preview_hint = label("", "Muted2", wrap=False)
+        self.preview_hint.hide()
+        # 进度条：舞台 footer 单行（进度 + 时间 + 预估）
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedWidth(140)
+        self.time_label = ElidedLabel("输出时长：— · 处理进度：待开始", "Muted2")
+        self.time_label.setMinimumWidth(200)
+        self.cost_hint = ElidedLabel("", "Muted2")
+        self.cost_hint.setToolTip(
+            "按当前换脸模型与像素增强估算；CPU 实测基线，实际随素材与机器波动")
+        self.out_path = label("", "Hint", wrap=False)
+        self.out_path.hide()
+        self.ai_note = label("", "Muted2", wrap=False)
+        self.ai_note.hide()
+        self.out_card = Card()
+        orow = QHBoxLayout()
+        orow.setContentsMargins(0, 0, 0, 0)
+        orow.setSpacing(8)
+        orow.addWidget(self.progress)
+        orow.addWidget(self.time_label, 1)
+        orow.addWidget(self.cost_hint, 1)
+        self.out_card.box.addLayout(orow)
         footer = QWidget()
         fv = QVBoxLayout(footer)
         fv.setContentsMargins(0, 0, 0, 0)
-        fv.setSpacing(T.SPACE_XS)
-        fv.addWidget(self.out_card)
+        fv.setSpacing(4)
         fv.addWidget(self.face_strip)
-        fv.addWidget(self.preview_hint)
+        fv.addWidget(self.out_card)
         stage_panel = StagePanel(
             [("目标预览", CanvasBox(self.preview_view)),
              ("最终合成照片", CanvasBox(self.out_view))],
             title="最终合成照片窗口",
-            subtitle="视频目标会循环播放；合成完成自动切到最终合成照片",
+            subtitle="",
             footer=footer)
         self.preview_card = stage_panel
         self.stage_panel = stage_panel
 
         action = StudioActionBar()
-        self.auto_hint = label("请选择身份源照片与目标素材；选好后自动识别人物，点击「确认合成」开始",
-                               "Muted2", wrap=True)
-        action.box.insertWidget(0, self.auto_hint)
+        self.auto_hint = ElidedLabel("请选择身份源和目标素材", "Muted2")
+        action.row.addWidget(self.auto_hint, 1)
         self.btn_open = QPushButton("打开输出目录")
         self.btn_open.setObjectName("Ghost")
+        self.btn_open.setFixedHeight(34)
         self.btn_open.clicked.connect(self.open_output)
         action.add(self.btn_open)
-        action.add_stretch(1)
         self.btn_run = QPushButton("确认合成")
         self.btn_run.setObjectName("Primary")
-        self.btn_run.setMinimumHeight(38)
+        self.btn_run.setFixedHeight(34)
         self.btn_run.setMinimumWidth(140)
         self.btn_run.setToolTip("确认素材无误后点击开始合成；合成完成后自动做优化增强")
         self.btn_run.setEnabled(False)
         self.btn_run.clicked.connect(self.run_auto)
-        action.add(self.btn_run, 2)
+        action.add(self.btn_run)
 
         shell = StudioShell(head, rail, stage_panel, action,
                             rail_width=T.STUDIO_AR_RAIL_W,
@@ -270,8 +273,43 @@ class ArPage(BasePage):
                             stage_min_width=T.STUDIO_STAGE_MIN_W,
                             stage_min_height=T.STUDIO_STAGE_MIN_H)
         self.shell = shell
-        self.area = shell.scroll
+        self.area = shell
         self.v.addWidget(shell)
+
+    def _set_person_info(self, text: str) -> None:
+        """人物信息同时写入隐藏的旧文本框与可见单行摘要。"""
+        raw = str(text or "")
+        try:
+            self.person_view.setPlainText(raw)
+        except Exception:
+            pass
+        self.person_summary.setText(raw.replace("\n", " · "))
+
+    def apply_density(self, density: str) -> None:
+        m = T.density_metrics(density)
+        shell = getattr(self, "shell", None)
+        if shell is not None:
+            shell.apply_density(density)
+        th = T.thumb_size(density)
+        for attr in ("source_view_box", "target_view_box"):
+            box = getattr(self, attr, None)
+            if box is not None:
+                box.set_thumb_size(*th)
+        pad_v, pad_h = m["card_pad"]
+        for card in self.findChildren(Card):
+            card.apply_density(pad_v, pad_h, int(m["gap"]) // 2 or 6)
+        rail_lay = getattr(self.rail, "layout", lambda: None)()
+        if rail_lay is not None:
+            rail_lay.setSpacing(int(m["gap"]))
+
+    def reset_scroll(self) -> None:
+        shell = getattr(self, "shell", None)
+        sc = getattr(shell, "rail_scroll", None) if shell is not None else None
+        if sc is not None:
+            try:
+                sc.verticalScrollBar().setValue(0)
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------
     def _pick_image(self, title: str) -> str:
@@ -337,7 +375,7 @@ class ArPage(BasePage):
         self.target_pill.setText("视频" if self._is_video(path) else "图片")
         self.target_pill.set_kind("info")
         self.target_info.setText(Path(path).name)
-        self.person_view.setPlainText("正在自动识别人物……")
+        self._set_person_info("正在自动识别人物……")
         self._clear_face_strip()
         self._show_image(self.target_view, path)
         # 视频在预览区循环播放；图片直接显示
@@ -459,7 +497,7 @@ class ArPage(BasePage):
         out_dir = (prj.previews_dir / "ar_faces") if prj else (OUTPUTS_DIR / "ar_faces")
         out_dir.mkdir(parents=True, exist_ok=True)
         self.target_pill.setText("自动识别中")
-        self.person_view.setPlainText("正在自动抽样识别人物……")
+        self._set_person_info("正在自动抽样识别人物……")
         self._analyzer = _AnalyzeWorker(self._target_path, str(out_dir), self)
         self._analyzer.progress.connect(
             lambda a, b: self.target_info.setText(f"自动识别人物 {a}/{b}"))
@@ -474,7 +512,7 @@ class ArPage(BasePage):
         self.target_pill.setText(f"{len(self._persons)} 人")
         self.target_pill.set_kind("ok" if self._persons else "warn")
         if not self._persons:
-            self.person_view.setPlainText("没有识别到清晰人脸；换一张正脸明显的素材再试。")
+            self._set_person_info("没有识别到清晰人脸；换一张正脸明显的素材再试。")
             self.preview_hint.setText("未识别到人物：请更换目标素材后再确认合成")
             self._update_run_state()
             return
@@ -487,7 +525,7 @@ class ArPage(BasePage):
                 f"{p.get('label') or '人物'}｜bbox=({bbox[0]},{bbox[1]},{bbox[2]},{bbox[3]})"
                 f"｜置信度 {float(p.get('score') or 0):.2f}｜出现 {p.get('samples', 0)} 次"
                 f"｜{span}")
-        self.person_view.setPlainText("\n".join(lines))
+        self._set_person_info("\n".join(lines))
         self._show_face_strip(self._persons)
         self._refresh_cost_hint()
         self._ensure_preview_loop()
@@ -542,7 +580,7 @@ class ArPage(BasePage):
         self._analyzer = None
         self.target_pill.setText("识别失败")
         self.target_pill.set_kind("warn")
-        self.person_view.setPlainText(msg)
+        self._set_person_info(msg)
         self.mw.status_message(msg)
         self._update_run_state()
 
@@ -776,7 +814,7 @@ class ArPage(BasePage):
     def _available_width(self) -> int:
         """当前页面可用宽度（优先取滚动视口，布局未完成时退回页面宽度）。"""
         try:
-            w = self.area.viewport().width()
+            w = self.shell.available_width()
         except Exception:
             w = 0
         return w if w > 200 else self.width()

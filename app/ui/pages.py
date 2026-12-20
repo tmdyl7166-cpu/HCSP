@@ -122,16 +122,13 @@ class AdaptiveGrid(QWidget):
         for c in range(self._max_cols):
             self.grid.setColumnStretch(c, 1 if c < cols else 0)
         rows = (len(self._items) + cols - 1) // cols if self._items else 0
-        for r in range(max(rows, 1)):
-            self.grid.setRowStretch(r, 1)
+        # 清掉旧行/列的 stretch，否则切到 2 列后原先 4 行留下的 stretch 会把空白留在底部
+        for r in range(max(len(self._items), rows, 1)):
+            self.grid.setRowStretch(r, 1 if r < rows else 0)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._reflow()
-
-
-class FitPage(BasePage if False else QWidget):  # placeholder replaced below
-    pass
 
 
 class _CenterHost(QWidget):
@@ -341,61 +338,105 @@ class BasePage(QWidget):
     def refresh(self) -> None:
         pass
 
+    def apply_density(self, density: str) -> None:
+        """按页面高度应用密度（默认空实现，功能页按需覆写）。"""
+        pass
 
-# ----------------------------------------------------------------------
-class OverviewPage(BasePage):
-    """只读概览：自检、模型工具、当前配置、AI 模型选择。"""
+    def reset_scroll(self) -> None:
+        """把页面内滚动条复位到顶部（默认空实现）。"""
+        pass
+
+
+class FitPage(BasePage):
+    """整屏功能页：固定高度头部 + 弹性内容区，不使用页面级滚动。"""
+
+    PAGE_TITLE_TEXT = ""
+    PAGE_SUBTITLE_TEXT = ""
+
+    def header_actions(self) -> list:
+        return []
 
     def build(self) -> None:
-        area, lay = scroll_host()
-        self.v.addWidget(area)
+        from .common import Card
 
-        lay.addWidget(page_header(
-            "项目概览",
-            "一眼看清运行状态、模型工具与当前配置"))
+        self.header = page_header(self.PAGE_TITLE_TEXT, self.PAGE_SUBTITLE_TEXT,
+                                  self.header_actions())
+        self.v.addWidget(self.header)
+        self.body = QWidget()
+        self.body.setObjectName("FitHost")
+        self.body_lay = QVBoxLayout(self.body)
+        self.body_lay.setContentsMargins(T.PAGE_MARGIN_L, T.PAGE_MARGIN_T,
+                                         T.PAGE_MARGIN_R, T.PAGE_MARGIN_B)
+        self.body_lay.setSpacing(T.PAGE_GAP)
+        self.v.addWidget(self.body, 1)
+        self.build_body()
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(T.CARD_GAP)
-        grid.setVerticalSpacing(T.CARD_GAP)
+    def build_body(self) -> None:
+        raise NotImplementedError
+
+    def apply_density(self, density: str) -> None:
+        m = T.density_metrics(density)
+        margin = int(m["margin"])
+        self.body_lay.setContentsMargins(margin, margin, margin, margin)
+        self.body_lay.setSpacing(int(m["gap"]))
+        if hasattr(self, "header") and hasattr(self.header, "apply_density"):
+            self.header.apply_density(m["header"], m["subtitle"])
+        from .common import Card
+        pad_v, pad_h = m["card_pad"]
+        for card in self.findChildren(Card):
+            card.apply_density(pad_v, pad_h, int(m["gap"]) // 2 or 6)
+
+
+# ----------------------------------------------------------------------
+class OverviewPage(FitPage):
+    """只读概览：自检、模型工具、当前配置、AI 模型选择（2×2 等高卡片、无滚动）。"""
+
+    PAGE_TITLE_TEXT = "项目概览"
+    PAGE_SUBTITLE_TEXT = ""
+
+    def build_body(self) -> None:
+        from .common import ElidedLabel
+
+        self.grid = AdaptiveGrid(min_card_w=380, max_cols=2, gap=T.CARD_GAP)
 
         self.health_card = Card("项目自检内容")
-        # 4 个关键指标用大数字卡片 2×2 排列，说明文字不再被挤成两行
         tiles = QGridLayout()
-        tiles.setHorizontalSpacing(T.SPACE_M)
-        tiles.setVerticalSpacing(T.SPACE_M)
-        self.tile_level = StatTile("总体状态", "检查中", "自检时间 —")
-        self.tile_cpu = StatTile("CPU 负载", "—", "— 核 · 队列 0")
-        self.tile_mem = StatTile("可用内存", "—", "内存占用 —")
-        self.tile_disk = StatTile("磁盘剩余", "—", "缓存 —")
+        tiles.setHorizontalSpacing(T.SPACE_S)
+        tiles.setVerticalSpacing(T.SPACE_S)
+        self.tile_level = StatTile("总体状态", "检查中", "自检时间 —", compact=True)
+        self.tile_cpu = StatTile("CPU 负载", "—", "— 核 · 队列 0", compact=True)
+        self.tile_mem = StatTile("可用内存", "—", "内存占用 —", compact=True)
+        self.tile_disk = StatTile("磁盘剩余", "—", "缓存 —", compact=True)
         for i, t in enumerate((self.tile_level, self.tile_cpu,
                                self.tile_mem, self.tile_disk)):
-            tiles.addWidget(t, i // 2, i % 2)
-        tiles.setColumnStretch(0, 1)
-        tiles.setColumnStretch(1, 1)
+            tiles.addWidget(t, 0, i)
+            tiles.setColumnStretch(i, 1)
         self.health_card.box.addLayout(tiles)
         self.health_body = QVBoxLayout()
-        self.health_body.setSpacing(T.CARD_ROW_GAP)
+        self.health_body.setSpacing(2)
         self.health_card.box.addLayout(self.health_body)
-        grid.addWidget(self.health_card, 0, 0)
+        self.health_card.box.addStretch(1)
 
         self.model_card = Card("模型工具管理")
         self.model_body = QVBoxLayout()
-        self.model_body.setSpacing(T.CARD_ROW_GAP)
+        self.model_body.setSpacing(2)
         self.model_card.box.addLayout(self.model_body)
+        self.model_card.box.addStretch(1)
         self.model_btn = QPushButton("打开模型管理")
+        self.model_btn.setFixedHeight(32)
         self.model_btn.clicked.connect(lambda: self.mw.navigate("settings"))
         self.model_card.box.addWidget(self.model_btn)
-        grid.addWidget(self.model_card, 0, 1)
 
         self.config_card = Card("当前配置")
-        self.config_body = QVBoxLayout()
-        self.config_body.setSpacing(T.CARD_ROW_GAP)
+        self.config_body = QGridLayout()
+        self.config_body.setHorizontalSpacing(T.SPACE_M)
+        self.config_body.setVerticalSpacing(2)
         self.config_card.box.addLayout(self.config_body)
-        grid.addWidget(self.config_card, 1, 0)
+        self.config_card.box.addStretch(1)
 
-        self.ai_card = Card("AI 模型选择", "用于理解需求与生成处理方案")
+        self.ai_card = Card("AI 模型选择")
         self.ai_body = QVBoxLayout()
-        self.ai_body.setSpacing(T.CARD_ROW_GAP)
+        self.ai_body.setSpacing(6)
         self.ai_card.box.addLayout(self.ai_body)
 
         self.ai_model_combo = QComboBox()
@@ -405,37 +446,56 @@ class OverviewPage(BasePage):
         self.ai_model_combo.currentIndexChanged.connect(self._save_ai_model)
         self.ai_body.addWidget(self.ai_model_combo)
         self.ai_info_body = QVBoxLayout()
-        self.ai_info_body.setSpacing(T.CARD_ROW_GAP)
+        self.ai_info_body.setSpacing(2)
         self.ai_body.addLayout(self.ai_info_body)
-        self.ai_status = label("", "Muted", wrap=True)
+        self.ai_status = ElidedLabel("", "Muted")
         self.ai_info_body.addWidget(self.ai_status)
         self.ai_hint = label("", "Muted2", wrap=True)
+        self.ai_hint.hide()
         self.ai_info_body.addWidget(self.ai_hint)
+        self.ai_card.box.addStretch(1)
         self.ai_btn = QPushButton("打开 AI 模型中心")
+        self.ai_btn.setFixedHeight(32)
         self.ai_btn.clicked.connect(self._open_ai_center)
         self.ai_card.box.addWidget(self.ai_btn)
-        grid.addWidget(self.ai_card, 1, 1)
 
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        lay.addLayout(grid)
-        lay.addStretch(1)
+        for card in (self.health_card, self.model_card, self.config_card, self.ai_card):
+            card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            card.setMinimumHeight(0)
+        self.grid.set_items([self.health_card, self.model_card,
+                             self.config_card, self.ai_card])
+        self.body_lay.addWidget(self.grid, 1)
 
-    def _row(self, layout: QVBoxLayout, key: str, value: str, width: int = 112,
+    def _row(self, layout: QVBoxLayout, key: str, value: str, width: int = 96,
              tooltip: str | None = None) -> None:
-        h = QHBoxLayout()
-        h.setSpacing(10)
+        from .common import ElidedLabel
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
         kl = label(key, "KeyName")
-        # 名称列不能窄于文字本身，否则长名称会被裁掉尾巴
-        kl.setFixedWidth(max(width, QFontMetrics(kl.font()).horizontalAdvance(key) + 6))
+        kl.setFixedWidth(max(width, min(150, QFontMetrics(kl.font()).horizontalAdvance(key) + 6)))
         h.addWidget(kl)
-        vl = label(value, "ValueText")
-        vl.setWordWrap(True)
-        vl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        vl = ElidedLabel(value, "ValueText")
         if tooltip:
             vl.setToolTip(tooltip)
         h.addWidget(vl, 1)
-        layout.addLayout(h)
+        layout.addWidget(row)
+
+    def _pair_cell(self, key: str, value: str, tooltip: str | None = None) -> QWidget:
+        from .common import ElidedLabel
+        cell = QWidget()
+        h = QHBoxLayout(cell)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        kl = label(key, "KeyName")
+        kl.setFixedWidth(64)
+        h.addWidget(kl)
+        vl = ElidedLabel(value, "ValueText")
+        if tooltip:
+            vl.setToolTip(tooltip)
+        h.addWidget(vl, 1)
+        return cell
 
     def _open_ai_center(self) -> None:
         from .model_center import ModelCenterDialog
@@ -472,12 +532,12 @@ class OverviewPage(BasePage):
         queue = snap.get("queue") or {}
         # 4 个大数字指标：状态 / CPU / 可用内存 / 磁盘
         self.tile_level.set_value(level_text, f"自检时间 {snap.get('time', '')}")
-        self.tile_cpu.set_value(f"{snap.get('cpu_percent', 0)}%",
+        self.tile_cpu.set_value(f"{float(snap.get('cpu_percent', 0) or 0):.0f}%",
                                 f"{snap.get('cpu_count', 0)} 核 · 队列 {queue.get('active', 0)}"
                                 f"/{queue.get('queued', 0)}")
-        self.tile_mem.set_value(f"{mem.get('available_mb', 0)} MB",
-                                f"内存占用 {mem.get('percent', 0)}%")
-        self.tile_disk.set_value(f"{snap.get('disk_free_gb', 0)} GB",
+        self.tile_mem.set_value(f"{int(float(mem.get('available_mb', 0) or 0))} MB",
+                                f"内存占用 {float(mem.get('percent', 0) or 0):.0f}%")
+        self.tile_disk.set_value(f"{float(snap.get('disk_free_gb', 0) or 0):.1f} GB",
                                  f"缓存 {cache.get('mb', 0)} MB · {cache.get('files', 0)} 个临时文件")
         self._row(self.health_body, "模型就绪",
                   "是，可以直接开始合成" if snap.get("models", {}).get("ready")
@@ -509,39 +569,46 @@ class OverviewPage(BasePage):
         # 概览是启动后第一屏，绝不能在这里调 gpu.probe()（跑 nvidia-smi/powershell，首次 1~8 秒）
         info = gpu.snapshot()
         st = self.mw.engine.status
-        self._row(self.config_body, "项目",
-                  f"{prj.name} · {len(prj.scenes)} 个场景" if prj else "未打开项目")
-        self._row(self.config_body, "当前场景",
-                  (prj.scene() or Scene(id="x", name="")).name if prj else "—")
-        self._row(self.config_body, "运算方式",
-                  f"{info.get('device', 'CPU')} · {info.get('gpu_name') or 'CPU 模式'}"
-                  if info.get("ready") is not False else
-                  "正在检测…（后台进行，不影响操作）")
+        project_text = f"{prj.name} · {len(prj.scenes)} 个场景" if prj else "未打开项目"
+        scene_text = (prj.scene() or Scene(id="x", name="")).name if prj else "—"
+        device_text = (
+            f"{info.get('device', 'CPU')} · {info.get('gpu_name') or 'CPU 模式'}"
+            if info.get("ready") is not False else "正在检测…")
+        engine_text = "就绪" if st.swap_ready else (st.detail or st.reason or "未就绪")
+        out_text = str(prj.outputs_dir if prj else "Outputs/")
+        gate_text = "开启" if self.mw.settings.get("perf_gfpgan_gate", True) else "关闭"
+        gate_tip = ("遮挡严重时自动跳过 GFPGAN 修复，防止口罩/手/头发被“修复”成五官。"
+                    "实时模式下 GFPGAN 默认不加载。")
+        cells = [
+            ("项目", project_text, None),
+            ("当前场景", scene_text, None),
+            ("运算方式", device_text, None),
+            ("换脸引擎", engine_text, None),
+            ("输出目录", out_text, out_text),
+            ("修复门禁", gate_text, gate_tip),
+        ]
+        for i, (k, v, tip) in enumerate(cells):
+            r, c = divmod(i, 2)
+            self.config_body.addWidget(self._pair_cell(k, v, tip), r, c)
+            self.config_body.setColumnStretch(c, 1)
         # 设备探测在后台完成：未就绪时补刷一次（最多 3 次），避免概览长期显示“检测中”
         if info.get("ready") is False and getattr(self, "_gpu_refresh_tries", 0) < 3:
             self._gpu_refresh_tries = getattr(self, "_gpu_refresh_tries", 0) + 1
             QTimer.singleShot(1500, self.refresh)
-        self._row(self.config_body, "换脸引擎",
-                  "就绪" if st.swap_ready else (st.detail or st.reason or "未就绪"))
-        self._row(self.config_body, "输出目录",
-                  str(prj.outputs_dir if prj else "Outputs/"))
-        self._row(self.config_body, "修复门禁（遮挡）",
-                  "开启" if self.mw.settings.get("perf_gfpgan_gate", True) else "关闭",
-                  tooltip="遮挡严重时自动跳过 GFPGAN 修复，防止口罩/手/头发被“修复”成五官。实时模式下 GFPGAN 默认不加载。")
 
         local = str(self.mw.settings.get("ai_analysis_model", "qwen3-vl-2b")
                     or "qwen3-vl-2b")
-        self.ai_status.setText(
-            "当前方式：llama.cpp 本地推理（v6.0.0 起不再使用 Ollama）")
         try:
             _preset = ai_presets.by_tag(local) or ai_presets.get(local)
             local_label = _preset.config_label if _preset else local
         except Exception:
             local_label = local
-        self.ai_hint.setText(
-            f"基础分析 AI：{local_label}\n"
-            "首次启动自动安装 Qwen3-VL-2B；作图 AI（YL1/YL2/YL3 API 或本地 YL 模型）"
-            "在「AI 自动合成工作台 → 做图 AI 选择列表」中配置。人脸模型与运行工具已随包内置。")
+        self.ai_status.setText(local_label)
+        self.ai_status.setToolTip(
+            f"基础分析 AI：{local_label}（llama.cpp 本地推理，首次启动自动安装 Qwen3-VL-2B）\n"
+            "作图 AI（API 或本地模型）在「AI 自动合成工作台 → 做图 AI 选择列表」中配置。"
+            "人脸模型与运行工具已随包内置。")
+        self.ai_hint.setText("")
         self.ai_model_combo.blockSignals(True)
         idx = self.ai_model_combo.findData(local)
         if idx < 0:

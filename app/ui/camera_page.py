@@ -1,6 +1,7 @@
 """实时摄像头页面：采集 → 实时检测 → 实时换脸 → 内置虚拟摄像头输出。"""
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QListWidget,
-    QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
+    QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ..core import vcam
@@ -20,7 +21,7 @@ from ..core.paths import OUTPUTS_DIR, TEMP_DIR
 from ..core.realtime import FrameStats, LiveSwapper, VirtualCamera
 from ..core.settings import settings
 from . import layout_tokens as T
-from .common import Card, Pill, label
+from .common import Card, ElidedLabel, Pill, label
 from .media_view import CanvasBox, FrameCanvas, compose_stage_frame, stage_dims
 from .pages import BasePage, page_header
 from .studio import StagePanel, StudioActionBar, StudioShell, rail_host
@@ -145,51 +146,55 @@ class CameraPage(BasePage):
 
         head = page_header(
             "虚拟摄像头",
-            "左侧选来源与目标，中央是推送到虚拟摄像头的实时画面；"
-            "对方在 Telegram / Chrome / Zoom / Teams 里看到的与这里一致")
+            "实时换脸并推送到 Telegram / Chrome / Zoom / Teams 虚拟摄像头")
         rail, rail_lay = rail_host()
         self.rail = rail
 
-        # 场景来源列表
-        self.sources_card = Card("场景来源", "选择项目里的来源照片作为换脸身份")
+        # 来源（合并：来源列表 + 自动裁剪的大头照 + 操作按钮）
+        self.source_card = Card("来源")
+        self.sources_card = self.source_card  # 兼容旧引用
+        src_row = QHBoxLayout()
+        src_row.setSpacing(8)
         self.source_list = QListWidget()
-        self.source_list.setMinimumHeight(70)
-        self.source_list.setMaximumHeight(132)
+        self.source_list.setMinimumHeight(56)
+        self.source_list.setMaximumHeight(96)
         self.source_list.currentRowChanged.connect(self._on_source_row)
-        self.sources_card.box.addWidget(self.source_list)
-        self.btn_import_source = QPushButton("导入来源照片")
-        self.btn_import_source.setObjectName("Ghost")
-        self.btn_import_source.clicked.connect(self.mw.import_source)
-        self.sources_card.box.addWidget(self.btn_import_source)
-        rail_lay.addWidget(self.sources_card)
-
-        # 来源只呈现「自动识别后裁剪出来的那一张大头照」
-        self.source_card = Card("来源大头照", "识别人脸后只保留一张竖版大头照")
-        self.source_view = FrameCanvas("还没有选择场景来源", min_height=120, role="thumb")
-        self.source_view_box = CanvasBox(self.source_view, max_w=120, max_h=180, thumb=True)
-        self.source_card.box.addWidget(self.source_view_box, 0, Qt.AlignmentFlag.AlignHCenter)
-        sh1 = QHBoxLayout()
-        sh1.setSpacing(T.SPACE_S)
-        self.src_pill = Pill("未选择", "muted")
-        sh1.addWidget(self.src_pill)
-        self.src_label = label("从上方列表选择一张来源照片", "Muted2", wrap=True)
-        sh1.addWidget(self.src_label, 1)
-        self.source_card.box.addLayout(sh1)
+        src_row.addWidget(self.source_list, 1)
+        self.source_view = FrameCanvas("还没有选择场景来源", min_height=84, role="thumb")
+        self.source_view_box = CanvasBox(self.source_view, max_w=64, max_h=96, thumb=True)
+        src_row.addWidget(self.source_view_box, 0, Qt.AlignmentFlag.AlignTop)
+        self.source_card.box.addLayout(src_row)
         sh2 = QHBoxLayout()
-        sh2.setSpacing(T.SPACE_S)
-        self.src_btn = QPushButton("临时选择照片")
+        sh2.setSpacing(4)
+        self.src_pill = Pill("未选择", "muted")
+        sh2.addWidget(self.src_pill)
+        self.src_label = ElidedLabel("从上方列表选择一张来源照片", "Muted2")
+        self.src_label.hide()
+        sh2.addWidget(self.src_label, 0)
+        self.btn_import_source = QPushButton("导入")
+        self.btn_import_source.setObjectName("Ghost")
+        self.btn_import_source.setFixedHeight(28)
+        self.btn_import_source.setToolTip("导入来源照片")
+        self.btn_import_source.clicked.connect(self.mw.import_source)
+        self.src_btn = QPushButton("临时")
+        self.src_btn.setFixedHeight(28)
+        self.src_btn.setToolTip("临时选择照片")
         self.src_btn.clicked.connect(self.choose_source)
-        self.scene_btn = QPushButton("用场景里的来源")
+        self.scene_btn = QPushButton("场景")
+        self.scene_btn.setFixedHeight(28)
+        self.scene_btn.setToolTip("用场景里的来源")
         self.scene_btn.clicked.connect(self.use_scene_source)
-        sh2.addWidget(self.src_btn, 1)
-        sh2.addWidget(self.scene_btn, 1)
+        sh2.addStretch(1)
+        sh2.addWidget(self.btn_import_source)
+        sh2.addWidget(self.src_btn)
+        sh2.addWidget(self.scene_btn)
         self.source_card.box.addLayout(sh2)
         rail_lay.addWidget(self.source_card)
 
         # 目标场景（视频或实时摄像头）
-        self.target_card = Card("目标场景", "选择实时摄像头，或选择一段视频作为目标")
+        self.target_card = Card("目标场景")
         mode_row = QHBoxLayout()
-        mode_row.setSpacing(T.SPACE_S)
+        mode_row.setSpacing(6)
         mode_row.addWidget(label("目标类型", "Muted2"))
         self.target_mode = QComboBox()
         self.target_mode.addItem("实时摄像头", "camera")
@@ -197,6 +202,7 @@ class CameraPage(BasePage):
         self.target_mode.currentIndexChanged.connect(self._on_target_mode)
         mode_row.addWidget(self.target_mode, 1)
         self.refresh_btn = QPushButton("刷新设备")
+        self.refresh_btn.setFixedHeight(28)
         self.refresh_btn.clicked.connect(self.scan_devices)
         mode_row.addWidget(self.refresh_btn)
         self.target_card.box.addLayout(mode_row)
@@ -204,10 +210,10 @@ class CameraPage(BasePage):
         self.device_wrap = QWidget()
         dev = QHBoxLayout(self.device_wrap)
         dev.setContentsMargins(0, 0, 0, 0)
-        dev.setSpacing(T.SPACE_S)
+        dev.setSpacing(6)
         dev.addWidget(label("输入摄像头", "Muted2"))
         self.device_combo = QComboBox()
-        self.device_combo.setMinimumWidth(140)
+        self.device_combo.setMinimumWidth(120)
         # 先放占位项：枚举摄像头是后台线程，空白下拉框看起来像界面没加载完
         self.device_combo.addItem("正在检测摄像头…", -1)
         dev.addWidget(self.device_combo, 1)
@@ -216,111 +222,124 @@ class CameraPage(BasePage):
         self.video_wrap = QWidget()
         vv = QHBoxLayout(self.video_wrap)
         vv.setContentsMargins(0, 0, 0, 0)
-        vv.setSpacing(T.SPACE_S)
-        self.video_path_label = label("还没有选择视频", "Muted2", wrap=True)
+        vv.setSpacing(6)
+        self.video_path_label = ElidedLabel("还没有选择视频", "Muted2")
         vv.addWidget(self.video_path_label, 1)
         self.target_video_btn = QPushButton("选择视频")
+        self.target_video_btn.setFixedHeight(28)
         self.target_video_btn.clicked.connect(self.choose_target_video)
         vv.addWidget(self.target_video_btn)
         self.target_card.box.addWidget(self.video_wrap)
         self.video_wrap.hide()
 
-        self.target_thumb = FrameCanvas("目标首帧", min_height=120, role="thumb")
-        self.target_thumb_box = CanvasBox(self.target_thumb, max_w=120, max_h=180, thumb=True)
-        self.target_card.box.addWidget(self.target_thumb_box, 0, Qt.AlignmentFlag.AlignHCenter)
+        # 目标首帧缩略图：目标预览已在舞台 Tab 中，这里保留隐藏对象兼容旧逻辑
+        self.target_thumb = FrameCanvas("目标首帧", min_height=64, role="thumb")
+        self.target_thumb_box = CanvasBox(self.target_thumb, max_w=48, max_h=72, thumb=True)
+        self.target_thumb_box.hide()
         rail_lay.addWidget(self.target_card)
 
-        # 中央舞台：实时输出 / 目标预览；控制信息放在左栏
-        self.canvas = FrameCanvas(
-            "选择目标场景后点「开启摄像头」；换脸身份来自左侧来源大头照", min_height=360)
-        self.target_view = FrameCanvas("实时摄像头目标场景", min_height=240)
-
-        self.out_card = Card(
-            "实时合成输出",
-            "这一路画面就是推送到虚拟摄像头、让别人看见的内容；与目标预览使用同一套规格")
+        self.out_card = Card("实时合成输出")
         tools = QHBoxLayout()
-        tools.setSpacing(T.SPACE_S)
-        self.swap_check = QCheckBox("实时换脸")
+        tools.setSpacing(4)
+        self.swap_check = QCheckBox("换脸")
+        self.swap_check.setToolTip("实时换脸")
         self.swap_check.setChecked(True)
         self.swap_check.toggled.connect(self._on_swap_toggled)
-        self.only_big_check = QCheckBox("只换最大的人脸")
+        self.only_big_check = QCheckBox("最大脸")
+        self.only_big_check.setToolTip("只换最大的人脸")
         self.only_big_check.setChecked(True)
         self.only_big_check.toggled.connect(self._on_opt_changed)
-        self.box_check = QCheckBox("显示人脸框")
+        self.box_check = QCheckBox("人脸框")
+        self.box_check.setToolTip("显示人脸框")
         self.box_check.setChecked(True)
         for w in (self.swap_check, self.only_big_check, self.box_check):
             tools.addWidget(w)
         tools.addStretch(1)
         self.out_card.box.addLayout(tools)
-        self.status = label("摄像头未启动", "Muted2", wrap=True)
+        self.status = ElidedLabel("摄像头未启动", "Muted2")
         self.out_card.box.addWidget(self.status)
         # v6.1：实时质量预览（检测/跟踪/质量/模型/FPS/延迟）
-        self.quality_preview = label("实时质量预览：等待画面", "Muted2", wrap=True)
+        self.quality_preview = ElidedLabel("实时质量预览：等待画面", "Muted2")
         self.out_card.box.addWidget(self.quality_preview)
 
         # AI 优化：本地规则自动调参 + 一键让大模型看画面给建议
         ai_row = QHBoxLayout()
-        ai_row.setSpacing(T.SPACE_S)
-        self.ai_check = QCheckBox("AI 自动调参")
+        ai_row.setSpacing(6)
+        self.ai_check = QCheckBox("AI 调参")
         self.ai_check.setChecked(bool(settings.get("ai_live_optimize", True)))
         self.ai_check.setToolTip(
             "开启后按画面亮度、运动、清晰度自动调整羽化与颜色匹配；"
             "只调参数，不改换脸对象")
         self.ai_check.toggled.connect(self._on_ai_toggled)
         ai_row.addWidget(self.ai_check)
-        self.ai_btn = QPushButton("让 AI 分析画面")
+        self.ai_btn = QPushButton("AI 分析")
+        self.ai_btn.setFixedHeight(28)
         self.ai_btn.setToolTip("把当前画面指标交给本机或云端大模型，给出调参建议并自动应用")
         self.ai_btn.clicked.connect(self.ask_ai_analyze)
         ai_row.addWidget(self.ai_btn)
         ai_row.addStretch(1)
         self.out_card.box.addLayout(ai_row)
-        self.ai_hint = label("AI 会在开播后按画面自动优化参数", "Muted2", wrap=True)
-        self.out_card.box.addWidget(self.ai_hint)
+        self.ai_hint = ElidedLabel("AI 会在开播后按画面自动优化参数", "Muted2")
+        self.ai_hint.hide()
+        self._ai_check_tip = self.ai_check.toolTip()
 
         # 虚拟摄像头输出状态
         vh = QHBoxLayout()
-        vh.setSpacing(T.SPACE_S)
+        vh.setSpacing(6)
         self.vcam_pill = Pill("未检测", "muted")
         vh.addWidget(self.vcam_pill)
-        self.vcam_hint = label("", "Muted2", wrap=True)
+        self.vcam_hint = ElidedLabel("", "Muted2")
         vh.addWidget(self.vcam_hint, 1)
+        self.btn_help = QPushButton("说明")
+        self.btn_help.setObjectName("Ghost")
+        self.btn_help.setFixedHeight(24)
+        self.btn_help.setToolTip("查看虚拟摄像头输出说明")
+        self.btn_help.clicked.connect(self._show_vcam_help)
+        vh.addWidget(self.btn_help)
         self.out_card.box.addLayout(vh)
         self.vcam_note = label(
             "输出规格固定为统一画框（默认 720×1080）；输出内容跟随所选目标（实时摄像头或视频文件）。"
             "虚拟机/没有物理摄像头时，实时摄像头可能只有纯色占位画面，请把左栏「目标类型」改为「视频文件」；"
             "桌面版 Telegram / WhatsApp / Chrome / Zoom / Teams 可直接选择 OBS Virtual Camera。",
             "Muted2", wrap=True)
-        self.out_card.box.addWidget(self.vcam_note)
-        # 控制信息放左栏（内部滚动），主舞台只保留画面，避免信息卡挤压画框
+        self.vcam_note.hide()
         rail_lay.addWidget(self.out_card)
         rail_lay.addStretch(1)
 
+        self.canvas = FrameCanvas("选择目标场景后点「开启摄像头」", min_height=120)
+        self.target_view = FrameCanvas("实时摄像头目标场景", min_height=120)
         stage_panel = StagePanel(
             [("实时输出", CanvasBox(self.canvas)), ("目标预览", CanvasBox(self.target_view))],
-            title="虚拟摄像头输出", subtitle="对方看到的画面与「实时输出」一致")
+            title="虚拟摄像头输出", subtitle="")
         self.stage_panel = stage_panel
 
         action = StudioActionBar()
         self.start_btn = QPushButton("开启摄像头")
         self.start_btn.setObjectName("Primary")
-        self.start_btn.setMinimumHeight(38)
+        self.start_btn.setFixedHeight(34)
+        self.start_btn.setMinimumWidth(150)
         self.start_btn.setToolTip("开启后在中央实时输出显示画面")
         self.start_btn.clicked.connect(self.toggle)
-        action.add(self.start_btn, 2)
+        action.add(self.start_btn)
         self.snap_btn = QPushButton("截图")
+        self.snap_btn.setFixedHeight(34)
         self.snap_btn.clicked.connect(self.snapshot)
         action.add(self.snap_btn)
         self.rec_btn = QPushButton("开始录制")
+        self.rec_btn.setFixedHeight(34)
         self.rec_btn.clicked.connect(self.toggle_record)
         action.add(self.rec_btn)
         action.add_stretch(1)
         self.vcam_btn = QPushButton("启动输出")
+        self.vcam_btn.setFixedHeight(34)
         self.vcam_btn.clicked.connect(self.toggle_vcam)
         action.add(self.vcam_btn)
         self.compat_btn = QPushButton("应用可见性")
+        self.compat_btn.setFixedHeight(34)
         self.compat_btn.clicked.connect(self.check_compat)
         action.add(self.compat_btn)
         self.win_btn = QPushButton("权限设置")
+        self.win_btn.setFixedHeight(34)
         self.win_btn.clicked.connect(self.open_windows_camera_settings)
         action.add(self.win_btn)
 
@@ -330,8 +349,48 @@ class CameraPage(BasePage):
                             stage_min_width=T.STUDIO_STAGE_MIN_W,
                             stage_min_height=T.STUDIO_STAGE_MIN_H)
         self.shell = shell
-        self.area = shell.scroll
+        self.area = shell
         self.v.addWidget(shell)
+
+    def _set_ai_hint(self, text: str) -> None:
+        """AI 提示不再常驻占一行：写入隐藏标签，并把全文放进「AI 自动调参」的 tooltip。"""
+        raw = str(text or "")
+        try:
+            self.ai_hint.setText(raw)
+        except Exception:
+            pass
+        tip = self._ai_check_tip
+        self.ai_check.setToolTip((tip + "\n" + raw).strip() if raw else tip)
+
+    def _show_vcam_help(self) -> None:
+        QMessageBox.information(self, "虚拟摄像头说明", self.vcam_note.text())
+
+    def apply_density(self, density: str) -> None:
+        m = T.density_metrics(density)
+        shell = getattr(self, "shell", None)
+        if shell is not None:
+            shell.apply_density(density)
+        th = T.thumb_size(density)
+        if density != "comfort":
+            th = (48, 72)
+        box = getattr(self, "source_view_box", None)
+        if box is not None:
+            box.set_thumb_size(*th)
+        pad_v, pad_h = m["card_pad"]
+        for card in self.findChildren(Card):
+            card.apply_density(pad_v, pad_h, int(m["gap"]) // 2 or 6)
+        lst = getattr(self, "source_list", None)
+        if lst is not None:
+            lst.setMaximumHeight(96 if density == "comfort" else 56)
+
+    def reset_scroll(self) -> None:
+        shell = getattr(self, "shell", None)
+        sc = getattr(shell, "rail_scroll", None) if shell is not None else None
+        if sc is not None:
+            try:
+                sc.verticalScrollBar().setValue(0)
+            except Exception:
+                pass
 
         self.cap: cv2.VideoCapture | None = None
         self.timer = QTimer(self)
@@ -349,6 +408,10 @@ class CameraPage(BasePage):
     def scan_devices(self) -> None:
         """后台枚举摄像头；结果通过信号回到 UI 线程更新下拉框。"""
         if getattr(self, "_scan_worker", None) is not None and self._scan_worker.isRunning():
+            return
+        # 离屏自测/自动化没有真实摄像头，跳过 DShow 探测（也避免线程在解释器退出时被销毁）
+        if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
+            self._on_devices_scanned([], "本机没有检测到摄像头（离屏自测）")
             return
         self.status.setText("正在检测摄像头…")
         self._scan_worker = _DeviceScanWorker(self)
@@ -553,9 +616,9 @@ class CameraPage(BasePage):
             if self.live is not None:
                 self.live.set_options(restore=False, color=True, feather=0.22,
                                       only_largest=self.only_big_check.isChecked())
-            self.ai_hint.setText("已关闭 AI 自动调参，恢复默认参数")
+            self._set_ai_hint("已关闭 AI 自动调参，恢复默认参数")
         else:
-            self.ai_hint.setText("AI 自动调参已开启：开播后按画面自动优化参数")
+            self._set_ai_hint("AI 自动调参已开启：开播后按画面自动优化参数")
 
     def _apply_tuning(self, feather: float, color: bool, only_largest: bool,
                       note: str = "") -> None:
@@ -584,7 +647,7 @@ class CameraPage(BasePage):
         if tuning is None:
             return
         self._apply_tuning(tuning.feather, tuning.color, tuning.only_largest)
-        self.ai_hint.setText(f"{tuning.as_text()}\n"
+        self._set_ai_hint(f"{tuning.as_text()}\n"
                             f"画面指标：{self._optimizer.metrics.as_text()}")
 
     @button_guard("camera_ai_analyze", cooldown_ms=1000)
@@ -599,7 +662,7 @@ class CameraPage(BasePage):
         self._optimizer.analyze(self._last_frame, self._last_boxes,
                                 self.only_big_check.isChecked(), force=True)
         metrics = self._optimizer.metrics.as_dict()
-        self.ai_hint.setText(f"AI 正在分析画面……\n画面指标：{self._optimizer.metrics.as_text()}")
+        self._set_ai_hint(f"AI 正在分析画面……\n画面指标：{self._optimizer.metrics.as_text()}")
         self.ai_btn.setEnabled(False)
         self._ai_worker = _LiveAdviceWorker(metrics, dict(self._tuning), self)
         self._ai_worker.done.connect(self._on_ai_advice)
@@ -611,7 +674,7 @@ class CameraPage(BasePage):
         self.ai_btn.setEnabled(True)
         self._apply_tuning(advice.get("feather", 0.22), advice.get("color", True),
                            advice.get("only_largest", self.only_big_check.isChecked()))
-        self.ai_hint.setText(
+        self._set_ai_hint(
             f"AI（{advice.get('source', '大模型')}）建议：{advice.get('note')}\n"
             f"已应用：羽化 {float(advice.get('feather', 0.22)):.2f} · "
             f"颜色匹配 {'开' if advice.get('color') else '关'}")
@@ -620,7 +683,7 @@ class CameraPage(BasePage):
     def _on_ai_failed(self, msg: str) -> None:
         self._ai_worker = None
         self.ai_btn.setEnabled(True)
-        self.ai_hint.setText(f"AI 分析失败：{msg}；已保留本地规则参数")
+        self._set_ai_hint(f"AI 分析失败：{msg}；已保留本地规则参数")
         self.mw.status_message(f"AI 分析失败：{msg}")
 
     @button_guard("camera_toggle", cooldown_ms=1000)
@@ -677,7 +740,7 @@ class CameraPage(BasePage):
         self._frame_no = 0
         self._optimizer.reset()
         if self.ai_check.isChecked():
-            self.ai_hint.setText("AI 自动调参已开启：正在按画面优化参数…")
+            self._set_ai_hint("AI 自动调参已开启：正在按画面优化参数…")
         if self.swap_check.isChecked():
             self._start_live()
 
@@ -727,7 +790,7 @@ class CameraPage(BasePage):
         self.vcam_btn.setText("启动输出")
         self._optimizer.reset()
         if hasattr(self, "ai_hint"):
-            self.ai_hint.setText("摄像头已关闭；重新开播后 AI 会继续自动优化")
+            self._set_ai_hint("摄像头已关闭；重新开播后 AI 会继续自动优化")
 
     # ------------------------------------------------------------------ 每帧
     def _tick(self) -> None:
@@ -748,7 +811,7 @@ class CameraPage(BasePage):
         if not self._video_mode and _is_solid_placeholder(frame):
             if not self._placeholder_warned:
                 self._placeholder_warned = True
-                self.ai_hint.setText(
+                self._set_ai_hint(
                     "输入摄像头当前是纯色占位画面（虚拟机/无物理摄像头时常见，例如 VirtualBox Webcam）。"
                     "请把左栏「目标类型」改为「视频文件」并选择一段视频，或连接真实摄像头后重新开播；"
                     "虚拟摄像头会原样输出输入画面。")
@@ -756,9 +819,9 @@ class CameraPage(BasePage):
         elif self._placeholder_warned:
             self._placeholder_warned = False
             if self.ai_check.isChecked():
-                self.ai_hint.setText("AI 自动调参已开启：正在按画面优化参数…")
+                self._set_ai_hint("AI 自动调参已开启：正在按画面优化参数…")
             else:
-                self.ai_hint.setText("AI 会在开播后按画面自动优化参数")
+                self._set_ai_hint("AI 会在开播后按画面自动优化参数")
         # 本地摄像头内容显示在目标窗口（每 3 帧更新一次，降低开销）
         if self._frame_no % 3 == 1:
             self._show_local_preview(frame)
@@ -964,7 +1027,7 @@ class CameraPage(BasePage):
         # 输入只有纯色占位画面时不要推给虚拟摄像头，避免对端只看到蓝屏/灰屏
         if not self._video_mode and _is_solid_placeholder(self._last_frame):
             self.mw.status_message("输入摄像头只有纯色占位画面：请把「目标类型」改为「视频文件」，或连接真实摄像头")
-            self.ai_hint.setText(
+            self._set_ai_hint(
                 "无法启动输出：输入摄像头当前输出纯色占位画面（虚拟机/无物理摄像头时常见）。"
                 "请把左栏「目标类型」改为「视频文件」并选择一段视频，或连接真实摄像头后重新开播。")
             self.vcam_btn.setText("启动输出")
@@ -1002,7 +1065,7 @@ class CameraPage(BasePage):
     def _available_width(self) -> int:
         """当前页面可用宽度（优先取滚动视口，布局未完成时退回页面宽度）。"""
         try:
-            w = self.area.viewport().width()
+            w = self.shell.available_width()
         except Exception:
             w = 0
         return w if w > 200 else self.width()

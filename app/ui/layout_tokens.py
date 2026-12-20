@@ -77,19 +77,19 @@ INSPECTOR_AUTO_W = 99999      # 历史兼容；参数面板不再随宽度自动
 
 # ---- 自适应密度（按页面可视高度）----
 DENSITY_COMFORT_H = 700
-DENSITY_COMPACT_H = 560
+DENSITY_COMPACT_H = 600
 THUMB_SIZES = {
     "comfort": (96, 144),
-    "compact": (72, 108),
-    "dense": (56, 84),
+    "compact": (56, 84),
+    "dense": (48, 72),
 }
 DENSITY_METRICS = {
     "comfort": {"margin": 12, "gap": 12, "header": 44, "action": 52,
                 "card_pad": (14, 12), "thumb": (96, 144), "subtitle": True},
     "compact": {"margin": 10, "gap": 10, "header": 40, "action": 48,
-                "card_pad": (12, 10), "thumb": (72, 108), "subtitle": True},
+                "card_pad": (8, 8), "thumb": (56, 84), "subtitle": True},
     "dense": {"margin": 8, "gap": 8, "header": 36, "action": 44,
-              "card_pad": (10, 8), "thumb": (56, 84), "subtitle": False},
+              "card_pad": (8, 8), "thumb": (48, 72), "subtitle": False},
 }
 
 
@@ -159,4 +159,4 @@ def nav_text(index: int, key: str, title: str, compact: bool = False) -> str:
     glyph = NAV_GLYPHS.get(key, "•")
     if compact:
         return glyph
-    return f"{index:02d}   {glyph}   {title}"
+    return f"{index:02d}  {glyph} {title}"

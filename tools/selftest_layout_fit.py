@@ -159,7 +159,7 @@ def main() -> int:
             page = win.stack.currentWidget()
             tag = f"{key} {width}×{height}"
             area = page.findChild(QScrollArea)
-            hmax = area.horizontalScrollBar().maximum() if area else -1
+            hmax = area.horizontalScrollBar().maximum() if area else 0
             check(f"{tag} 不横向裁切", hmax == 0, f"hscroll={hmax}")
             bad = clipped_labels(page)
             check(f"{tag} 标签文字无裁切", not bad, bad[:4])

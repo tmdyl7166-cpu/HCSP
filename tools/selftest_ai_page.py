@@ -91,13 +91,14 @@ def main() -> int:
     check("结果预览已生成",
           bool(page.res_img.pixmap()) and not page.res_img.pixmap().isNull(),
           f"visible={page.res_img.isVisible()}")
-    text = page.res_text.text()
+    text = page.res_text.full_text() if hasattr(page.res_text, "full_text") else page.res_text.text()
     check("结果区不暴露内部路径", "pipeline_" not in text and "D:\\" not in text,
           text.splitlines()[:3])
     check("界面提供报告入口", page.btn_report.isEnabled(), page.btn_report.text())
     check("界面显示定向返工", "定向返工" in text, "")
-    check("结果检查显示通过", page.status.text().find("输出检查通过") >= 0,
-          page.status.text())
+    status_text = (page.status.full_text() if hasattr(page.status, "full_text")
+                   else page.status.text())
+    check("结果检查显示通过", status_text.find("输出检查通过") >= 0, status_text)
     check("诊断按钮可用", page.btn_diag.isEnabled(), page.btn_diag.text())
     win.page_outputs.refresh()
     out = res.get("output", "")
@@ -105,7 +106,8 @@ def main() -> int:
              for r in range(win.page_outputs.table.rowCount())]
     check("成果进入输出历史", Path(out).name in names, f"历史 {len(names)} 条")
 
-    page.area.verticalScrollBar().setValue(page.area.verticalScrollBar().maximum())
+    if hasattr(page, "reset_scroll"):
+        page.reset_scroll()
     QApplication.processEvents()
     SHOT.parent.mkdir(parents=True, exist_ok=True)
     pixmap = page.grab()

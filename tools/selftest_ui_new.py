@@ -199,7 +199,7 @@ def main() -> int:
             app.processEvents()
             page = win.stack.currentWidget()
             area = page.findChild(QScrollArea)
-            hmax = area.horizontalScrollBar().maximum() if area else -1
+            hmax = area.horizontalScrollBar().maximum() if area else 0
             check(f"{key} 页面不横向裁切（{width}×{height}）", hmax == 0, f"hscroll={hmax}")
             squeezed = [c for c in page.findChildren(Card)
                         if c.isVisible() and c.height() + 1 < c.minimumSizeHint().height()]

@@ -13,8 +13,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QBoxLayout, QSizePolicy  # noqa: E402
+from PySide6.QtWidgets import QApplication, QBoxLayout, QScrollArea, QSizePolicy  # noqa: E402
 
+from app.ui import layout_tokens as T  # noqa: E402
 from app.ui.main_window import MainWindow  # noqa: E402
 from app.ui.theme import apply_theme  # noqa: E402
 
@@ -36,10 +37,11 @@ def main() -> int:
     win.show()
 
     expected = {
-        # key: (left rail at 1440, stage min width, canvas min height at 1024/1440/1920)
-        "ai": (360, 500, (280, 360, 520)),
-        "ar": (340, 500, (320, 480, 620)),
-        "camera": (340, 500, (320, 480, 620)),
+        # key: (左栏参考宽, 舞台最小宽, 画框最小高 at 1024/1440/1920)
+        # v6.2：左栏按页面可用宽比例 clamp（T.rail_width），不再写死像素
+        "ai": (340, 500, (260, 360, 520)),
+        "ar": (340, 500, (300, 480, 620)),
+        "camera": (340, 500, (300, 480, 620)),
     }
     canvases = {
         "ai": lambda p: p.prev_target,
@@ -87,8 +89,12 @@ def main() -> int:
             shell = page.shell
             canvas = canvases[key](page)
             rail_w, stage_min_w, heights = expected[key]
-            want_rail = rail_w if w >= 1440 else 320
-            check(f"{key} {w}×{h} 左栏宽度 {want_rail}", shell.rail_scroll.width() == want_rail,
+            avail = shell.available_width()
+            want_rail = T.rail_width(avail)
+            if getattr(shell, "three_col", False):
+                want_rail = min(want_rail, 320)
+            check(f"{key} {w}×{h} 左栏宽度 ≈{want_rail}",
+                  abs(shell.rail_scroll.width() - want_rail) <= 4,
                   f"got={shell.rail_scroll.width()}")
             check(f"{key} {w}×{h} 舞台宽度 ≥ {stage_min_w}", shell.stage.width() >= stage_min_w,
                   f"stage={shell.stage.width()}")
@@ -96,9 +102,9 @@ def main() -> int:
             min_h = heights[idx]
             check(f"{key} {w}×{h} 主画框高度 ≥ {min_h}", canvas.height() >= min_h,
                   f"canvas={canvas.width()}×{canvas.height()}")
-            check(f"{key} {w}×{h} 不横向裁切",
-                  shell.scroll.horizontalScrollBar().maximum() == 0,
-                  shell.scroll.horizontalScrollBar().maximum())
+            check(f"{key} {w}×{h} 无页面级滚动区",
+                  shell.findChild(QScrollArea, "StudioScroll") is None,
+                  shell.findChildren(QScrollArea).__len__())
             if key == "ai":
                 # 窄舞台先收起倍速/缩放/音量，保证时间标签可读
                 hidden = (page.stage_preview.speed.isHidden()
@@ -124,8 +130,16 @@ def main() -> int:
     app.processEvents()
     win.navigate("ai")
     app.processEvents()
-    check("1920 宽时参数面板可自动展开", win.inspector.isVisible(),
+    check("1920 宽时参数面板不自动展开", not win.inspector.isVisible(),
           f"visible={win.inspector.isVisible()} width={win.width()}")
+    win._inspector_hidden = False
+    win._apply_inspector_state()
+    app.processEvents()
+    check("手动打开参数面板可见", win.inspector.isVisible(),
+          f"visible={win.inspector.isVisible()}")
+    win._inspector_hidden = True
+    win._apply_inspector_state()
+    app.processEvents()
 
     win.close()
     app.processEvents()

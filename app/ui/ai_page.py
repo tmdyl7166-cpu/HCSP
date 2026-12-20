@@ -11,10 +11,11 @@ from pathlib import Path
 
 import cv2
 from PySide6.QtCore import QObject, QThread, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QDesktopServices, QPixmap
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QGridLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
-                               QProgressBar, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtGui import QAction, QDesktopServices, QPixmap
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDoubleSpinBox, QGridLayout,
+                               QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
+                               QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy,
+                               QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from ..ai import assistant, llama_cpp_client as ollama_client
 from ..core import image_ai, model_download, models
@@ -26,7 +27,7 @@ from ..core.settings import settings
 from ..core.support import button_guard, require_model_ready
 from ..engines import registry
 from . import layout_tokens as T
-from .common import Card, PathRow, Pill, label
+from .common import Card, ElidedLabel, PathRow, Pill, label
 from .media_view import CanvasBox, FrameCanvas, PreviewArea
 from .pages import BasePage, page_header
 from .studio import StudioActionBar, StudioShell, rail_host
@@ -275,15 +276,34 @@ class _ApiGenWorker(QThread):
 class AiPage(BasePage):
     def build(self) -> None:
         self.ai_pill = Pill("检测中", "warn")
+        self.btn_advanced = QPushButton("高级参数")
+        self.btn_advanced.setObjectName("Ghost")
+        self.btn_advanced.setFixedHeight(28)
+        self.btn_advanced.setToolTip("打开右侧参数中心（高级参数）")
+        self.btn_advanced.clicked.connect(lambda: self.mw._toggle_inspector())
         head = page_header(
             "AI 自动合成工作台",
-            "① 参考照片添加识别 ② 文字描述 ③ 做图 AI 选择 ④ 生成方案反馈 ⑤ 最终效果",
-            [self.ai_pill])
+            "① 素材 ② 描述 ③ AI 选择 ④ 方案 ⑤ 生成",
+            [self.ai_pill, self.btn_advanced])
 
         rail, rail_lay = rail_host()
         self.rail = rail
         self.rail_layout = rail_lay
-        # v6.0.1：三栏布局的右栏（做图 AI 选择 + 生成方案反馈）；窄屏时整体移入左栏
+        rail_lay.setSpacing(0)
+        # v6.2：左栏 Tab（输入 / AI 与方案）；三栏宽屏时「AI 与方案」移到右栏
+        self.rail_tabs = QTabWidget()
+        self.rail_tabs.setDocumentMode(True)
+        self.input_tab = QWidget()
+        self.input_lay = QVBoxLayout(self.input_tab)
+        self.input_lay.setContentsMargins(0, 0, 0, 0)
+        self.input_lay.setSpacing(T.CARD_GAP)
+        self.ai_tab = QWidget()
+        self.ai_tab_lay = QVBoxLayout(self.ai_tab)
+        self.ai_tab_lay.setContentsMargins(0, 0, 0, 0)
+        self.ai_tab_lay.setSpacing(T.CARD_GAP)
+        self.rail_tabs.addTab(self.input_tab, "输入")
+        self.rail_tabs.addTab(self.ai_tab, "AI 与方案")
+        rail_lay.addWidget(self.rail_tabs, 1)
         self.right_body = QWidget()
         self.right_body.setObjectName("StudioRailBody")
         self.right_lay = QVBoxLayout(self.right_body)
@@ -292,169 +312,191 @@ class AiPage(BasePage):
         self._three_col: bool | None = None
 
         # ---- 窗口 1：参考照片添加识别窗口 ----
-        self.ref_card = Card(
-            "参考照片添加识别窗口",
-            "上传参考照片后自动识别人脸并裁剪大头照；仅支持图片（JPG / PNG / WEBP / BMP）")
-        self.prev_source = FrameCanvas("还没有参考照片", min_height=140, role="thumb")
-        self.prev_source_box = CanvasBox(self.prev_source, max_w=120, max_h=180, thumb=True)
-        self.ref_card.box.addWidget(self.prev_source_box, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.ref_card = Card("参考照片添加识别窗口")
+        self.prev_source = FrameCanvas("还没有参考照片", min_height=72, role="thumb")
+        self.prev_source_box = CanvasBox(self.prev_source, max_w=56, max_h=84, thumb=True)
+        ref_row = QHBoxLayout()
+        ref_row.setSpacing(8)
+        ref_row.addWidget(self.prev_source_box, 0, Qt.AlignmentFlag.AlignTop)
         self.row_source = PathRow("参考照片", "", "file",
                                   "图片 (*.jpg *.jpeg *.png *.webp *.bmp)")
-        self.row_source.edit.setPlaceholderText(
-            "选一张清晰、正脸、不模糊的照片（可选；只写文字描述也能分析方案）")
-        self.ref_card.box.addWidget(self.row_source)
-        self.ref_hint = label("参考照片为可选项：上传后自动识别人脸并裁出大头照", "Muted2", wrap=True)
-        self.ref_card.box.addWidget(self.ref_hint)
-        rail_lay.addWidget(self.ref_card)
+        self.row_source.name.hide()
+        self.row_source.edit.setPlaceholderText("参考照片（可选）")
+        ref_row.addWidget(self.row_source, 1)
+        self.ref_card.box.addLayout(ref_row)
+        self.ref_hint = label("", "Muted2", wrap=False)
+        self.ref_hint.hide()
+        self.input_lay.addWidget(self.ref_card)
 
         # ---- 窗口 2：文字描述输入窗口 ----
-        self.need_card = Card("文字描述输入窗口", "必填：用一句话写清要把画面处理成什么样")
+        self.need_card = Card("文字描述输入窗口")
         self.req = QLineEdit()
-        self.req.setPlaceholderText("例如：把这张照片里的人换到视频里的每个人脸上，自然一点，别太假")
+        self.req.setPlaceholderText("例如：自然换脸，不要太假")
         self.need_card.box.addWidget(self.req)
         row = QHBoxLayout()
         row.setSpacing(T.SPACE_S)
-        self.chk_ai = QPushButton("使用基础分析 AI 规划")
+        self.chk_ai = QPushButton("AI 规划")
         self.chk_ai.setToolTip("开启：用 llama.cpp 本地推理的 Qwen3-VL-2B 生成方案；关闭或未就绪时用内置规则计划")
         self.chk_ai.setCheckable(True)
         self.chk_ai.setChecked(True)
         self.chk_ai.setObjectName("Ghost")
+        self.chk_ai.setFixedHeight(28)
         self.chk_ai.toggled.connect(self._sync_ai_btn)
         row.addWidget(self.chk_ai)
         row.addStretch(1)
-        self.need_card.box.addLayout(row)
-        self.chk_full_quality = QCheckBox("全帧质评（≤600 帧）")
+        self.chk_full_quality = QCheckBox("全帧质评")
         self.chk_full_quality.setToolTip(
             "默认只抽 6–9 帧；勾选后逐帧质评并输出每帧质量明细，适合 100 帧以内短片")
-        self.need_card.box.addWidget(self.chk_full_quality)
-        rail_lay.addWidget(self.need_card)
+        row.addWidget(self.chk_full_quality)
+        self.need_card.box.addLayout(row)
+        self.input_lay.addWidget(self.need_card)
 
-        # ---- 窗口 3：做图 AI 选择列表（6 个选项，分 2 类）----
-        self.ai_select_card = Card("做图 AI 选择列表",
-                                   "API 接口类型（云端，需密钥激活）与本地部署类型（本地，需下载模型）")
+        # ---- 窗口 3：做图 AI 选择列表（6 个选项，紧凑排布）----
+        self.ai_select_card = Card("做图 AI 选择列表")
         self.ai_select_layout = self.ai_select_card.box
-        self.ai_select_layout.setSpacing(T.SPACE_S)
+        self.ai_select_layout.setSpacing(6)
 
-        api_group = QGroupBox("API 接口类型")
-        api_layout = QVBoxLayout(api_group)
-        api_layout.setSpacing(T.SPACE_S)
         self.ai_type_buttons: dict[str, QPushButton] = {}
+        api_row = QHBoxLayout()
+        api_row.setSpacing(4)
         for item in image_ai.api_types():
             btn = QPushButton(item.label)
             btn.setToolTip(f"{item.label}（{item.provider} 接口）：{item.note}")
             btn.setCheckable(True)
-            btn.setMinimumHeight(30)
-            btn.setToolTip(item.note)
+            btn.setFixedHeight(26)
+            btn.setFixedWidth(70)
+            btn.setStyleSheet("padding: 2px 2px; font-size: 11px;")
             btn.clicked.connect(lambda _=False, key=item.key: self._on_ai_type_selected(key))
-            api_layout.addWidget(btn)
+            api_row.addWidget(btn)
             self.ai_type_buttons[item.key] = btn
-        # API 密钥输入区：只展开当前选中的一个
+        api_row.addStretch(1)
+        self.ai_select_layout.addLayout(api_row)
+
+        # API 密钥输入区：只保留密钥行；接口地址/模型改为隐藏对象（兼容旧流程）
         self.api_key_box = QWidget()
         key_lay = QVBoxLayout(self.api_key_box)
         key_lay.setContentsMargins(0, 0, 0, 0)
-        key_lay.setSpacing(6)
-        self.api_key_status = label("未设置", "Muted2", wrap=True)
-        key_lay.addWidget(self.api_key_status)
+        key_lay.setSpacing(4)
+        self.api_key_status = ElidedLabel("未设置", "Muted2")
+        self.api_key_status.hide()
         key_row = QHBoxLayout()
-        key_row.setSpacing(T.SPACE_S)
+        key_row.setSpacing(6)
         self.api_key_edit = QLineEdit()
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.api_key_edit.setPlaceholderText("粘贴 API 密钥；激活后加密保存，界面不回显")
+        self.api_key_edit.setPlaceholderText("粘贴 API 密钥")
+        self.api_key_edit.setMinimumWidth(30)
+        self.api_key_edit.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.btn_api_activate = QPushButton("激活")
         self.btn_api_activate.setObjectName("Primary")
+        self.btn_api_activate.setFixedHeight(28)
         self.btn_api_activate.setToolTip("用真实密钥验证接口，验证通过才会加密保存并标记为已激活")
         self.btn_api_activate.clicked.connect(self._activate_api_key)
-        key_row.addWidget(self.api_key_edit, 1)
-        key_row.addWidget(self.btn_api_activate)
-        key_lay.addLayout(key_row)
-        # v6.0.1：接口地址 / 模型可改（默认值来自官方 API 文档）
-        base_row = QHBoxLayout()
-        base_row.setSpacing(T.SPACE_S)
-        base_row.addWidget(label("接口地址", "Muted2"))
-        self.api_base_edit = QLineEdit()
-        self.api_base_edit.setMinimumWidth(80)
-        self.api_base_edit.setPlaceholderText("官方默认 Base URL")
-        base_row.addWidget(self.api_base_edit, 1)
-        key_lay.addLayout(base_row)
-        model_row = QHBoxLayout()
-        model_row.setSpacing(T.SPACE_S)
-        model_row.addWidget(label("模型", "Muted2"))
-        self.api_model_edit = QLineEdit()
-        self.api_model_edit.setMinimumWidth(80)
-        self.api_model_edit.setPlaceholderText("默认模型")
-        model_row.addWidget(self.api_model_edit, 1)
-        self.btn_api_endpoint = QPushButton("接口设置…")
+        self.btn_api_endpoint = QPushButton("接口…")
         self.btn_api_endpoint.setObjectName("Ghost")
+        self.btn_api_endpoint.setFixedHeight(28)
         self.btn_api_endpoint.setToolTip("修改 Base URL / 模型 / 网络代理，或恢复官方默认")
         self.btn_api_endpoint.clicked.connect(self._open_api_endpoint)
-        model_row.addWidget(self.btn_api_endpoint)
-        key_lay.addLayout(model_row)
-        api_layout.addWidget(self.api_key_box)
-        self.ai_select_layout.addWidget(api_group)
+        key_row.addWidget(self.api_key_edit, 1)
+        key_row.addWidget(self.btn_api_activate)
+        key_row.addWidget(self.btn_api_endpoint)
+        key_lay.addLayout(key_row)
+        self.ai_select_layout.addWidget(self.api_key_box)
+        # 兼容对象：接口地址 / 模型输入（不在界面常驻，由「接口设置…」弹窗修改）
+        self.api_base_edit = QLineEdit()
+        self.api_base_edit.setPlaceholderText("官方默认 Base URL")
+        self.api_model_edit = QLineEdit()
+        self.api_model_edit.setPlaceholderText("默认模型")
+        self.api_base_edit.hide()
+        self.api_model_edit.hide()
 
-        local_group = QGroupBox("本地部署类型")
-        local_layout = QVBoxLayout(local_group)
-        local_layout.setSpacing(T.SPACE_S)
         self.ai_local_buttons: dict[str, tuple[QPushButton, QPushButton]] = {}
+        local_head = QHBoxLayout()
+        local_head.setSpacing(6)
+        local_head.addWidget(label("本地", "Muted2"))
+        local_head.addStretch(1)
+        self.ai_select_layout.addLayout(local_head)
         for item in image_ai.local_types():
             line = QHBoxLayout()
-            line.setSpacing(T.SPACE_S)
+            line.setSpacing(6)
             btn = QPushButton(item.label)
             btn.setToolTip(f"{item.label}：{item.components_text}｜{item.note}")
             btn.setCheckable(True)
-            btn.setMinimumHeight(30)
-            btn.setToolTip(item.note)
+            btn.setMinimumHeight(24)
+            btn.setStyleSheet("padding: 2px 4px; font-size: 11px;")
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_selected(key))
             dbtn = QPushButton("下载")
             dbtn.setObjectName("Ghost")
+            dbtn.setFixedHeight(24)
+            dbtn.setStyleSheet("padding: 2px 6px; font-size: 12px;")
             dbtn.setToolTip("一键下载本地模型（先显示配置提示）；下载完成后自动校验 SHA256")
             dbtn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_download(key))
             line.addWidget(btn, 1)
             line.addWidget(dbtn)
-            local_layout.addLayout(line)
+            self.ai_select_layout.addLayout(line)
             self.ai_local_buttons[item.key] = (btn, dbtn)
-        self.ai_select_layout.addWidget(local_group)
 
-        self.ai_select_status = label("请选择用于生成图片或视频的 AI 模型", "Muted2", wrap=True)
+        self.ai_select_status = ElidedLabel("请选择用于生成图片或视频的 AI 模型", "Muted2")
         self.ai_select_layout.addWidget(self.ai_select_status)
         self.right_lay.addWidget(self.ai_select_card)
 
         # ---- 窗口 4：生成方案反馈 ----
-        self.plan_card = Card("生成方案反馈",
-                              "AI 分析完成后展示方案（文字说明 + 处理参数 + 预估耗时），可补充后重新分析")
-        self.plan_human = label("还没有方案", "PageSub", wrap=True)
+        self.plan_card = Card("生成方案反馈")
+        self.plan_human = ElidedLabel("还没有方案", "PageSub")
         self.plan_card.box.addWidget(self.plan_human)
         self.question_box = QWidget()
         qlay = QVBoxLayout(self.question_box)
-        qlay.setContentsMargins(0, 4, 0, 0)
-        qlay.setSpacing(6)
+        qlay.setContentsMargins(0, 0, 0, 0)
+        qlay.setSpacing(4)
         self.question_label = label("", "PageSub", wrap=True)
         qlay.addWidget(self.question_label)
         qrow2 = QHBoxLayout()
+        qrow2.setSpacing(6)
         self.answer = QLineEdit()
         self.answer.setMinimumWidth(60)
         self.answer.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.answer.setPlaceholderText("补充你的选择或要求，例如：仍然继续 / 换成另一张素材")
+        self.answer.setPlaceholderText("补充你的要求，例如：继续 / 换一张素材")
         self.btn_answer = QPushButton("重新分析")
         self.btn_answer.setToolTip("把补充要求并回需求后重新生成方案")
         self.btn_answer.setObjectName("Ghost")
+        self.btn_answer.setFixedHeight(26)
         self.btn_answer.clicked.connect(self._answer_questions)
         qrow2.addWidget(self.answer, 1)
         qrow2.addWidget(self.btn_answer)
         qlay.addLayout(qrow2)
         self.question_box.hide()
         self.plan_card.box.addWidget(self.question_box)
+        # 技术参数 / 执行日志：默认隐藏，通过按钮弹窗查看（对象保留，兼容旧流程）
+        self._detail_holder = QWidget(self)
+        self._detail_holder.hide()
+        dh = QVBoxLayout(self._detail_holder)
+        dh.setContentsMargins(0, 0, 0, 0)
         self.plan_view = QPlainTextEdit()
         self.plan_view.setReadOnly(True)
-        self.plan_view.setMinimumHeight(110)
-        self.plan_view.setPlaceholderText("方案参数会显示在这里")
-        self.plan_view.hide()
-        self.plan_card.box.addWidget(self.plan_view)
-        self.btn_plan_detail = QPushButton("查看技术参数")
+        self.plan_view.setMinimumHeight(80)
+        dh.addWidget(self.plan_view)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMinimumHeight(60)
+        dh.addWidget(self.log_view)
+        detail_row = QHBoxLayout()
+        detail_row.setSpacing(6)
+        self.btn_plan_detail = QPushButton("技术参数")
         self.btn_plan_detail.setObjectName("Ghost")
-        self.btn_plan_detail.setCheckable(True)
-        self.btn_plan_detail.toggled.connect(self.plan_view.setVisible)
-        self.plan_card.box.addWidget(self.btn_plan_detail)
+        self.btn_plan_detail.setFixedHeight(26)
+        self.btn_plan_detail.setToolTip("查看方案技术参数")
+        self.btn_plan_detail.clicked.connect(lambda: self._show_text_dialog(
+            "方案技术参数", self.plan_view))
+        detail_row.addWidget(self.btn_plan_detail)
+        self.btn_log_detail = QPushButton("执行日志")
+        self.btn_log_detail.setObjectName("Ghost")
+        self.btn_log_detail.setFixedHeight(26)
+        self.btn_log_detail.setToolTip("查看执行日志")
+        self.btn_log_detail.clicked.connect(lambda: self._show_text_dialog(
+            "执行日志", self.log_view))
+        detail_row.addWidget(self.btn_log_detail)
+        detail_row.addStretch(1)
+        self.plan_card.box.addLayout(detail_row)
         # 方案里的安全参数可在确认前微调
         prow = QHBoxLayout()
         prow.setSpacing(6)
@@ -463,17 +505,17 @@ class AiPage(BasePage):
         self.spin_threshold.setRange(0.20, 0.90)
         self.spin_threshold.setSingleStep(0.01)
         self.spin_threshold.setDecimals(2)
-        self.spin_threshold.setFixedWidth(72)
+        self.spin_threshold.setFixedWidth(62)
         self.spin_threshold.setValue(0.45)
         self.spin_threshold.setToolTip("生成方案后可改；越低越容易通过，但可能放过不够像的结果")
         prow.addWidget(self.spin_threshold)
-        prow.addSpacing(8)
+        prow.addSpacing(6)
         prow.addWidget(label("羽化", "PageSub"))
         self.spin_feather = QDoubleSpinBox()
         self.spin_feather.setRange(0.00, 0.60)
         self.spin_feather.setSingleStep(0.01)
         self.spin_feather.setDecimals(2)
-        self.spin_feather.setFixedWidth(72)
+        self.spin_feather.setFixedWidth(62)
         self.spin_feather.setValue(0.22)
         self.spin_feather.setToolTip("生成方案后可改；越大边缘越柔和，过大可能糊")
         prow.addWidget(self.spin_feather)
@@ -481,11 +523,12 @@ class AiPage(BasePage):
         self.plan_card.box.addLayout(prow)
         self.spin_threshold.valueChanged.connect(self._sync_spins_to_scene)
         self.spin_feather.valueChanged.connect(self._sync_spins_to_scene)
-        self.cost_hint = label("", "Muted2", wrap=True)
+        self.cost_hint = ElidedLabel("", "Muted2")
         self.cost_hint.setToolTip(
             "按当前换脸模型、像素增强、是否修复估算；CPU 实测基线，实际会随素材与机器波动")
+        self.cost_hint.hide()
         self.plan_card.box.addWidget(self.cost_hint)
-        # 引擎状态（紧凑一行）+ 许可提示：放在方案卡底部，不额外占一个窗口
+        # 引擎状态：3 列紧凑网格（8 个胶囊 + 状态标题共 9 格 = 3 行）
         self.engine_pills: dict[str, Pill] = {}
         eng_grid = QGridLayout()
         eng_grid.setHorizontalSpacing(T.SPACE_XS)
@@ -495,26 +538,36 @@ class AiPage(BasePage):
             pill = Pill(d["name"], "warn" if (d.get("blocked") or not d["available"]) else "ok")
             pill.setToolTip(self._engine_tooltip(d))
             self.engine_pills[d["id"]] = pill
-            eng_grid.addWidget(pill, (i // 2) + 1, i % 2)
-        for col in range(2):
-            eng_grid.setColumnStretch(col, 0)
-        eng_grid.setColumnStretch(2, 1)
+            idx = i + 1
+            eng_grid.addWidget(pill, idx // 3, idx % 3)
+        for col in range(3):
+            eng_grid.setColumnStretch(col, 1)
         self.plan_card.box.addLayout(eng_grid)
-        self.ai_license_hint = label("", "Muted2", wrap=True)
-        self.plan_card.box.addWidget(self.ai_license_hint)
-        self.log_view = QPlainTextEdit()
-        self.log_view.setReadOnly(True)
-        self.log_view.setMinimumHeight(70)
-        self.log_view.setMaximumHeight(110)
-        self.log_view.setPlaceholderText("执行过程会显示在这里")
-        self.plan_card.box.addWidget(self.log_view)
+        self.ai_license_hint = label("", "Muted2", wrap=False)
+        self.ai_license_hint.hide()
         self.right_lay.addWidget(self.plan_card)
         self.right_lay.addStretch(1)
-        rail_lay.addStretch(1)
+
+        # ---- 目标素材（输入，挂在左栏 Tab「输入」第三张卡）----
+        self.target_card = Card("目标素材（可选）")
+        self.target_thumb = FrameCanvas("目标首帧", min_height=72, role="thumb")
+        self.target_thumb_box = CanvasBox(self.target_thumb, max_w=56, max_h=84, thumb=True)
+        target_row = QHBoxLayout()
+        target_row.setSpacing(8)
+        target_row.addWidget(self.target_thumb_box, 0, Qt.AlignmentFlag.AlignTop)
+        self.row_target = PathRow(
+            "目标素材", "", "file",
+            "图片或视频 (*.jpg *.jpeg *.png *.webp *.bmp *.mp4 *.mov *.mkv *.avi)")
+        self.row_target.name.hide()
+        self.row_target.edit.setPlaceholderText("图片或视频（API 生成可不填）")
+        target_row.addWidget(self.row_target, 1)
+        self.target_card.box.addLayout(target_row)
+        self.input_lay.addWidget(self.target_card)
+        self.input_lay.addStretch(1)
 
         # ---- 窗口 5：最终效果窗口（中央舞台）----
         self.stage_preview = PreviewArea()
-        self.stage_preview.setMinimumHeight(T.STUDIO_STAGE_MIN_H)
+        self.stage_preview.setMinimumHeight(0)
         # AI 工作台的素材和结果可能是横图/任意比例；统一画框仍用于确定
         # 舞台尺寸，但画面必须完整显示，不能让 fill 模式把两侧人物裁掉。
         self.stage_preview.set_display_fit("fit")
@@ -525,108 +578,117 @@ class AiPage(BasePage):
         sv.setContentsMargins(0, 0, 0, 0)
         sv.setSpacing(T.SPACE_S)
         stage_head = QHBoxLayout()
+        stage_head.setContentsMargins(0, 0, 0, 0)
         stage_head.setSpacing(T.SPACE_S)
         stage_head.addWidget(label("最终效果窗口", "CardTitle"))
-        self.stage_hint = label("生成完成后的图片或视频会显示在这里，支持播放、缩放、保存",
-                               "Muted2", wrap=True)
+        self.stage_hint = label("", "Muted2", wrap=False)
+        self.stage_hint.hide()
         stage_head.addWidget(self.stage_hint, 1)
         sv.addLayout(stage_head)
-        # 目标素材（可选）：本地生成流程的目标画面；API 生成时可不填
-        target_row = QHBoxLayout()
-        target_row.setSpacing(T.SPACE_S)
-        self.target_thumb = FrameCanvas("目标首帧", min_height=84, role="thumb")
-        self.target_thumb_box = CanvasBox(self.target_thumb, max_w=120, max_h=180, thumb=True)
-        target_row.addWidget(self.target_thumb_box)
-        self.row_target = PathRow(
-            "目标素材（可选）", "", "file",
-            "图片或视频 (*.jpg *.jpeg *.png *.webp *.bmp *.mp4 *.mov *.mkv *.avi)")
-        self.row_target.edit.setPlaceholderText(
-            "本地生成：要处理的图片或视频（视频会逐帧处理）；API 生成可不填")
-        target_row.addWidget(self.row_target, 1)
-        sv.addLayout(target_row)
         sv.addWidget(self.stage_preview, 1)
 
-        # 结果摘要（挂在舞台底部，属于最终效果窗口的一部分）
-        self.res_card = Card("最终效果")
-        self.res_text = label("还没有结果", "PageSub", wrap=True)
+        # 结果摘要条（有结果时才显示，避免空占高度）
+        self.res_card = Card()
+        self.res_text = ElidedLabel("还没有结果", "PageSub")
         self.res_card.box.addWidget(self.res_text)
         btns = QHBoxLayout()
-        btns.setSpacing(T.SPACE_S)
+        btns.setSpacing(6)
         self.btn_result = QPushButton("打开结果")
         self.btn_result.setObjectName("Ghost")
+        self.btn_result.setFixedHeight(28)
         self.btn_result.clicked.connect(self._open_result)
         self.btn_report = QPushButton("打开报告")
         self.btn_report.setObjectName("Ghost")
+        self.btn_report.setFixedHeight(28)
         self.btn_report.clicked.connect(self._open_report)
-        self.btn_diag = QPushButton("诊断这次任务")
+        self.btn_diag = QPushButton("诊断")
         self.btn_diag.setObjectName("Ghost")
+        self.btn_diag.setFixedHeight(28)
         self.btn_diag.setToolTip("让本地 AI 读任务台账，解释哪里出了问题、下一步怎么办")
         self.btn_diag.clicked.connect(self._diagnose)
         for b in (self.btn_result, self.btn_report, self.btn_diag):
             b.setEnabled(False)
             btns.addWidget(b)
         btns.addStretch(1)
-        self.res_card.box.addLayout(btns)
-        deep_row = QHBoxLayout()
-        deep_row.setSpacing(T.SPACE_S)
         self.btn_deep = QPushButton("AI 深度优化")
         self.btn_deep.setObjectName("Primary")
+        self.btn_deep.setFixedHeight(28)
         self.btn_deep.setToolTip(
             "让大模型自己调用工具（重新融合、补修复、换背景等）继续优化当前结果")
         self.btn_deep.setEnabled(False)
         self.btn_deep.clicked.connect(self._deep_optimize)
-        deep_row.addWidget(self.btn_deep)
-        deep_row.addStretch(1)
+        btns.addWidget(self.btn_deep)
+        self.res_card.box.addLayout(btns)
         self.chk_model_opt = QCheckBox("允许大模型调用工具优化")
         self.chk_model_opt.setChecked(bool(settings.get("ai_optimize_use_model", False)))
         self.chk_model_opt.setToolTip(
             "开启后，图片任务在导出前会追加一轮大模型工具调用；工具与参数仍受策略层审计")
         self.chk_model_opt.toggled.connect(
             lambda on: settings.set("ai_optimize_use_model", bool(on)))
-        deep_row.addWidget(self.chk_model_opt)
-        self.res_card.box.addLayout(deep_row)
+        self.chk_model_opt.hide()
+        self.res_card.hide()
         sv.addWidget(self.res_card)
 
-        # ---- 底部操作条：生成方案 / 确认并生成 / 取消 / 输出目录 / 进度 ----
+        # ---- 底部操作条：一行（状态 | 主按钮 | 取消 | 更多 | 进度）----
         action = StudioActionBar()
+        self.status = ElidedLabel("待开始", "PageSub")
+        action.row.addWidget(self.status, 1)
         self.btn_run = QPushButton("生成方案")
         self.btn_run.setObjectName("Primary")
-        self.btn_run.setMinimumHeight(38)
+        self.btn_run.setFixedHeight(34)
+        self.btn_run.setMinimumWidth(132)
         self.btn_run.setToolTip("先用基础分析 AI 生成方案；确认无误后再点「确认并生成」")
         self.btn_run.clicked.connect(self._start)
-        action.add(self.btn_run, 2)
+        action.add(self.btn_run)
         self.btn_execute = QPushButton("确认并生成")
         self.btn_execute.setObjectName("Primary")
-        self.btn_execute.setMinimumHeight(38)
+        self.btn_execute.setFixedHeight(34)
         self.btn_execute.setToolTip("方案确认无误后点这里，开始实际生成")
         self.btn_execute.clicked.connect(self._start)
         self.btn_execute.hide()
-        action.add(self.btn_execute, 2)
+        action.add(self.btn_execute)
         self.btn_cancel = QPushButton("取消当前任务")
         self.btn_cancel.setObjectName("Ghost")
+        self.btn_cancel.setFixedHeight(34)
         self.btn_cancel.setToolTip("安全取消：排队中的任务立即移出队列；运行中的任务在当前步骤结束后停止")
         self.btn_cancel.setEnabled(False)
         self.btn_cancel.clicked.connect(self._cancel_current)
         action.add(self.btn_cancel)
+        # 低频操作收进「更多」菜单；对象保留，原有 enable/disable 逻辑仍然有效
         self.btn_open = QPushButton("打开输出目录")
         self.btn_open.setObjectName("Ghost")
         self.btn_open.clicked.connect(self._open_out)
-        action.add(self.btn_open)
+        self.btn_open.hide()
         self.btn_resume = QPushButton("继续上次未完成任务")
         self.btn_resume.setObjectName("Ghost")
         self.btn_resume.setToolTip("视频中断后可从最后一个分片继续，已完成的分片不会重算")
         self.btn_resume.clicked.connect(self._start_resume)
         self.btn_resume.setEnabled(False)
-        action.add(self.btn_resume)
-        action.add_stretch(1)
+        self.btn_resume.hide()
+        more_btn = QToolButton()
+        more_btn.setObjectName("Ghost")
+        more_btn.setText("更多 ▾")
+        more_btn.setFixedHeight(34)
+        more_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        more_menu = QMenu(more_btn)
+        act_out = QAction("打开输出目录", more_menu)
+        act_out.triggered.connect(lambda: self._open_out())
+        more_menu.addAction(act_out)
+        act_resume = QAction("继续上次未完成任务", more_menu)
+        act_resume.triggered.connect(
+            lambda: self._start_resume() if self.btn_resume.isEnabled() else None)
+        more_menu.addAction(act_resume)
+        act_log = QAction("查看执行日志", more_menu)
+        act_log.triggered.connect(lambda: self._show_text_dialog("执行日志", self.log_view))
+        more_menu.addAction(act_log)
+        more_btn.setMenu(more_menu)
+        action.add(more_btn)
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
         self.bar.setValue(0)
-        self.bar.setTextVisible(True)
-        self.bar.setFixedWidth(180)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedWidth(140)
         action.add(self.bar)
-        self.status = label("待开始", "PageSub", wrap=True)
-        action.box.insertWidget(0, self.status)
 
         shell = StudioShell(head, rail, stage, action,
                             rail_width=T.STUDIO_RAIL_W,
@@ -637,8 +699,9 @@ class AiPage(BasePage):
                             right_width=T.STUDIO_RIGHT_W,
                             right_min_width=T.STUDIO_RIGHT_MIN_W)
         self.shell = shell
-        self.area = shell.scroll
+        self.area = shell
         self.v.addWidget(shell)
+        self._apply_three_col(False)
 
         # 预览/结果都在中央舞台；左栏缩略图只做快速确认
         self.row_source.edit.editingFinished.connect(self._update_media_preview)
@@ -701,10 +764,10 @@ class AiPage(BasePage):
         if shell is not None:
             avail = shell.available_width()
             shell.set_compact(avail < T.STUDIO_BREAKPOINT_W)
-            self._apply_three_col(avail >= T.STUDIO_THREE_COL_W)
+            self._apply_three_col(self.width() >= T.STUDIO_THREE_COL_W)
 
     def _apply_three_col(self, wide: bool) -> None:
-        """宽屏三栏（输入 | 2:3 画布 | 控制）；窄屏把右栏整体并入左栏滚动区。"""
+        """宽屏三栏（输入 | 画布 | AI与方案）；两栏时把 right_body 放进左栏第二个 Tab。"""
         shell = getattr(self, "shell", None)
         body = getattr(self, "right_body", None)
         if shell is None or body is None or getattr(shell, "right_lay", None) is None:
@@ -715,21 +778,83 @@ class AiPage(BasePage):
         self._three_col = wide
         host_lay = self.shell.right_lay
         if wide:
+            if self.ai_tab_lay.indexOf(body) >= 0:
+                self.ai_tab_lay.removeWidget(body)
             if host_lay.indexOf(body) < 0:
-                if self.rail_layout.indexOf(body) >= 0:
-                    self.rail_layout.removeWidget(body)
                 host_lay.insertWidget(0, body)
             self.shell.right_scroll.setVisible(True)
+            try:
+                self.rail_tabs.setTabVisible(1, False)
+            except Exception:
+                pass
         else:
-            if self.rail_layout.indexOf(body) < 0:
-                if host_lay.indexOf(body) >= 0:
-                    host_lay.removeWidget(body)
-                self.rail_layout.insertWidget(2, body)
+            if host_lay.indexOf(body) >= 0:
+                host_lay.removeWidget(body)
+            if self.ai_tab_lay.indexOf(body) < 0:
+                self.ai_tab_lay.insertWidget(0, body)
             self.shell.right_scroll.setVisible(False)
+            try:
+                self.rail_tabs.setTabVisible(1, True)
+            except Exception:
+                pass
+
+    def apply_density(self, density: str) -> None:
+        m = T.density_metrics(density)
+        shell = getattr(self, "shell", None)
+        if shell is not None:
+            shell.apply_density(density)
+        th = T.thumb_size(density)
+        for attr in ("prev_source_box", "target_thumb_box"):
+            box = getattr(self, attr, None)
+            if box is not None:
+                box.set_thumb_size(*th)
+        pad_v, pad_h = m["card_pad"]
+        for card in self.findChildren(Card):
+            card.apply_density(pad_v, pad_h, int(m["gap"]) // 2 or 6)
+        for lay in (getattr(self, "input_lay", None), getattr(self, "ai_tab_lay", None)):
+            if lay is not None:
+                lay.setSpacing(int(m["gap"]))
+
+    def reset_scroll(self) -> None:
+        shell = getattr(self, "shell", None)
+        if shell is None:
+            return
+        for sc in (getattr(shell, "rail_scroll", None),
+                   getattr(shell, "right_scroll", None)):
+            if sc is not None:
+                try:
+                    sc.verticalScrollBar().setValue(0)
+                except Exception:
+                    pass
+
+    def _show_text_dialog(self, title: str, widget: QPlainTextEdit) -> None:
+        """弹窗查看技术参数/执行日志；关闭后把控件放回隐藏容器，避免被销毁。"""
+        dlg = QDialog(self)
+        dlg.setWindowTitle(title)
+        dlg.resize(620, 460)
+        lay = QVBoxLayout(dlg)
+        lay.setContentsMargins(12, 12, 12, 12)
+        lay.setSpacing(8)
+        holder = getattr(self, "_detail_holder", None)
+        if holder is not None and holder.layout() is not None:
+            holder.layout().removeWidget(widget)
+        lay.addWidget(widget, 1)
+        widget.show()
+        row = QHBoxLayout()
+        row.addStretch(1)
+        btn = QPushButton("关闭")
+        btn.clicked.connect(dlg.accept)
+        row.addWidget(btn)
+        lay.addLayout(row)
+        dlg.exec()
+        lay.removeWidget(widget)
+        if holder is not None and holder.layout() is not None:
+            holder.layout().addWidget(widget)
+        widget.hide()
 
     # ------------------------------------------------------------------
     def _sync_ai_btn(self, on: bool) -> None:
-        self.chk_ai.setText("使用基础分析 AI 规划（开）" if on else "使用基础分析 AI 规划（关，走规则）")
+        self.chk_ai.setText("AI 规划（开）" if on else "AI 规划（关）")
         # 切换 AI 规划模式
         if on:
             available, msg = ollama_client.available()
@@ -754,7 +879,7 @@ class AiPage(BasePage):
             btn.setChecked(kind == "api" and name == key)
             btn.blockSignals(False)
             btn.setText(f"{info.get('label') or name}"
-                        + (" ✔已激活" if info.get("activated") else ""))
+                        + (" ✔" if info.get("activated") else ""))
         for name, pair in getattr(self, "ai_local_buttons", {}).items():
             btn, dbtn = pair
             info = local_status.get(name) or {}
@@ -762,7 +887,7 @@ class AiPage(BasePage):
             btn.setChecked(kind == "local" and name == key)
             btn.blockSignals(False)
             btn.setText(f"{info.get('label') or name}"
-                        + (" ✔已安装" if info.get("installed") else ""))
+                        + (" ✔" if info.get("installed") else ""))
             dbtn.setText("已安装" if info.get("installed") else "下载")
         if hasattr(self, "api_key_box"):
             self.api_key_box.setVisible(kind == "api")
@@ -951,6 +1076,10 @@ class AiPage(BasePage):
         self.stage_preview.set_display_fit("fit")
         self._refresh_cost_hint()
 
+    def _set_cost_hint(self, text: str) -> None:
+        self.cost_hint.setText(str(text or ""))
+        self.cost_hint.setVisible(bool(str(text or "").strip()))
+
     def _refresh_cost_hint(self, plan: dict | None = None) -> None:
         """按当前画质配置与目标素材，给出"预计耗时"量级提示。"""
         from ..core import estimate
@@ -958,7 +1087,7 @@ class AiPage(BasePage):
             return
         path = self.row_target.value().strip()
         if not path or not Path(path).exists():
-            self.cost_hint.setText("")
+            self._set_cost_hint("")
             return
         current = plan if plan is not None else ((self._preview or {}).get("plan") or {})
         steps = current.get("steps") or []
@@ -977,13 +1106,13 @@ class AiPage(BasePage):
                     cap.release()
                 picked = [pid for pid, cb in self.person_checks.items() if cb.isChecked()]
                 faces = len(picked) if picked else 1
-                self.cost_hint.setText(estimate.video_hint(
+                self._set_cost_hint(estimate.video_hint(
                     frames, faces, fps=fps, with_restore=with_restore,
                     assume_all_faces=not picked))
             else:
-                self.cost_hint.setText(estimate.image_hint(with_restore=with_restore))
+                self._set_cost_hint(estimate.image_hint(with_restore=with_restore))
         except Exception as exc:
-            self.cost_hint.setText(f"耗时估算不可用：{exc}")
+            self._set_cost_hint(f"耗时估算不可用：{exc}")
 
     def _refresh_ai_pill(self) -> None:
         ok, msg = ollama_client.available()
@@ -1365,6 +1494,7 @@ class AiPage(BasePage):
         out = msg
         self.bar.setValue(100)
         self._result = {"output": out, "kind": "image", "api": True}
+        self.res_card.show()
         self.res_text.setText(f"最终效果：{Path(out).name}\n生成方式：API 类型作图 AI")
         if out and os.path.exists(out):
             self.stage_preview.show_output(out, "最终效果")
@@ -1622,6 +1752,7 @@ class AiPage(BasePage):
         if not out and self._preview:
             out = str(self.row_source.value() or self.row_target.value())
         self._result = {**res, "output": out, "kind": "image"}
+        self.res_card.show()
         self.res_text.setText(f"最终效果：{Path(out).name if out else '未生成'}\n本地生成说明：{note}")
         if out and os.path.exists(out):
             self.stage_preview.show_output(out, "最终效果")
@@ -1729,6 +1860,7 @@ class AiPage(BasePage):
                     note=f"AI智能合成工作台｜{verdict}｜输出检查通过", type_="final")
             except Exception as exc:
                 self.log_view.appendPlainText(f"登记输出历史失败：{exc}")
+        self.res_card.show()
         self.res_text.setText(
             f"结论：{verdict}　相似度最高 {q.get('identity_best')}、平均 {q.get('identity_avg')}　"
             f"清晰度 {q.get('sharpness')}\n原因：{q.get('reason')}\n"
@@ -1792,11 +1924,11 @@ class AiPage(BasePage):
             except Exception as exc:
                 self.log_view.appendPlainText(f"登记优化结果失败：{exc}")
             self._result["output"] = out
-            self.res_text.setText(self.res_text.text()
+            self.res_text.setText(self.res_text.full_text()
                                   + f"\nAI 深度优化已应用（{res.get('source', '本地规则')}）：{note}")
             self.status.setText(f"AI 深度优化完成：{note}")
         else:
-            self.res_text.setText(self.res_text.text()
+            self.res_text.setText(self.res_text.full_text()
                                   + f"\nAI 深度优化：没有更好的一版（{note}）")
             self.status.setText("AI 深度优化检查完成，原结果保持不变")
         for item in calls:

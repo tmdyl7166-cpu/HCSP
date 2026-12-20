@@ -26,9 +26,9 @@ from ..core.settings import settings
 from ..core.support import friendly_error
 from . import layout_tokens as T
 from . import theme
-from .common import Card, EmptyState, Pill, field_grid, label
+from .common import Card, ElidedLabel, EmptyState, Pill, field_grid, label
 from .media_view import FrameCanvas, PreviewArea
-from .pages import BasePage, clear_layout, page_header, scroll_host
+from .pages import BasePage, FitPage, clear_layout, page_header, scroll_host
 
 
 class WorkspacePage(BasePage):
@@ -228,36 +228,48 @@ class TasksPage(BasePage):
         self.log.setPlainText("\n".join(logs) if logs else "（暂无任务日志）")
 
 
-class OutputsPage(BasePage):
-    def build(self) -> None:
-        area, lay = scroll_host()
-        self.v.addWidget(area)
-        acts = [self._btn("打开输出目录", self._open_dir),
+class OutputsPage(FitPage):
+    PAGE_TITLE_TEXT = "成果内容"
+    PAGE_SUBTITLE_TEXT = "合成结果与历史记录"
+
+    def header_actions(self) -> list:
+        return [self._btn("打开输出目录", self._open_dir),
                 self._btn("打开选中文件位置", self._open_selected),
                 self._btn("清理缓存", self._clean_cache)]
-        lay.addWidget(page_header("成果内容",
-                                  "合成历史文件、文件所在位置与缓存清理",
-                                  acts))
-        self.summary = label("", "Muted2", wrap=True)
-        lay.addWidget(self.summary)
-        self.path_label = label(f"文件所在位置：{Path(OUTPUTS_DIR).resolve()}", "Hint",
-                                wrap=True)
+
+    def build_body(self) -> None:
+        info = QWidget()
+        h = QHBoxLayout(info)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(12)
+        self.summary = ElidedLabel("", "Muted2")
+        h.addWidget(self.summary, 1)
+        self.path_label = ElidedLabel(
+            f"文件所在位置：{Path(OUTPUTS_DIR).resolve()}", "Hint")
         self.path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        lay.addWidget(self.path_label)
-        self.cache_hint = label("缓存占用统计中…", "Muted2", wrap=True)
-        lay.addWidget(self.cache_hint)
+        h.addWidget(self.path_label, 2)
+        self.cache_hint = ElidedLabel("缓存占用统计中…", "Muted2")
+        h.addWidget(self.cache_hint, 1)
+        self.body_lay.addWidget(info)
+
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["版本", "类型", "文件", "分辨率", "时间", "备注"])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.horizontalHeader().setSectionResizeMode(
-            2, QHeaderView.ResizeMode.Stretch)
-        self.table.setMinimumHeight(300)
+        hdr = self.table.horizontalHeader()
+        hdr.setStretchLastSection(False)
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        hdr.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
+        hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        for col, width in ((0, 64), (1, 60), (3, 100), (4, 148)):
+            self.table.setColumnWidth(col, width)
+        self.table.setMinimumHeight(80)
         self.table.itemDoubleClicked.connect(lambda _i: self._preview())
-        lay.addWidget(self.table, 1)
-        lay.addStretch(1)
+        self.body_lay.addWidget(self.table, 1)
 
     def _btn(self, text: str, cb) -> QPushButton:
         b = QPushButton(text)
@@ -337,12 +349,12 @@ class OutputsPage(BasePage):
                 if c == 2:
                     it.setData(Qt.ItemDataRole.UserRole, o.get("path", ""))
                 self.table.setItem(r, c, it)
-            self.table.setRowHeight(r, 30)
-        for i, w in enumerate([80, 64, 320, 110, 150, 240]):
+            self.table.setRowHeight(r, 28)
+        for i, w in enumerate([64, 60, 120, 100, 148, 160]):
             self.table.setColumnWidth(i, w)
         total = sum(len(s.outputs) for s in prj.scenes) if prj else 0
         self.summary.setText(
-            f"当前场景 {len(rows)} 个版本 · 项目共 {total} 条输出记录" if prj else
+            f"当前场景 {len(rows)} 个版本 · 项目共 {total} 条" if prj else
             f"本机输出 {len(rows)} 个版本 · 尚未打开项目")
         folder = Path(prj.outputs_dir if prj else OUTPUTS_DIR).resolve()
         self.path_label.setText(f"文件所在位置：{folder}")
@@ -374,9 +386,11 @@ class OutputsPage(BasePage):
 
     def _render_cache_hint(self, info: dict) -> None:
         try:
-            self.cache_hint.setText(
-                f"缓存占用：{info.get('mb', 0)} MB（{info.get('files', 0)} 个临时文件，"
-                "清理 30 天前且未被任务引用的文件）")
+            mb = info.get("mb", 0)
+            files = info.get("files", 0)
+            self.cache_hint.setText(f"缓存占用：{mb} MB · {files} 文件")
+            self.cache_hint.setToolTip(
+                f"缓存占用：{mb} MB（{files} 个临时文件，清理 30 天前且未被任务引用的文件）")
         except Exception as exc:
             self.cache_hint.setText(f"缓存状态读取失败：{exc}")
 
@@ -387,9 +401,10 @@ class SettingsPage(BasePage):
 
     def build(self) -> None:
         area, lay = scroll_host()
+        self.area = area
         self.v.addWidget(area)
         acts = [self._btn("运行环境自检", self.run_check), self._btn("打开日志文件夹", self.open_logs)]
-        lay.addWidget(page_header("设置", "所有状态都用中文说明；缺什么，这里能一键补齐", acts))
+        lay.addWidget(page_header("设置", "运行环境与模型配置", acts))
 
         # 运行状态
         self.status_card = Card("运行状态")
@@ -1450,6 +1465,15 @@ class SettingsPage(BasePage):
         dlg.show()
 
     # ------------------------------------------------------------------
+    def reset_scroll(self) -> None:
+        """进入设置页时回到顶部，避免停在页面中部。"""
+        area = getattr(self, "area", None)
+        if area is not None:
+            try:
+                area.verticalScrollBar().setValue(0)
+            except Exception:
+                pass
+
     def run_check(self) -> None:
         from ..core import envcheck
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)

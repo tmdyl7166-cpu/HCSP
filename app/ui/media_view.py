@@ -38,6 +38,7 @@ DEFAULT_FRAME_SIZE = "720x1080"
 CANVAS_W, CANVAS_H = 720, 1080
 CANVAS_RATIO = CANVAS_W / float(CANVAS_H)
 THUMB_W, THUMB_H = 120, 180
+MEDIA_MIN_W = 120  # 主画框容器最小宽（随可用高度自适应缩放）
 
 
 def stage_dims() -> tuple[int, int]:
@@ -91,7 +92,7 @@ class CanvasBox(QWidget):
     """
 
     def __init__(self, canvas: QWidget, *, max_w: int = CANVAS_W,
-                 max_h: int = CANVAS_H, min_w: int = 140, thumb: bool = False,
+                 max_h: int = CANVAS_H, min_w: int = MEDIA_MIN_W, thumb: bool = False,
                  parent: QWidget | None = None):
         super().__init__(parent)
         self.canvas = canvas
@@ -112,15 +113,37 @@ class CanvasBox(QWidget):
             canvas.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
             self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
+    def set_thumb_size(self, w: int, h: int) -> None:
+        """缩略图随页面密度改尺寸（不重建画框，保留当前画面）。"""
+        if not self._thumb:
+            return
+        self._max_w = max(40, int(w))
+        self._max_h = max(60, int(h))
+        self.setFixedSize(self._max_w, self._max_h)
+        self.canvas.setFixedSize(self._max_w, self._max_h)
+        self.canvas.move(0, 0)
+
+    def _ratio(self) -> float:
+        try:
+            sw, sh = stage_dims()
+            if sh > 0:
+                return sw / float(sh)
+        except Exception:
+            pass
+        return CANVAS_RATIO
+
     def minimumSizeHint(self):  # noqa: N802
         if self._thumb:
             return self.sizeHint()
-        return QSize(self._min_w, int(round(self._min_w / CANVAS_RATIO)))
+        ratio = self._ratio()
+        return QSize(self._min_w, int(round(self._min_w / max(0.1, ratio))))
 
     def sizeHint(self):  # noqa: N802
         if self._thumb:
             return QSize(self._max_w, self._max_h)
-        return QSize(self._max_w, self._max_h)
+        # v6.2：不再返回 720×1080（会把舞台期望高度撑到 1300+）；
+        # 期望尺寸给一个温和值，实际大小由 Expanding + _relayout 决定。
+        return QSize(min(self._max_w, 360), min(self._max_h, 540))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -137,13 +160,14 @@ class CanvasBox(QWidget):
         w, h = self.width(), self.height()
         if w < 2 or h < 2:
             return
-        cw = min(self._max_w, w, int(round(h * CANVAS_RATIO)))
+        ratio = max(0.1, self._ratio())
+        cw = min(self._max_w, w, int(round(h * ratio)))
         if cw < 1:
             return
-        ch = int(round(cw / CANVAS_RATIO))
+        ch = int(round(cw / ratio))
         if ch > min(self._max_h, h):
             ch = min(self._max_h, h)
-            cw = int(round(ch * CANVAS_RATIO))
+            cw = int(round(ch * ratio))
         self.canvas.setGeometry((w - cw) // 2, (h - ch) // 2, max(1, cw), max(1, ch))
 
 
@@ -182,7 +206,7 @@ class FrameCanvas(QWidget):
             self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
             return
         self._show_stage_hint = self._show_stage_hint_default
-        self.setMinimumSize(280, self._base_min_h)
+        self.setMinimumSize(80, 60)
         self.setMaximumSize(16777215, 16777215)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -524,7 +548,7 @@ class PreviewArea(QWidget):
             pl = QVBoxLayout(page)
             pl.setContentsMargins(8, 8, 8, 8)
             if isinstance(w, FrameCanvas):
-                pl.addWidget(CanvasBox(w, max_w=CANVAS_W, max_h=CANVAS_H, min_w=150))
+                pl.addWidget(CanvasBox(w, max_w=CANVAS_W, max_h=CANVAS_H, min_w=MEDIA_MIN_W))
             else:
                 pl.addWidget(w)
             self.tabs.addTab(page, name)

@@ -24,6 +24,7 @@ class ElidedLabel(QLabel):
         if obj:
             self.setObjectName(obj)
         self._full = str(text or "")
+        self._custom_tip = False
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.setMinimumWidth(0)
         self.setWordWrap(False)
@@ -37,18 +38,30 @@ class ElidedLabel(QLabel):
     def full_text(self) -> str:
         return self._full
 
+    def setToolTip(self, tip: str) -> None:  # noqa: N802
+        self._custom_tip = bool(str(tip or "").strip())
+        super().setToolTip(str(tip or ""))
+
     def set_full_tooltip(self, tip: str) -> None:
         self.setToolTip(str(tip or ""))
 
     def _refresh_elide(self) -> None:
         text = self._full
-        if self.toolTip() != text and text:
-            self.setToolTip(text)
+        if not self._custom_tip and text:
+            QLabel.setToolTip(self, text)
         w = self.width()
         if w > 4 and text:
             fm = QFontMetrics(self.font())
             text = fm.elidedText(text, Qt.TextElideMode.ElideMiddle, max(20, w - 2))
         QLabel.setText(self, text)
+
+    def minimumSizeHint(self):  # noqa: N802
+        """不参与最小宽度竞争：长文本只省略，不把所在栏撑宽。"""
+        return QSize(0, max(12, self.fontMetrics().height()))
+
+    def sizeHint(self):  # noqa: N802
+        return QSize(min(60, max(0, self.fontMetrics().horizontalAdvance(self._full))),
+                     max(12, self.fontMetrics().height()))
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -124,10 +137,10 @@ class Card(QFrame):
             head = QVBoxLayout()
             head.setSpacing(2)
             head.addWidget(label(title, "CardTitle"))
-            self.subtitle = label(subtitle, "Muted2", wrap=True) if subtitle else None
-            if self.subtitle is not None:
-                self.subtitle.setToolTip(subtitle)
-                head.addWidget(self.subtitle)
+            # v6.2：卡片副标题不再常驻占高，原文案挂到卡片 tooltip
+            if subtitle:
+                self.setToolTip(str(subtitle))
+            self.subtitle = None
             self.head = head
             self.box.addLayout(head)
         else:
@@ -253,7 +266,7 @@ class StatTile(QFrame):
         if not text or avail <= 0:
             return
         px = self.VALUE_PX
-        while px > 13:
+        while px > 12:
             f = QFont(theme.FONT_FAMILY)
             f.setPixelSize(px)
             f.setWeight(QFont.Weight.Bold)
