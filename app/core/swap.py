@@ -932,12 +932,16 @@ class SwapEngine:
                     try:
                         # 复用原目标人脸保护遮罩（防止修复把眼镜/刘海涂糊）
                         prot = times.get("_protected_mask")
-                        out = self._restore_one(
-                            out, f.landmark, strength=self._restore_strength,
-                            protected=prot, in_place=True)
-                        profile["restore_ms"] += (perf_counter() - t) * 1000.0
-                    except TypeError:
-                        out = self._restore_one(out, f.landmark, strength=self._restore_strength)
+                        try:
+                            out = self._restore_one(
+                                out, f.landmark, strength=self._restore_strength,
+                                protected=prot, in_place=True)
+                        except TypeError as te:
+                            if "protected" in str(te) or "in_place" in str(te):
+                                out = self._restore_one(
+                                    out, f.landmark, strength=self._restore_strength)
+                            else:
+                                raise
                         profile["restore_ms"] += (perf_counter() - t) * 1000.0
                     except Exception as exc:
                         # GFPGAN 显存不足/模型异常时保住已换脸结果，绝不让修复拖垮整帧。
