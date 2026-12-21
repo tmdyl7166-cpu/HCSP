@@ -1,0 +1,1039 @@
+{
+  "generated": "2026-12-21 08:16:06",
+  "suite": "all",
+  "summary": {
+    "total": 61,
+    "passed": 33,
+    "failed": 0,
+    "error": 0,
+    "not_run": 28,
+    "tests": 811,
+    "seconds": 821.35
+  },
+  "results": [
+    {
+      "name": "test_tracking_fsm",
+      "target": "tools.tests.test_tracking_fsm",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [],
+      "note": "实时跟踪状态机",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.72,
+      "returncode": 0,
+      "tests": 13
+    },
+    {
+      "name": "test_video_task",
+      "target": "tools.tests.test_video_task",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [],
+      "note": "视频分段/续跑/输出校验",
+      "status": "passed",
+      "reason": "",
+      "seconds": 7.49,
+      "returncode": 0,
+      "tests": 9
+    },
+    {
+      "name": "test_quality_loop",
+      "target": "tools.tests.test_quality_loop",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai",
+        "pipeline"
+      ],
+      "requires": [],
+      "note": "质量闭环与 Agent 规则优化",
+      "status": "passed",
+      "reason": "",
+      "seconds": 2.48,
+      "returncode": 0,
+      "tests": 9
+    },
+    {
+      "name": "test_model_service",
+      "target": "tools.tests.test_model_service",
+      "kind": "unittest",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "统一模型服务",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.67,
+      "returncode": 0,
+      "tests": 9
+    },
+    {
+      "name": "test_generative",
+      "target": "tools.tests.test_generative",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai"
+      ],
+      "requires": [],
+      "note": "生成式服务接口（不伪造成功）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 2.64,
+      "returncode": 0,
+      "tests": 6
+    },
+    {
+      "name": "test_shot_plan",
+      "target": "tools.tests.test_shot_plan",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai",
+        "pipeline"
+      ],
+      "requires": [],
+      "note": "多镜头任务管理",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.71,
+      "returncode": 0,
+      "tests": 7
+    },
+    {
+      "name": "test_task_manager",
+      "target": "tools.tests.test_task_manager",
+      "kind": "unittest",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "统一任务状态与队列",
+      "status": "passed",
+      "reason": "",
+      "seconds": 4.89,
+      "returncode": 0,
+      "tests": 9
+    },
+    {
+      "name": "selftest_policy",
+      "target": "tools/selftest_policy.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "ai"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 2.49,
+      "returncode": 0,
+      "tests": 14
+    },
+    {
+      "name": "selftest_scene_change",
+      "target": "tools/selftest_scene_change.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.05,
+      "returncode": 0,
+      "tests": 6
+    },
+    {
+      "name": "selftest_ai_presets",
+      "target": "tools/selftest_ai_presets.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "ai"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.39,
+      "returncode": 0,
+      "tests": 15
+    },
+    {
+      "name": "selftest_report",
+      "target": "tools/selftest_report.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_diagnose",
+      "target": "tools/selftest_diagnose.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.97,
+      "returncode": 0,
+      "tests": 4
+    },
+    {
+      "name": "selftest_hardware",
+      "target": "tools/selftest_hardware.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 4.98,
+      "returncode": 0,
+      "tests": 18
+    },
+    {
+      "name": "selftest_quality",
+      "target": "tools/selftest_quality.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_identity",
+      "target": "tools/selftest_identity.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.1,
+      "returncode": 0,
+      "tests": 7
+    },
+    {
+      "name": "selftest_temporal",
+      "target": "tools/selftest_temporal.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.9,
+      "returncode": 0,
+      "tests": 7
+    },
+    {
+      "name": "selftest_occlusion_gate",
+      "target": "tools/selftest_occlusion_gate.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.81,
+      "returncode": 0,
+      "tests": 9
+    },
+    {
+      "name": "selftest_opt",
+      "target": "tools/selftest_opt.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 2.69,
+      "returncode": 0,
+      "tests": 28
+    },
+    {
+      "name": "selftest_backend",
+      "target": "tools/selftest_backend.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 4.37,
+      "returncode": 0,
+      "tests": 0
+    },
+    {
+      "name": "selftest_ai",
+      "target": "tools/selftest_ai.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_audio",
+      "target": "tools/selftest_audio.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [
+        "demo",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_performance_monitor",
+      "target": "tools/selftest_performance_monitor.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 7.74,
+      "returncode": 0,
+      "tests": 8
+    },
+    {
+      "name": "selftest_model_hotswap",
+      "target": "tools/selftest_model_hotswap.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_degradation",
+      "target": "tools/selftest_degradation.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_session_lifecycle",
+      "target": "tools/selftest_session_lifecycle.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_pipeline",
+      "target": "tools/selftest_pipeline.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_resume",
+      "target": "tools/selftest_resume.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_rework",
+      "target": "tools/selftest_rework.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_micro",
+      "target": "tools/selftest_micro.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_cancel",
+      "target": "tools/selftest_cancel.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 4.06,
+      "returncode": 0,
+      "tests": 10
+    },
+    {
+      "name": "selftest_queue",
+      "target": "tools/selftest_queue.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 3.76,
+      "returncode": 0,
+      "tests": 17
+    },
+    {
+      "name": "selftest_serial_queue",
+      "target": "tools/selftest_serial_queue.py",
+      "kind": "script",
+      "suites": [
+        "pipeline",
+        "integration"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 2.56,
+      "returncode": 0,
+      "tests": 0
+    },
+    {
+      "name": "selftest_video_ai",
+      "target": "tools/selftest_video_ai.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_replan",
+      "target": "tools/selftest_replan.py",
+      "kind": "script",
+      "suites": [
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_retry_auto",
+      "target": "tools/selftest_retry_auto.py",
+      "kind": "script",
+      "suites": [
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_fallback",
+      "target": "tools/selftest_fallback.py",
+      "kind": "script",
+      "suites": [
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_ai_page",
+      "target": "tools/selftest_ai_page.py",
+      "kind": "script",
+      "suites": [
+        "ai",
+        "integration"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "not_run",
+      "reason": "执行超时（>150s），需要更充裕的运行环境",
+      "seconds": 146.67,
+      "returncode": -9,
+      "tests": 0
+    },
+    {
+      "name": "selftest_analysis",
+      "target": "tools/selftest_analysis.py",
+      "kind": "script",
+      "suites": [
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "smoke_test",
+      "target": "tools/smoke_test.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "not_run",
+      "reason": "执行超时（>150s），需要更充裕的运行环境",
+      "seconds": 99.97,
+      "returncode": -9,
+      "tests": 0
+    },
+    {
+      "name": "selftest_ui_new",
+      "target": "tools/selftest_ui_new.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 8.03,
+      "returncode": 0,
+      "tests": 72
+    },
+    {
+      "name": "selftest_layout_fit",
+      "target": "tools/selftest_layout_fit.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 22.77,
+      "returncode": 0,
+      "tests": 181
+    },
+    {
+      "name": "selftest_no_scroll",
+      "target": "tools/selftest_no_scroll.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 26.02,
+      "returncode": 0,
+      "tests": 142
+    },
+    {
+      "name": "selftest_ui_layout_v2",
+      "target": "tools/selftest_ui_layout_v2.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 7.6,
+      "returncode": 0,
+      "tests": 57
+    },
+    {
+      "name": "verify_v601",
+      "target": "tools/verification/_verify_v601.py",
+      "kind": "script",
+      "suites": [
+        "regression",
+        "integration"
+      ],
+      "requires": [],
+      "note": "v6.0.1 验收 29 项",
+      "status": "passed",
+      "reason": "",
+      "seconds": 6.61,
+      "returncode": 0,
+      "tests": 29
+    },
+    {
+      "name": "selftest_v61",
+      "target": "tools/selftest_v61.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 167.21,
+      "returncode": 0,
+      "tests": 17
+    },
+    {
+      "name": "selftest_v621",
+      "target": "tools/selftest_v621.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 12.6,
+      "returncode": 0,
+      "tests": 16
+    },
+    {
+      "name": "selftest_v623",
+      "target": "tools/selftest_v623.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 2.61,
+      "returncode": 0,
+      "tests": 24
+    },
+    {
+      "name": "selftest_v625",
+      "target": "tools/selftest_v625.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 7.67,
+      "returncode": 0,
+      "tests": 40
+    },
+    {
+      "name": "verify_ai_workbench",
+      "target": "tools/verification/_verify_ai_workbench.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 71.61,
+      "returncode": 0,
+      "tests": 16
+    },
+    {
+      "name": "selftest_vcam",
+      "target": "tools/selftest_vcam.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [
+        "vcam"
+      ],
+      "note": "需要注册虚拟摄像头驱动",
+      "status": "not_run",
+      "reason": "未注册虚拟摄像头驱动，需要真实环境验证",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_vcam_app",
+      "target": "tools/selftest_vcam_app.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [
+        "vcam"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "未注册虚拟摄像头驱动，需要真实环境验证",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_realtime",
+      "target": "tools/selftest_realtime.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "camera"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "未检测到可用摄像头，需要真实环境验证",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_realtime_tracking",
+      "target": "tools/selftest_realtime_tracking.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 12.29,
+      "returncode": 0,
+      "tests": 12
+    },
+    {
+      "name": "selftest_ort_perf",
+      "target": "tools/selftest_ort_perf.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 167.22,
+      "returncode": 0,
+      "tests": 0
+    },
+    {
+      "name": "selftest_perf_p0",
+      "target": "tools/selftest_perf_p0.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_vram",
+      "target": "tools/selftest_vram.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_tracking",
+      "target": "tools/selftest_tracking.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_swap",
+      "target": "tools/selftest_swap.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_person",
+      "target": "tools/selftest_person.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_api_activation",
+      "target": "tools/selftest_api_activation.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "network"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    },
+    {
+      "name": "selftest_chrome_vcam",
+      "target": "tools/selftest_chrome_vcam.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "network",
+        "vcam"
+      ],
+      "note": "",
+      "status": "not_run",
+      "reason": "需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0
+    }
+  ]
+}

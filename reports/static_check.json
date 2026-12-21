@@ -1,0 +1,45 @@
+{
+  "generated": "2026-12-21 08:17:52",
+  "files": 206,
+  "lines": 56663,
+  "defs": 1378,
+  "imports": 1006,
+  "errors": 0,
+  "warnings": 7,
+  "details": [
+    {
+      "file": "app/core/gpu.py",
+      "errors": [],
+      "warnings": [
+        "第 50 行硬编码盘符路径",
+        "第 51 行硬编码盘符路径"
+      ],
+      "imports": 3,
+      "defs": 6,
+      "lines": 147
+    },
+    {
+      "file": "app/core/realtime.py",
+      "errors": [],
+      "warnings": [
+        "第 799 行硬编码盘符路径",
+        "第 800 行硬编码盘符路径",
+        "第 801 行硬编码盘符路径"
+      ],
+      "imports": 16,
+      "defs": 8,
+      "lines": 822
+    },
+    {
+      "file": "app/core/resources.py",
+      "errors": [],
+      "warnings": [
+        "第 132 行硬编码盘符路径",
+        "第 133 行硬编码盘符路径"
+      ],
+      "imports": 2,
+      "defs": 16,
+      "lines": 338
+    }
+  ]
+}

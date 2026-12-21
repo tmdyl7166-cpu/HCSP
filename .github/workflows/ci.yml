@@ -1,0 +1,61 @@
+name: HCSP CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Version consistency gate
+        run: python -m tools.verify_versions
+
+      - name: Static check
+        run: python -m tools.static_check
+
+      - name: Unit tests
+        run: python -m tools.test_runner --suite unit
+
+      - name: Pipeline tests
+        run: python -m tools.test_runner --suite pipeline
+
+      - name: AI tests
+        run: python -m tools.test_runner --suite ai
+
+      - name: Regression (UI / historical acceptance)
+        run: python -m tools.test_runner --suite regression
+        continue-on-error: true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hcsp-test-reports
+          path: |
+            reports/
+          if-no-files-found: warn

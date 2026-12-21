@@ -73,29 +73,6 @@ def _remove(path: Path) -> None:
         pass
 
 
-def _remove_vcam_registration() -> None:
-    """清理内置虚拟摄像头的 HKCU 注册表项。
-
-    与 `app/core/vcam.py` 的 `ensure_registered()` 对应：
-    - Software\\Classes\\CLSID\\{FILTER_GUID}
-    - Software\\Classes\\CLSID\\{CATEGORY_GUID}\\Instance\\{FILTER_GUID}
-    """
-    import winreg
-
-    FILTER_GUID = "{A3FCE0F5-3493-419F-958A-ABA1250EC20B}"
-    CATEGORY_GUID = "{860BB310-5D01-11D0-BD3B-00A0C911CE86}"
-
-    keys = [
-        rf"Software\\Classes\\CLSID\\{FILTER_GUID}",
-        rf"Software\\Classes\\CLSID\\{CATEGORY_GUID}\\Instance\\{FILTER_GUID}",
-    ]
-    for key_path in keys:
-        try:
-            _delete_tree(key_path)
-        except Exception:
-            pass
-
-
 def _schedule_cleanup(target: Path, purge: bool) -> None:
     """删除正在运行的卸载器自身；可选删除整个安装目录。
 

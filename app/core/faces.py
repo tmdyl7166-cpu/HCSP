@@ -128,6 +128,9 @@ class TrackedFace:
     score: float = 0.0
     track_id: int = 0
     held: bool = False           # v6.1：跟踪短暂丢失时保留的历史状态（不应用于换脸贴图）
+    # v6.3.0：由 tracking.TrackingStateMachine 回填，旧构造方式（5 个位置参数）不受影响
+    track_state: str = ""        # 状态机状态名：TRACKING / RECOVERED / TEMPORARILY_LOST ...
+    confidence: float = 0.0      # 状态机维护的跟踪置信度（0 = 未填）
 
     @property
     def area(self) -> float:

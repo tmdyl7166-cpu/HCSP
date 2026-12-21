@@ -73,12 +73,19 @@ def main() -> int:
     apply_theme(app)
 
     # ---------------- 版本与随包资源 ----------------
-    check("APP_VERSION = 6.2.5", paths.APP_VERSION == "6.2.5", paths.APP_VERSION)
+    # v6.3.0 更新：原断言把版本号写死为 6.2.5，升级后会产生“设计性失败”。
+    # 改为以 APP_VERSION 为单一事实来源，校验安装器版本文件与功能说明书是否同步，
+    # 检查目的（版本一致性门禁）不变，且后续升级不需要再改测试。
+    _ver = paths.APP_VERSION
+    _tuple = "(" + ", ".join(_ver.split(".")) + ", 0)"
+    _file_ver = _ver + ".0"
+    check(f"APP_VERSION = {_ver}（> 6.2.5）", _ver != "6.2.5" and _ver >= "6.2.5",
+          _ver)
     for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
         text = (ROOT / "packaging" / name).read_text("utf-8")
-        check(f"{name} 版本为 6.2.5.0", "(6, 2, 5, 0)" in text and "6.2.5.0" in text)
+        check(f"{name} 版本为 {_file_ver}", _tuple in text and _file_ver in text)
     manual = (ROOT / "app" / "resources" / "功能说明书.html").read_text("utf-8")
-    check("功能说明书版本 v6.2.5", "v6.2.5" in manual)
+    check(f"功能说明书版本 v{_ver}", f"v{_ver}" in manual)
 
     icons_dir = ROOT / "app" / "resources" / "icons"
     nav_keys = [k for k, _ in NAV]

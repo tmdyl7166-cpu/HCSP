@@ -18,6 +18,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 
 from . import gpu, resources
+from . import task_status as TS
 from .jobs import Job, JobOptions, _Worker, _now
 from .paths import LOGS_DIR
 from .settings import settings
@@ -161,7 +162,7 @@ class JobScheduler(QObject):
         target = str(payload.get("target") or "")
         out = str(payload.get("out") or "")
         for job in self.jobs:
-            if job.status not in ("排队中", "处理中"):
+            if job.status not in (TS.QUEUED, TS.PAUSED, TS.RUNNING, TS.RETRYING):
                 continue
             same_out = out and str(job.payload.get("out") or "") == out
             same_target = (target and str(job.payload.get("target") or "") == target
@@ -170,18 +171,29 @@ class JobScheduler(QObject):
                 return job
         return None
 
+    def _insert_queue(self, job_id: str, priority: int = 0) -> None:
+        """按优先级插入队列；同优先级保持 FIFO（稳定插入）。"""
+        idx = len(self._queue)
+        for i, jid in enumerate(self._queue):
+            other = self._find(jid)
+            if other is not None and int(getattr(other, "priority", 0) or 0) < int(priority):
+                idx = i
+                break
+        self._queue.insert(idx, job_id)
+
     def _new_job(self, title: str, kind: str, payload: dict, opts: JobOptions,
-                 scene_id: str, duplicate: bool = True) -> Job:
+                 scene_id: str, duplicate: bool = True, priority: int = 0) -> Job:
         if duplicate:
             old = self._duplicate(title, kind, payload)
             if old:
                 raise RuntimeError(f"同一任务已在队列中：{old.title}（{old.status}）")
         job = Job(id=f"job_{uuid.uuid4().hex[:6]}", title=title, kind=kind,
-                  scene_id=scene_id, status="排队中", started=_now(),
-                  message="等待调度", payload=dict(payload))
+                  scene_id=scene_id, status=TS.QUEUED, started=_now(),
+                  message="等待调度", payload=dict(payload),
+                  priority=int(priority or 0))
         self.jobs.append(job)
         self._opts[job.id] = opts
-        self._queue.append(job.id)
+        self._insert_queue(job.id, job.priority)
         return job
 
     def _wire_worker(self, job: Job, worker) -> None:
@@ -191,23 +203,73 @@ class JobScheduler(QObject):
         self._workers[job.id] = worker
 
     def submit(self, title: str, kind: str, payload: dict, opts: JobOptions,
-               scene_id: str = "") -> Job:
-        job = self._new_job(title, kind, payload, opts, scene_id)
+               scene_id: str = "", priority: int = 0) -> Job:
+        job = self._new_job(title, kind, payload, opts, scene_id, priority=priority)
         self._wire_worker(job, self._worker_factory(job, opts))
         self._queue_start(job)
         return job
 
     def submit_task(self, title: str, kind: str, payload: dict, opts: JobOptions,
-                    launcher, scene_id: str = "") -> Job:
+                    launcher, scene_id: str = "", priority: int = 0) -> Job:
         """外部执行器（AI 一键处理、续跑）走同一队列。
 
         launcher(job) 必须返回带 ``tick/done/fail/start/cancel/isRunning`` 的对象。
         真正的任务在轮到它时才创建，避免并发占用模型。
         """
-        job = self._new_job(title, kind, payload, opts, scene_id)
+        job = self._new_job(title, kind, payload, opts, scene_id, priority=priority)
         self._launchers[job.id] = launcher
         self._queue_start(job)
         return job
+
+    # ------------------------------------------------------------------
+    # 暂停 / 恢复 / 优先级（v6.3.0）
+    # ------------------------------------------------------------------
+    def pause(self, job_id: str) -> bool:
+        """暂停**排队中**的任务；正在运行的任务不做抢占式暂停（返回 False）。"""
+        if job_id not in self._queue:
+            job = self._find(job_id)
+            if job is not None and TS.is_active(job.status):
+                job.message = "运行中的任务不支持暂停，请使用取消或在任务结束后重试"
+                self.changed.emit()
+            return False
+        self._queue.remove(job_id)
+        job = self._find(job_id)
+        if job is None:
+            return False
+        job.status = TS.PAUSED
+        job.message = "已暂停，可在任务页继续"
+        self.log.emit(f"暂停任务 {job.title}")
+        self._refresh_queue()
+        self._persist(force=True)
+        self.changed.emit()
+        return True
+
+    def resume(self, job_id: str) -> bool:
+        """恢复已暂停的任务，并按原优先级重新入队。"""
+        job = self._find(job_id)
+        if job is None or TS.normalize(job.status) != TS.PAUSED:
+            return False
+        job.status = TS.QUEUED
+        job.message = "等待调度"
+        if job_id not in self._queue:
+            self._insert_queue(job_id, int(getattr(job, "priority", 0) or 0))
+        self.log.emit(f"恢复任务 {job.title}")
+        self._queue_start(job)
+        return True
+
+    def prioritize(self, job_id: str, priority: int) -> bool:
+        """调整排队任务的优先级并重新排序（运行中的任务只改记录不改顺序）。"""
+        job = self._find(job_id)
+        if job is None:
+            return False
+        job.priority = int(priority or 0)
+        if job_id in self._queue:
+            self._queue.remove(job_id)
+            self._insert_queue(job_id, job.priority)
+        self._refresh_queue()
+        self._persist(force=True)
+        self.changed.emit()
+        return True
 
     def _queue_start(self, job: Job) -> None:
         self._refresh_queue()
@@ -243,7 +305,7 @@ class JobScheduler(QObject):
             return
         jid = self._queue[0]
         job = self._find(jid)
-        if not job or job.status != "排队中":
+        if not job or job.status != TS.QUEUED:
             self._refresh_queue()
             return
         snap = self._probe()
@@ -297,7 +359,7 @@ class JobScheduler(QObject):
         snap = None
         for i, jid in enumerate(self._queue, 1):
             job = self._find(jid)
-            if not job or job.status != "排队中":
+            if not job or job.status != TS.QUEUED:
                 continue
             if snap is None:
                 snap = self._probe()
@@ -323,10 +385,11 @@ class JobScheduler(QObject):
                 continue
             if not job.id:
                 continue
-            if job.status in ("处理中", "排队中"):
-                job.status = "已中断"
+            if job.status in (TS.RUNNING, TS.RETRYING, TS.QUEUED, TS.PAUSED):
+                job.status = TS.INTERRUPTED
                 job.message = "上次程序退出时未完成；可在任务页点“重试”"
-            if job.status in ("处理中", "排队中", "已中断"):
+            if job.status in (TS.RUNNING, TS.RETRYING, TS.QUEUED, TS.PAUSED,
+                              TS.INTERRUPTED):
                 job.progress = min(job.progress, 0)
             self.jobs.append(job)
             self._opts[job.id] = opts
@@ -344,17 +407,18 @@ class JobScheduler(QObject):
     def retry(self, job_id: str, patch: dict | None = None) -> bool:
         """把失败/中断任务按其原顺序回到队尾；不重复执行正在跑的任务。"""
         job = self._find(job_id)
-        if not job or job.status not in ("失败", "已中断", "已取消"):
+        if not job or not TS.is_retryable(job.status):
             return False
         # 重试前清理可能残留的 worker 引用；launcher/opts 仍需保留用于重新启动
         self._workers.pop(job_id, None)
         job.payload.update(patch or {})
-        job.status = "排队中"
+        job.status = TS.QUEUED
         job.progress = 0
         job.error = ""
         job.message = "等待重新执行"
         job.finished = ""
-        self._queue.append(job.id)
+        if job_id not in self._queue:
+            self._insert_queue(job_id, int(getattr(job, "priority", 0) or 0))
         self._queue_start(job)
         return True
 
@@ -365,7 +429,8 @@ class JobScheduler(QObject):
         return next((j for j in self.jobs if j.id == job_id), None)
 
     def running(self) -> list[Job]:
-        return [j for j in self.jobs if j.status in ("处理中", "排队中")]
+        return [j for j in self.jobs
+                if TS.is_active(j.status) or TS.is_pending(j.status)]
 
     def _finish(self, job: Job) -> None:
         took = time.time() - self._t0.pop(job.id, time.time())
@@ -390,7 +455,7 @@ class JobScheduler(QObject):
         # 完成任务不再需要执行器与参数引用，立即释放，避免长会话内存累积；
         # 失败/取消/中断保留 launcher + opts，供 retry() 重新走同一队列
         # （AI 任务依赖 launcher 重建 worker，提前释放会导致重试走错执行器）。
-        if job.status == "已完成":
+        if job.status == TS.DONE:
             self._launchers.pop(job.id, None)
             self._opts.pop(job.id, None)
         released, freed = maybe_release_engine()
@@ -411,7 +476,7 @@ class JobScheduler(QObject):
     def _on_done(self, job_id: str, result: dict) -> None:
         job = self._find(job_id)
         if job:
-            job.status = "已完成"
+            job.status = TS.DONE
             job.progress = 100
             job.output = result.get("output", "")
             job.note = result.get("note", "")
@@ -444,7 +509,7 @@ class JobScheduler(QObject):
     def _on_fail(self, job_id: str, err: str) -> None:
         job = self._find(job_id)
         if job:
-            job.status = "已取消" if "取消" in err else "失败"
+            job.status = TS.CANCELLED if "取消" in err else TS.FAILED
             job.error = err
             job.message = err
             job.finished = _now()
@@ -457,11 +522,21 @@ class JobScheduler(QObject):
             self._queue.remove(job_id)
             job = self._find(job_id)
             if job:
-                job.status = "已取消"
+                job.status = TS.CANCELLED
                 job.message = "在排队时被取消"
                 job.finished = _now()
             self.log.emit(f"取消排队任务 {job_id}")
             self._refresh_queue()
+            self._persist(force=True)
+            self.changed.emit()
+            return
+        job = self._find(job_id)
+        if job is not None and TS.normalize(job.status) == TS.PAUSED:
+            # 已暂停的任务不在队列里，直接标记取消
+            job.status = TS.CANCELLED
+            job.message = "在暂停状态下被取消"
+            job.finished = _now()
+            self.log.emit(f"取消暂停任务 {job.title}")
             self._persist(force=True)
             self.changed.emit()
             return
@@ -498,7 +573,9 @@ class JobScheduler(QObject):
         vram = self._vram or (self._probe().get("vram") or {})
         return {"max_concurrent": self._max_concurrent,
                 "active": len(self._active), "queued": len(self._queue),
-                "interrupted": sum(1 for j in self.jobs if j.status == "已中断"),
+                "paused": sum(1 for j in self.jobs
+                              if TS.normalize(j.status) == TS.PAUSED),
+                "interrupted": sum(1 for j in self.jobs if j.status == TS.INTERRUPTED),
                 "serial": True,
                 "vram": vram, "pressure": self._vram_pressure,
                 "reserve_mb": self._vram_reserve,

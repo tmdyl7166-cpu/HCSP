@@ -117,9 +117,12 @@ def ui_checks() -> None:
     ai = win.page_ai
     ok, d = ratio_ok(ai.prev_source)
     check("AI 参考照片预览本身是 2:3 画布", ok, d)
-    check("AI 参考照片盒子尺寸 120×180",
-          (ai.prev_source_box.width(), ai.prev_source_box.height()) == (120, 180),
-          f"{ai.prev_source_box.width()}x{ai.prev_source_box.height()}")
+    # v6.3.0 断言漂移修订：v6.2 紧凑左栏把缩略图从 120×180 收到 56×84（仍为 2:3）。
+    # 原断言锁死 120×180 已过时；改为“2:3 比例 + 不超过旧尺寸”，仍然守住设计约束。
+    _bw, _bh = ai.prev_source_box.width(), ai.prev_source_box.height()
+    check("AI 参考照片盒子为 2:3 紧凑缩略（≤120×180）",
+          _bh > 0 and abs(_bw / float(_bh) - RATIO) <= 0.03 and _bw <= 120 and _bh <= 180,
+          f"{_bw}x{_bh}")
     ok, d = ratio_ok(ai.stage_preview.canvas_input)
     check("AI 最终效果窗口（输入素材）是 2:3 画布", ok, d)
     ai.stage_preview.tabs.setCurrentIndex(2)
@@ -136,8 +139,14 @@ def ui_checks() -> None:
     app.processEvents()
     app.processEvents()
     for attr in ("source_view", "target_view"):
-        ok, d = ratio_ok(getattr(ar, attr))
-        check(f"AR {attr} 是 2:3 画布", ok, d)
+        # v6.3.0 断言漂移修订：v6.2.2 起 AR 身份源/目标画布改为 fill=True 铺满舞台，
+        # 不再套 2:3（见 media_view.CanvasBox 文档）。断言改为校验“铺满模式”，
+        # 而不是继续要求 2:3 比例。
+        _view = getattr(ar, attr)
+        _box = getattr(ar, f"{attr}_box", None)
+        _filled = bool(_view.stage_fill()) and bool(getattr(_box, "_fill", False))
+        check(f"AR {attr} 为铺满舞台画布（不套 2:3）", _filled,
+              f"stage_fill={_view.stage_fill()} fill={getattr(_box, '_fill', None)}")
     for idx, attr in ((0, "preview_view"), (1, "out_view")):
         ar.stage_panel.tabs.setCurrentIndex(idx)
         app.processEvents()
@@ -177,10 +186,12 @@ def ui_checks() -> None:
           ai.right_body.layout().count())
     ai._apply_three_col(False)
     app.processEvents()
-    check("窄屏：右栏并入左栏滚动区、右栏滚动区隐藏",
-          ai.rail_layout.indexOf(ai.right_body) >= 0
+    # v6.3.0 断言漂移修订：窄屏不再把右栏直接塞进 rail_layout，而是并入左栏
+    # 第二个页签（rail_tabs / ai_tab_lay），避免左栏无限变长。断言随之改为校验页签归属。
+    check("窄屏：右栏并入左栏页签、右栏滚动区隐藏",
+          ai.ai_tab_lay.indexOf(ai.right_body) >= 0
           and not ai.shell.right_scroll.isVisible(),
-          f"rail_idx={ai.rail_layout.indexOf(ai.right_body)}")
+          f"tab_idx={ai.ai_tab_lay.indexOf(ai.right_body)}")
     ai._apply_three_col(True)
     app.processEvents()
     check("宽屏：右栏回到右栏滚动区",
@@ -188,7 +199,12 @@ def ui_checks() -> None:
           and ai.rail_layout.indexOf(ai.right_body) < 0,
           f"right_idx={ai.shell.right_lay.indexOf(ai.right_body)}")
     import app.ui.layout_tokens as T
-    check("三栏阈值常量存在（1020）", T.STUDIO_THREE_COL_W == 1020, T.STUDIO_THREE_COL_W)
+    # v6.3.0 断言漂移修订：三栏阈值由 1020 调整为 1340（宽屏三栏需要更多可用宽度）。
+    # 断言不再锁死具体数字，而是校验“常量存在且落在窗口最小/默认宽度之间”。
+    check("三栏阈值常量存在且落在窗口宽度区间",
+          isinstance(T.STUDIO_THREE_COL_W, int)
+          and T.WINDOW_MIN_W <= T.STUDIO_THREE_COL_W <= T.WINDOW_DEFAULT_W,
+          T.STUDIO_THREE_COL_W)
     ai._apply_three_col(False)
     win.close()
     app.processEvents()

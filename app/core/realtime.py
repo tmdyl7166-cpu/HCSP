@@ -22,6 +22,40 @@ from .scene_change import SceneChangeDetector
 from .settings import settings
 from .swap import SourceFace, SwapEngine
 from .temporal_smoothing import MultiFaceSmoother
+from .tracking import TrackingConfig, TrackingState, TrackingStateMachine
+
+
+def _appearance_similarity(frame_a: np.ndarray | None, box_a,
+                           frame_b: np.ndarray | None, box_b) -> float | None:
+    """两张脸的 HSV 直方图相似度（0~1），作为身份再确认的轻量判据。
+
+    没有 ArcFace 也可以给出外观相似度；任一裁剪无效时返回 ``None``，
+    由状态机退化到几何 IoU 判定，绝不让“没有模型”变成“无法恢复”。
+    """
+    if frame_a is None or frame_b is None:
+        return None
+    try:
+        def crop(frame, box):
+            x, y, w, h = [int(round(float(v))) for v in list(box)[:4]]
+            x0, y0 = max(0, x), max(0, y)
+            x1, y1 = min(frame.shape[1], x + w), min(frame.shape[0], y + h)
+            if x1 - x0 < 12 or y1 - y0 < 12:
+                return None
+            return frame[y0:y1, x0:x1]
+
+        a, b = crop(frame_a, box_a), crop(frame_b, box_b)
+        if a is None or b is None:
+            return None
+        ha = cv2.calcHist([cv2.cvtColor(a, cv2.COLOR_BGR2HSV)], [0, 1], None,
+                          [16, 8], [0, 180, 0, 256])
+        hb = cv2.calcHist([cv2.cvtColor(b, cv2.COLOR_BGR2HSV)], [0, 1], None,
+                          [16, 8], [0, 180, 0, 256])
+        cv2.normalize(ha, ha, 0, 1, cv2.NORM_MINMAX)
+        cv2.normalize(hb, hb, 0, 1, cv2.NORM_MINMAX)
+        corr = float(cv2.compareHist(ha, hb, cv2.HISTCMP_CORREL))
+        return max(0.0, min(1.0, (corr + 1.0) / 2.0))
+    except Exception:
+        return None
 
 
 def _tracking_key_every() -> int:
@@ -197,6 +231,13 @@ class LiveSwapper(QThread):
             alpha=0.10,
             quality_gate=bool(settings.get("perf_fusion_quality_gate", True)),
             quality_max_delta=float(settings.get("fusion_quality_max_delta", 40.0) or 40.0))
+        # v6.3.0：实时跟踪状态机（身份再确认 / 多目标隔离 / 超时重置）
+        self._tracking = TrackingStateMachine(
+            TrackingConfig.from_settings(), matcher=self._identity_matcher)
+        self._match_frame: np.ndarray | None = None
+        self._match_prev_frame: np.ndarray | None = None
+        self._last_tracking: TrackingState = TrackingState.DETECTING
+        self._tracking_info: dict = {}
         self._scene = SceneChangeDetector(
             threshold=float(settings.get("scene_change_threshold", 28.0)))
         self._smoother = MultiFaceSmoother(
@@ -241,6 +282,11 @@ class LiveSwapper(QThread):
             device = "CPU"
         return 720 if device == "CUDA" else 480
 
+    def _identity_matcher(self, prev_lm, new_lm, prev_box, new_box) -> float | None:
+        """状态机回调：用上一帧与当前帧同一位置的人脸外观做身份再确认。"""
+        return _appearance_similarity(self._match_prev_frame, prev_box,
+                                      self._match_frame, new_box)
+
     @property
     def mode(self) -> ProcessingMode:
         return self._mode
@@ -282,6 +328,8 @@ class LiveSwapper(QThread):
         self._fuser.quality_max_delta = float(settings.get("fusion_quality_max_delta", 40.0) or 40.0)
         # 自适应/固定关键帧开关可在运行中切换，下一帧即生效。
         self._tracker.key_every = _tracking_key_every()
+        # v6.3.0：跟踪状态机阈值随设置刷新（保持帧数 / 重检间隔 / 置信度门槛）
+        self._tracking.config = TrackingConfig.from_settings()
         # v6.2.1：参数变更后立即重新探测解析/光照条件
         self._probe_frame = 0
 
@@ -327,6 +375,10 @@ class LiveSwapper(QThread):
             self.wait(5000)
         self._fuser.reset()
         self._smoother.reset()
+        # v6.3.0：释放跟踪状态机与参考帧，避免线程退出后仍持有整帧图像
+        self._tracking.release()
+        self._match_frame = None
+        self._match_prev_frame = None
 
     # ---- 线程体 ----
     def run(self) -> None:
@@ -338,6 +390,9 @@ class LiveSwapper(QThread):
             return
         self._tracker = TrackedDetector(self.engine.detect,
                                         key_every=_tracking_key_every(), max_missed=2)
+        # 重新启动（例如停止后再次开始预览）时重建状态机，清除 released 标记
+        self._tracking = TrackingStateMachine(
+            TrackingConfig.from_settings(), matcher=self._identity_matcher)
         self._fuser.reset()
         while self._running:
             try:
@@ -367,20 +422,43 @@ class LiveSwapper(QThread):
                 prev_detect = float(self._tracker.stats.get("detect_ms", 0.0))
                 prev_track = float(self._tracker.stats.get("track_ms", 0.0))
                 faces = self._tracker.detect(frame, gray=gray)
+                # v6.3.0：检测结果先进入跟踪状态机（身份再确认 / 多目标隔离 /
+                # 保持与超时 / 低置信度闸门），再决定这一帧是否贴图。
+                observed = [f for f in faces if not getattr(f, "held", False)]
+                self._match_prev_frame = self._match_frame
+                self._match_frame = frame
+                update = self._tracking.update(observed, frame_index=self._frame_idx,
+                                               scene_changed=scene_changed)
+                self._last_tracking = update.state
+                self._tracking_info = {
+                    "state": update.state.value, "reason": update.reason,
+                    "redetect": bool(update.should_redetect),
+                    "identity_rejected": int(update.identity_rejected),
+                    "low_confidence_skipped": int(update.low_confidence_skipped),
+                    "fresh_ids": list(update.fresh_ids),
+                }
+                # 重新确认身份的轨迹：清掉旧平滑器，避免过期 box/关键点混进新观测
+                for tid in update.fresh_ids:
+                    self._smoother.remove(int(tid))
                 # M3.2 时域平滑：对每张人脸的 box 和 landmark 做 EMA 平滑，消除帧间抖动
                 smoothed_faces = []
-                for f in faces:
-                    track_id = getattr(f, "track_id", 0)
+                for f in update.active:
+                    track_id = int(getattr(f, "track_id", 0))
+                    alpha = self._tracking.recovery_alpha(track_id)
                     s_box, s_lm = self._smoother.update(
-                        track_id, f.box, f.landmark, float(getattr(f, "score", 0.0)))
+                        track_id, f.box, f.landmark,
+                        float(getattr(f, "score", 0.0)), alpha=alpha)
                     # 创建平滑后的副本，不修改原始 TrackedFace 对象
                     smoothed_faces.append(type(f)(
                         box=s_box, landmark=s_lm,
                         score=float(getattr(f, "score", 0.0)),
-                        track_id=track_id))
+                        track_id=track_id,
+                        track_state=str(getattr(f, "track_state", "") or "TRACKING"),
+                        confidence=float(getattr(f, "confidence", 0.0) or 0.0)))
                 stats = self._tracker.stats
-                # v6.1：短暂丢失保持的 held 人脸只用于状态/叠框展示，不用于贴图
-                active_faces = [f for f in smoothed_faces if not getattr(f, "held", False)]
+                # 保持态人脸只用于状态/叠框展示，不用于贴图
+                active_faces = smoothed_faces
+                display_faces = smoothed_faces + list(update.held)
                 # v6.2.1：实时也按素材条件触发解析与光照匹配（每 4 帧探测一次）
                 parse_arg, illum_arg = self._adaptive_modules(
                     frame, active_faces, scene_changed=scene_changed)
@@ -413,7 +491,7 @@ class LiveSwapper(QThread):
             dt = time.perf_counter() - t0
             self.last_ms = dt * 1000.0
             self._fps.tick()
-            self._update_preview(smoothed_faces, n, dt)
+            self._update_preview(display_faces, n, dt)
             self._store(out, n, dt)
 
     def _adaptive_modules(self, frame: np.ndarray, faces: list,
@@ -490,7 +568,9 @@ class LiveSwapper(QThread):
         info = getattr(self.engine, "last_swap_info", {}) or {}
         active = [f for f in faces if not getattr(f, "held", False)]
         held = [f for f in faces if getattr(f, "held", False)]
-        state = getattr(self._tracker, "state", "init")
+        snap = self._tracking.snapshot()
+        state = snap["legacy"]                    # 旧字段：init/tracking/holding/lost/recovered
+        state_cn = snap["label"]                  # 中文状态名（来自状态机）
         model = ""
         try:
             spec = self.engine.active_spec()
@@ -510,11 +590,20 @@ class LiveSwapper(QThread):
             if isinstance(de, (int, float)):
                 quality *= max(0.6, 1.0 - max(0.0, float(de) - 4.0) / 40.0)
             quality = round(max(0.0, min(1.0, quality)), 3)
-        state_cn = {"init": "初始化", "tracking": "跟踪中", "holding": "短暂丢失保持",
-                    "lost": "人脸丢失", "recovered": "已恢复"}.get(state, str(state))
         self._preview = {
             "faces": len(active), "held": len(held), "swapped": int(swapped),
             "tracking_state": state, "tracking_label": state_cn,
+            # v6.3.0：跟踪状态机明细（新增字段，旧字段保持兼容）
+            "tracking_fsm": snap["state"],
+            "tracking_confidence": snap["max_confidence"],
+            "tracking_tracks": snap["tracks"],
+            "tracking_transitions": snap["transitions"],
+            "tracking_recoveries": int(snap["stats"].get("recoveries", 0)),
+            "identity_rejected": int(self._tracking_info.get("identity_rejected", 0)),
+            "low_confidence_skipped": int(
+                self._tracking_info.get("low_confidence_skipped", 0)),
+            "redetect_requested": bool(self._tracking_info.get("redetect", False)),
+            "tracking_reason": str(self._tracking_info.get("reason", "")),
             "model": model, "fps": round(float(self._fps.fps), 1),
             "latency_ms": round(float(dt) * 1000.0, 1),
             "frame": int(self._frame_idx),

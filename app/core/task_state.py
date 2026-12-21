@@ -20,9 +20,10 @@ from typing import Any
 from .atomic import replace_with_retry
 from .jobs import Job, JobOptions
 from .paths import TASK_STATE_FILE
+from .task_status import ACTIVE, TERMINAL  # noqa: F401  （统一状态定义，保留旧导出）
 
-TERMINAL = {"已完成", "失败", "已取消", "已中断"}
-ACTIVE = {"处理中", "排队中"}
+_ACTIVE_SET = set(ACTIVE)
+_TERMINAL_SET = set(TERMINAL)
 
 
 def _json_safe(value: Any) -> Any:
@@ -52,6 +53,8 @@ def job_to_record(job: Job, opts: JobOptions | None = None) -> dict:
         "message": job.message, "output": job.output, "error": job.error,
         "started": job.started, "finished": job.finished,
         "payload": _json_safe(job.payload), "note": job.note,
+        # v6.3.0：优先级随任务一起持久化，重启后仍按原优先级排队
+        "priority": int(getattr(job, "priority", 0) or 0),
     }
     if opts is not None:
         record["options"] = options_to_dict(opts)
@@ -66,7 +69,8 @@ def job_from_record(record: dict) -> tuple[Job, JobOptions]:
         message=str(record.get("message") or ""), output=str(record.get("output") or ""),
         error=str(record.get("error") or ""), started=str(record.get("started") or ""),
         finished=str(record.get("finished") or ""), payload=dict(record.get("payload") or {}),
-        note=str(record.get("note") or ""))
+        note=str(record.get("note") or ""),
+        priority=int(record.get("priority") or 0))
     return job, options_from_dict(record.get("options") or {})
 
 
@@ -107,7 +111,7 @@ class JobStateStore:
         rows = self.load()
         changed = False
         for row in rows:
-            if row.get("status") in ACTIVE:
+            if row.get("status") in _ACTIVE_SET:
                 row["status"] = "已中断"
                 row["message"] = "上次程序退出时未完成；可在任务页点“重试”"
                 row["finished"] = row.get("finished") or ""

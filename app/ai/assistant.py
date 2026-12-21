@@ -1348,6 +1348,9 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                                             "reason": "同一微片返工 2 次指标无提升，建议更换源素材"})
                     rework_total += int(res2["frames"])
                     res["rework"] = res2
+                    _record_shot_rework(
+                        state, frames=[run["start"] for run in runs_now],
+                        reason=str(quality.get("reason") or "微片返工"))
                     ledger.ok(rec, frames=res2["frames"], verdict=quality.get("verdict"),
                               concat=note2, micro_segments=res2["micro_segments"],
                               blocked=len(blocked))
@@ -1389,6 +1392,9 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                 state["frame_quality_map"] = frame_map
                 ledger.meta["frame_quality_map"] = frame_map
                 res["rework"] = res2
+                _record_shot_rework(
+                    state, indexes=[s["index"] for s in bad],
+                    reason=str(quality.get("reason") or "分片返工"))
                 ledger.ok(rec, frames=res2["frames"], verdict=quality.get("verdict"),
                           concat=note2, segments=res2["segments"])
                 retries.append({"action": "restore_segments", "attempt": attempts,
@@ -1977,6 +1983,49 @@ def _repair_state(state: dict) -> dict:
     return state
 
 
+def _sync_shots(state: dict, meta: dict, target_path: str = "") -> None:
+    """把分段表同步成镜头表（v6.3.0 多镜头任务管理）；失败不影响主流程。"""
+    try:
+        from ..pipeline.shot_plan import ShotPlan
+
+        plan = ShotPlan.from_segments(
+            state.get("segments") or [], fps=float(meta.get("fps") or 25.0),
+            source=str(target_path or ""), requirement=str(state.get("request") or ""),
+            tool="swap_faces", total_frames=int(state.get("total_frames") or 0))
+        state["shots"] = plan.to_dict()["shots"]
+        state["shots_stats"] = plan.stats()
+    except Exception:
+        pass
+
+
+def _record_shot_rework(state: dict, *, indexes=None, frames=None,
+                        reason: str = "") -> None:
+    """把返工事件写进镜头表：只改 state["shots"]，不影响执行逻辑。"""
+    try:
+        from ..pipeline.shot_plan import ShotPlan
+
+        plan = ShotPlan.from_dict({"shots": state.get("shots") or [],
+                                   "fps": state.get("fps") or 25.0,
+                                   "total_frames": state.get("total_frames") or 0})
+        if not plan.shots:
+            return
+        hit: set[str] = set()
+        for idx in (indexes or []):
+            shot = plan.by_index(int(idx))
+            if shot is not None:
+                hit.add(shot.id)
+        for fr in (frames or []):
+            shot = plan.shot_at_frame(int(fr))
+            if shot is not None:
+                hit.add(shot.id)
+        for sid in sorted(hit):
+            plan.record_rework(sid, reason or "质量返工")
+        state["shots"] = plan.to_dict()["shots"]
+        state["shots_stats"] = plan.stats()
+    except Exception:
+        pass
+
+
 def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
                       face, swap_p: dict, blend_p: dict, plan: Plan, restore: bool,
                       selective: bool, state: dict, progress: Progress,
@@ -2075,6 +2124,7 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
             seg["end"] = frame_no
             state["segments"].append(seg)
             state["done_frames"] = frame_no
+            _sync_shots(state, meta, target_path)
             _save_state(_state_path(out_dir, stamp), state)
             progress(30 + int(50 * frame_no / max(1, limit)),
                      f"已处理 {frame_no}/{limit} 帧（第 {seg['index']} 片已落盘）")
@@ -2084,6 +2134,7 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
         seg["end"] = frame_no
         state["segments"].append(seg)
         state["done_frames"] = frame_no
+        _sync_shots(state, meta, target_path)
         _save_state(_state_path(out_dir, stamp), state)
     det = dict(tracker.stats)
     det["full_ratio"] = round(det["full_detections"] / max(1, det["frames"]), 3)

@@ -132,7 +132,7 @@
       </div>
     </div>
     <div class="hero-side">
-      <div class="fact"><b>版本</b><span>v6.2.5 · 2026-12-21：全面界面美化与交互升级（层级色板、统一 12px+ 字号、SVG 单色导航图标、设置页 5 页签、成果缩略图+明细双视图、安装器双栏向导、授权窗粘贴/自动分节/30s 倒计时进度条、AR/AI 拖拽上传与 Before/After 滑动对比）+ 核心性能与画质优化（原图保护遮罩、ArcFace 原始余弦校验、ROI 遮挡去重、皮肤统计光照匹配、轻微颗粒匹配、Amazon Root CA 1 随包信任）</span></div>
+      <div class="fact"><b>版本</b><span>v6.3.0 · 2026-12-21：架构与可靠性升级（实时人脸跟踪状态机、视频分段续跑与输出校验、质量评估闭环、统一模型服务、统一任务状态与优先级/暂停恢复、生成式能力与服务边界、统一测试入口与静态检查、源码级审计文档）</span></div>
       <div class="fact"><b>运行方式</b><span>Windows 10/11 x64，单文件安装程序，不需要预装 Python、OBS 或 ffmpeg。</span></div>
       <div class="fact"><b>网络</b><span>授权完全离线；人脸模型、ffmpeg、虚拟摄像头随包，安装后断网也能换脸；基础分析 AI（Qwen3-VL-2B）首次启动自动下载，作图 AI 的 API 类型与本地大模型按需联网。</span></div>
     </div>
@@ -171,6 +171,20 @@
         <p>
           程序只处理你已获得本人授权的人脸素材；人脸合成模型（换脸 / 特征 / 修复 / 检测）、静态 ffmpeg 与虚拟摄像头 DLL 均随安装包内置，首次使用不需要再下载；
           实时换脸的效果取决于摄像头、光线、显卡和模型，不承诺在任何机器上都达到影视级。
+        </p>
+      </div>
+      <div class="card">
+        <h3>v6.3.0 架构与可靠性升级（2026-12-21）</h3>
+        <p>
+          1. <b>实时跟踪状态机</b>：新增 <code>app/core/tracking.py</code>，显式管理 检测 / 跟踪 / 短暂丢失 / 重新检测 / 身份再确认 / 已恢复 / 失败 七种状态，多目标轨迹隔离、置信度动态衰减、低置信度帧安全跳过、丢失超时重置；检测器重新发现人脸后先做身份再确认（外观直方图相似度，缺失时退化为几何 IoU），确认通过才用当前观测覆盖旧轨迹，避免过期身份与过期关键点导致无法恢复；<br>
+          2. <b>视频流水线</b>：新增 <code>app/pipeline/video_task.py</code>，导出任务按分段编码、每段落盘断点、取消保留已完成分段可续跑、合片后做输出校验；任务台账记录输入/参数/模型版本/阶段/分段/失败分段/质量结果/返工记录；<br>
+          3. <b>质量闭环</b>：新增 <code>app/pipeline/quality_loop.py</code>，统一「分析→分类→修复策略→重处理→复评→报告」，带最大轮次、耗时预算、改善阈值、连续无改善与连续失败终止，绝不越修越差或无限循环；<br>
+          4. <b>统一模型服务</b>：新增 <code>app/core/model_service.py</code>，一张表列出所有模型的类型/版本/路径/哈希/来源/依赖/后端/输入输出规范/安装与可用状态/兼容性；卸载有安全边界（当前版本拒绝、先备份、仅限 Models 目录）；<br>
+          5. <b>统一任务管理</b>：新增 <code>app/core/task_status.py</code>，状态取值与旧版完全兼容，支持英文别名归一化；任务队列支持优先级、暂停/恢复/取消，运行中任务不做抢占式暂停；<br>
+          6. <b>生成式能力边界</b>：新增 <code>app/ai/generative.py</code>，生成式图片/视频必须由独立服务提供；传统换脸/修复不会被包装成生成式能力；未配置外部 API 或本地推理后端未接入时如实返回“不可用 + 原因”；<br>
+          7. <b>多镜头任务</b>：新增 <code>app/pipeline/shot_plan.py</code>，每个镜头记录 ID、起止、素材来源、目标要求、使用工具、状态、质量结果与返工次数，并与 AI 视频流水线的分段与返工同步；<br>
+          8. <b>测试与工程化</b>：统一测试入口 <code>python -m tools.test_runner --suite all|unit|integration|pipeline|ai|regression</code>，静态检查 <code>python -m tools.static_check</code>，GitHub Actions CI，报告写入 <code>reports/</code>；<br>
+          9. <b>版本</b>：<code>APP_VERSION = 6.3.0</code>，安装器/卸载器文件版本 6.3.0.0。
         </p>
       </div>
       <div class="card">
@@ -381,7 +395,7 @@
   </section>
 
   <div class="footer">
-    <span>夜灵 AI Face Studio · 功能说明书 · v6.2.5（2026-12-21）</span>
+    <span>夜灵 AI Face Studio · 功能说明书 · v6.3.0（2026-12-21）</span>
     <span>本页面为本地离线说明，随安装包一起提供。</span>
   </div>
 </main>

@@ -18,6 +18,11 @@ import cv2
 import numpy as np
 
 from ..core.media import imwrite_unicode
+from ..pipeline.quality_loop import (
+    QualityBudget,
+    RepairStrategy,
+    run_quality_loop,
+)
 from . import llama_cpp_client as ollama_client, planner, toolcall
 
 # 规则优化的动作表：缺陷 → （工具, 参数, 人类可读说明）
@@ -173,34 +178,45 @@ def optimize_image(image: np.ndarray, *, source_path: str = "", source_box=None,
         actions.append(f"背景处理（{bg.get('mode')}）：{item.get('summary')}")
 
     # 2) 本地规则：按质评缺陷定向补偿，只保留更好的结果
-    quality = _evaluate(ctx)
-    best_image = ctx.image.copy()
-    best_quality = dict(quality)
-    best_score = _score(quality)
-    tried: set[str] = set()
-    for _ in range(max(0, int(max_rounds))):
-        action = _rule_action(best_quality, tried)
+    #    v6.3.0：闭环控制统一走 pipeline.quality_loop（轮次/耗时预算、无改善终止、
+    #    失败原因记录都在那一层实现，这里只负责把策略翻译成工具调用）。
+    def _evaluate_image(image):
+        ctx.image = image
+        return _evaluate(ctx)
+
+    def _strategies(quality: dict, tried: set[str]):
+        action = _rule_action(quality, tried)
         if action is None:
-            break
+            return []
         tool, params, why = action
-        tried.add(str(best_quality.get("defect") or tool))
-        if progress:
-            progress(f"本地规则优化：{why}")
-        before_image = ctx.image
-        item = toolcall.execute_tool(tool, params, ctx)
+        return [RepairStrategy(name=tool, params=dict(params), reason=why,
+                               defect=str(quality.get("defect") or tool))]
+
+    def _apply(strategy: RepairStrategy, image):
+        ctx.image = image
+        item = toolcall.execute_tool(strategy.name, strategy.params, ctx)
         if not item.get("ok"):
-            notes.append(item.get("summary") or "优化步骤失败")
-            ctx.image = before_image
-            continue
-        quality = _evaluate(ctx)
-        score = _score(quality) if quality else best_score
-        if quality and score > best_score + 1e-6:
-            best_image, best_quality, best_score = ctx.image.copy(), dict(quality), score
-            actions.append(why)
-        else:
-            ctx.image = before_image
-            notes.append(f"{why}：没有带来提升，已回退")
-            break
+            return None, False, str(item.get("summary") or "优化步骤失败")
+        return ctx.image, True, str(item.get("summary") or "")
+
+    try:
+        from ..core.settings import settings as _settings
+        _max_seconds = float(_settings.get("quality_loop_max_seconds", 180.0) or 180.0)
+    except Exception:
+        _max_seconds = 180.0
+    loop = run_quality_loop(
+        ctx.image, evaluate=_evaluate_image, strategies=_strategies, apply=_apply,
+        score=_score,
+        budget=QualityBudget(max_rounds=max(0, int(max_rounds)), max_no_improve=1,
+                             max_failures=1, max_seconds=_max_seconds),
+        progress=progress)
+    best_image = loop.image.copy()
+    best_quality = dict(loop.quality)
+    best_score = float(loop.score)
+    actions.extend(loop.actions)
+    notes.extend(loop.notes)
+    notes.extend(loop.failures)
+    ctx.image = best_image.copy()
 
     # 3) 大模型工具调用（可选）：模型自己决定还要不要继续改
     ai = {"used": False, "note": "", "advice": "", "calls": []}
@@ -225,7 +241,9 @@ def optimize_image(image: np.ndarray, *, source_path: str = "", source_box=None,
             "score": best_score, "actions": actions, "notes": notes,
             "tool_calls": ctx.history, "ai_advice": ai.get("advice", ""),
             "ai_used": bool(ai.get("used")),
-            "source": "大模型 + 本地规则" if ai.get("used") else "本地规则"}
+            "source": "大模型 + 本地规则" if ai.get("used") else "本地规则",
+            # v6.3.0：闭环过程（轮次/停止原因/失败记录），供报告与排查使用
+            "quality_loop": loop.report()}
 
 
 LIVE_PROMPT = """你是实时换脸直播的画质顾问。根据画面指标给出参数建议，只输出 JSON：
