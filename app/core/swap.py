@@ -33,6 +33,7 @@ from .model_manager import _ensure_ort, manager as model_manager
 from .paths import MODELS_DIR
 from .performance_monitor import FrameMetric, ProcessingMode, monitor as perf_monitor
 from .settings import settings
+from .error_log import note_swallowed
 
 # ArcFace 标准 5 点模板（112 版）；128 裁剪时按 128/112 缩放并整体右移 8px（insightface 约定）
 _ARCFACE_DST = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366],
@@ -49,8 +50,8 @@ def _ensure_runtime() -> None:
     """部分 Windows 环境缺少 VC++ 运行库，先加载 Qt 自带的运行库再导入 onnxruntime。"""
     try:
         import PySide6.QtCore  # noqa: F401
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/swap.py:52 _ensure_runtime', exc)
 
 
 _TILE_POOL_LOCK = Lock()
@@ -426,8 +427,8 @@ class SwapEngine:
                         if key == "gfpgan":
                             self._restore_version = None
                         self._sessions[key] = model_manager.session(key)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        note_swallowed('app/core/swap.py:429 SwapEngine.swap_model', exc)
                 self.status = self._probe()
             return res
 
@@ -858,8 +859,8 @@ class SwapEngine:
                                               use_landmarker=True)
                     profile["landmarker"] = lres.get("backend", "")
                     profile["pose"] = dict(lres.get("pose") or {})
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed('app/core/swap.py:861 SwapEngine._swap_impl', exc)
             # 人脸在原图中的相对占比，用于自适应 feather
             face_ratio = min(f.box[2], f.box[3]) / max(min(fh, fw), 1)
             try:
@@ -1051,8 +1052,8 @@ class SwapEngine:
                 spec = restore_models.spec_for(name, str(entry.get("family") or ""))
                 if spec is not None:
                     return spec
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/swap.py:1054 SwapEngine.restore_spec', exc)
         return model_specs.active_restore_spec()
 
     def _restore_one_impl(self, frame, lm, strength: float = 0.0,
@@ -1357,8 +1358,8 @@ def _paste_back_restore(frame: np.ndarray, fixed: np.ndarray, mat: np.ndarray,
         try:
             warped, _ = illumination_match.match_local(
                 warped, base, alpha[..., 0], strength=float(color_match_strength))
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/swap.py:1360 _paste_back_restore', exc)
     gfpgan_result = (base_f * (1 - alpha)
                      + warped.astype(np.float32) * alpha).clip(0, 255).astype(np.uint8)
     # 按强度混合：strength=0 保留换脸结果，strength=1 完全使用修复结果

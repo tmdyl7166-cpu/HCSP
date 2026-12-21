@@ -26,6 +26,7 @@ from pathlib import Path
 from . import hardware, net_ssl
 from .paths import MODELS_DIR
 from .settings import settings
+from .error_log import note_swallowed
 
 GB = 1073741824
 GEN_ROOT = MODELS_DIR / "generation"
@@ -172,8 +173,8 @@ def _sync_flag(key: str, installed: bool) -> None:
         if bool(flags.get(key)) != bool(installed):
             flags[key] = bool(installed)
             settings.set("image_ai_local_model_installed", flags)
-    except Exception:  # noqa: swallow 设置写入失败不影响模型校验结论（由 settings 自身日志记录）
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/model_download.py:175 _sync_flag', exc)
 
 
 def verify(key: str, *, require_hash: bool = False) -> tuple[bool, str]:

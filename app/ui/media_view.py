@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from ..core.media import FrameReader, fit_frame, imread_unicode, probe
 from ..core.settings import settings
 from . import theme
+from ..core.error_log import note_swallowed
 
 # 只对“自绘且没有子控件”的画框使用；容器 widget 一律不要设 widget 级样式表，
 # 否则会级联到所有子控件，把卡片/按钮/输入框的底色一起抹掉。
@@ -135,8 +136,8 @@ class CanvasBox(QWidget):
             sw, sh = stage_dims()
             if sh > 0:
                 return sw / float(sh)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/media_view.py:138 CanvasBox._ratio', exc)
         return CANVAS_RATIO
 
     def minimumSizeHint(self):  # noqa: N802
@@ -1016,8 +1017,8 @@ class PreviewArea(QWidget):
             self.audio.stop()
             self.audio.setSource(QUrl.fromLocalFile(path))
             self.audio.setPosition(0)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/media_view.py:1019 PreviewArea._setup_audio', exc)
 
     def _toggle_audio(self) -> None:
         self._audio_on = not self._audio_on
@@ -1026,8 +1027,8 @@ class PreviewArea(QWidget):
         self.audio_btn.setIcon(self.style().standardIcon(icon))
         try:
             self.audio_out.setMuted(not self._audio_on)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/media_view.py:1029 PreviewArea._toggle_audio', exc)
 
     def toggle_play(self) -> None:
         if self.reader is None:
@@ -1051,8 +1052,8 @@ class PreviewArea(QWidget):
             if self._audio_on and self.audio.source().isValid():
                 self.audio.play()
                 self.audio.setPosition(int(self._cur_frame / self.reader.fps * 1000))
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/media_view.py:1054 PreviewArea.play', exc)
 
     def pause(self) -> None:
         self._playing = False
@@ -1060,8 +1061,8 @@ class PreviewArea(QWidget):
         self.timer.stop()
         try:
             self.audio.pause()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/media_view.py:1063 PreviewArea.pause', exc)
 
     def stop(self) -> None:
         self.pause()
@@ -1070,8 +1071,8 @@ class PreviewArea(QWidget):
             self.reader = None
         try:
             self.audio.stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/media_view.py:1073 PreviewArea.stop', exc)
         self._last_frame = None
 
     def step(self, delta: int) -> None:
@@ -1120,8 +1121,8 @@ class PreviewArea(QWidget):
         try:
             if self._audio_on and self._playing:
                 self.audio.setPosition(int(idx / self.reader.fps * 1000))
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/media_view.py:1123 PreviewArea._seek_to_index', exc)
         self.positionChanged.emit(idx, self.reader.frame_count, idx / max(1e-6, self.reader.fps))
 
     def _update_time(self) -> None:

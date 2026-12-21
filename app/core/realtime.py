@@ -23,6 +23,7 @@ from .settings import settings
 from .swap import SourceFace, SwapEngine
 from .temporal_smoothing import MultiFaceSmoother
 from .tracking import TrackingConfig, TrackingState, TrackingStateMachine
+from .error_log import note_swallowed
 
 
 def _appearance_similarity(frame_a: np.ndarray | None, box_a,
@@ -367,12 +368,12 @@ class LiveSwapper(QThread):
         except queue.Full:
             try:
                 self._in.get_nowait()
-            except queue.Empty:  # noqa: swallow 队列已被消费者取空，属预期竞态
-                pass
+            except queue.Empty as exc:
+                note_swallowed('app/core/realtime.py:370 LiveSwapper.submit', exc)
             try:
                 self._in.put_nowait(item)
-            except queue.Full:  # noqa: swallow 实时丢帧策略：队列满时丢弃本帧
-                pass
+            except queue.Full as exc:
+                note_swallowed('app/core/realtime.py:374 LiveSwapper.submit', exc)
 
     def poll(self) -> tuple[np.ndarray, int, float] | None:
         """取出最近一次换脸结果（取走即清空）。"""
@@ -762,8 +763,8 @@ class VirtualCamera:
                     import os
                     import PySide6
                     os.add_dll_directory(os.path.dirname(PySide6.__file__))
-                except Exception:  # noqa: swallow 非 Windows 或已有该目录，重试本身失败时按原错误返回
-                    pass
+                except Exception as exc:
+                    note_swallowed('app/core/realtime.py:765 VirtualCamera.available', exc)
         if module is not None and _obs_installed():
             return True, "内置模块未注册，但检测到 OBS Studio，可用 OBS 后端输出。"
         return False, f"内置虚拟摄像头未安装（{msg}）；也没有检测到 OBS Studio。"

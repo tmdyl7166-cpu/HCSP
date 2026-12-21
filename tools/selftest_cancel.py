@@ -11,6 +11,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from app.core.error_log import note_swallowed
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -72,8 +73,8 @@ def main() -> int:
         tmp = Path(tempfile.gettempdir()) / "hcsp_cancel_state.json"
         try:
             tmp.unlink()
-        except FileNotFoundError:
-            pass
+        except FileNotFoundError as exc:
+            note_swallowed('tools/selftest_cancel.py:75 main', exc)
         sched = JobScheduler(probe=lambda: {"available_mb": 1e9, "vram": {}, "cuda": False},
                              state_path=tmp)
         jobs = []
@@ -103,8 +104,8 @@ def main() -> int:
         sched.shutdown()
         try:
             tmp.unlink()
-        except FileNotFoundError:
-            pass
+        except FileNotFoundError as exc:
+            note_swallowed('tools/selftest_cancel.py:106 main', exc)
 
         # 3) 重规划循环：Cancelled 不能当失败去 replan，也不能写失败报告
         calls = {"n": 0}

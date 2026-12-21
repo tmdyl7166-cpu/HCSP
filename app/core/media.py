@@ -8,6 +8,7 @@ from typing import Any
 
 import cv2
 import numpy as np
+from .error_log import note_swallowed
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".wmv", ".flv", ".m4v", ".mpg", ".mpeg", ".webm"}
@@ -237,5 +238,5 @@ class FrameReader:
     def release(self) -> None:
         try:
             self.cap.release()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/media.py:240 FrameReader.release', exc)

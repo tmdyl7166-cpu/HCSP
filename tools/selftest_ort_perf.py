@@ -23,6 +23,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from app.core.error_log import note_swallowed
 
 from app.core.model_manager import RuntimeConfig, build_session_options, _ensure_ort  # noqa: E402
 
@@ -80,8 +81,8 @@ def gpu_memory_mb() -> float | None:
                              capture_output=True, text=True, timeout=5)
         if out.returncode == 0 and out.stdout.strip():
             return float(out.stdout.strip().splitlines()[0])
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('tools/selftest_ort_perf.py:83 gpu_memory_mb', exc)
     return None
 
 

@@ -116,12 +116,15 @@ class WorkspacePage(BasePage):
 
 
 from .camera_page import CameraPage  # noqa: E402,F401
+from ..core.error_log import note_swallowed
 
 
 class TasksPage(BasePage):
+    # v6.3.2：统一任务中心补充「项目 / 镜头」「阶段 / 引擎」「重试次数」关联列
     COLUMNS = ["任务", "类型", "优先级", "状态", "进度", "耗时", "排队 / 信息",
-               "错误详情", "输出位置", "开始时间"]
-    HISTORY_COLUMNS = ["任务", "类型", "状态", "耗时", "完成时间", "输出位置", "错误 / 说明"]
+               "错误详情", "输出位置", "开始时间", "项目 / 镜头", "阶段 / 引擎", "重试"]
+    HISTORY_COLUMNS = ["任务", "类型", "状态", "耗时", "完成时间", "输出位置", "错误 / 说明",
+                       "项目 / 镜头"]
 
     def build(self) -> None:
         self.v.setContentsMargins(0, 0, 0, 0)
@@ -153,10 +156,14 @@ class TasksPage(BasePage):
         self.retry_btn.clicked.connect(self._retry)
         self.open_btn = QPushButton("打开输出")
         self.open_btn.clicked.connect(self._open)
+        self.locate_btn = QPushButton("定位项目/镜头")
+        self.locate_btn.setToolTip("AI 工作台任务：打开所属 AI 项目并选中对应镜头")
+        self.locate_btn.clicked.connect(self._locate)
         self.clear_btn = QPushButton("清空已完成")
         self.clear_btn.clicked.connect(self._clear)
         for b in (self.pause_btn, self.resume_btn, self.up_btn, self.down_btn,
-                  self.cancel_btn, self.retry_btn, self.open_btn, self.clear_btn):
+                  self.cancel_btn, self.retry_btn, self.open_btn, self.locate_btn,
+                  self.clear_btn):
             row.addWidget(b)
         hv.addLayout(row)
         self.v.addWidget(head)
@@ -181,6 +188,7 @@ class TasksPage(BasePage):
                                 "Muted2")
         cl.addWidget(self.empty_hint)
         cl.addWidget(self.table, 1)
+        self.table.cellDoubleClicked.connect(lambda *_: self._locate())
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(160)
@@ -201,6 +209,7 @@ class TasksPage(BasePage):
         self.history_empty = label("暂无历史记录：完成、失败或取消的任务会保留在这里。", "Muted2")
         hl.addWidget(self.history_empty)
         hl.addWidget(self.history_table, 1)
+        self.history_table.cellDoubleClicked.connect(lambda *_: self._locate())
         self.tabs.addTab(history, "历史记录")
         bl.addWidget(self.tabs, 1)
         self.v.addWidget(body, 1)
@@ -295,6 +304,31 @@ class TasksPage(BasePage):
         job = next((j for j in self.mw.jobs.jobs if j.id == job_id), None)
         if job is not None and job.output:
             self.mw.open_path(job.output)
+        elif job is not None:
+            self._locate()
+
+    def _job_from_any_table(self):
+        job_id = self._selected_job_id()
+        if not job_id:
+            job_id = self._selected_job_id(self.history_table)
+        if not job_id:
+            return None
+        return next((j for j in self.mw.jobs.jobs if j.id == job_id), None)
+
+    def _locate(self) -> bool:
+        """从任务中心定位所属 AI 工作台项目 / 镜头。"""
+        job = self._job_from_any_table()
+        if job is None:
+            return False
+        fn = getattr(self.mw, "open_task_target", None)
+        if not callable(fn):
+            return False
+        ok = bool(fn(job))
+        if not ok:
+            self.mw.status_message(
+                "该任务没有关联的 AI 项目文件"
+                + (f"（项目 {job.project_id}）" if getattr(job, "project_id", "") else ""))
+        return ok
 
     def _retry(self) -> None:
         job_id = self._selected_job_id() or self._selected_job_id(self.history_table)
@@ -335,10 +369,17 @@ class TasksPage(BasePage):
             duration = (self.mw.jobs.job_duration(j.id)
                         if hasattr(self.mw.jobs, "job_duration")
                         else getattr(j, "duration", 0.0))
+            shot_ids = list(getattr(j, "shot_ids", None) or [])
+            link = (f"{getattr(j, 'project_id', '') or '—'}"
+                    + (f" / {','.join(shot_ids[:3])}"
+                       + ("…" if len(shot_ids) > 3 else "") if shot_ids else ""))
+            stage_engine = (f"{getattr(j, 'stage', '') or '—'} / "
+                            f"{getattr(j, 'engine', '') or '—'}")
             vals = [j.title, getattr(j, "kind_label", j.kind),
                     str(int(getattr(j, "priority", 0) or 0)), j.status, f"{j.progress}%",
                     self._fmt_seconds(duration), j.message, j.error or "—",
-                    j.output or "—", j.started or "—"]
+                    j.output or "—", j.started or "—", link, stage_engine,
+                    str(int(getattr(j, "retries", 0) or 0))]
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(str(v))
                 if c == 0:
@@ -348,9 +389,12 @@ class TasksPage(BasePage):
                     it.setToolTip(str(j.output))
                 if c == 7 and j.error:
                     it.setToolTip(str(j.error))
+                if c == 10 and getattr(j, "project_path", ""):
+                    it.setToolTip(str(j.project_path))
                 self.table.setItem(r, c, it)
             self.table.setRowHeight(r, 30)
-        for i, w in enumerate([200, 70, 60, 80, 60, 70, 220, 220, 200, 90]):
+        for i, w in enumerate([200, 70, 60, 80, 60, 70, 220, 220, 200, 90,
+                               170, 150, 50]):
             self.table.setColumnWidth(i, w)
 
         # 历史记录：终态任务（最新在前）
@@ -363,9 +407,12 @@ class TasksPage(BasePage):
             r = self.history_table.rowCount()
             self.history_table.insertRow(r)
             note = j.error or j.note or j.message
+            shot_ids = list(getattr(j, "shot_ids", None) or [])
+            link = (f"{getattr(j, 'project_id', '') or '—'}"
+                    + (f" / {','.join(shot_ids[:3])}" if shot_ids else ""))
             vals = [j.title, getattr(j, "kind_label", j.kind), j.status,
                     self._fmt_seconds(getattr(j, "duration", 0.0)),
-                    j.finished or "—", j.output or "—", note or "—"]
+                    j.finished or "—", j.output or "—", note or "—", link]
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(str(v))
                 if c == 0:
@@ -374,7 +421,7 @@ class TasksPage(BasePage):
                     it.setToolTip(str(j.output))
                 self.history_table.setItem(r, c, it)
             self.history_table.setRowHeight(r, 28)
-        for i, w in enumerate([200, 70, 80, 70, 100, 220, 300]):
+        for i, w in enumerate([200, 70, 80, 70, 100, 220, 300, 170]):
             self.history_table.setColumnWidth(i, w)
         self.tabs.setTabText(1, f"历史记录（{len(history)}）" if history else "历史记录")
 
@@ -567,8 +614,8 @@ class OutputsPage(FitPage):
         if removed:
             try:
                 self.mw.mark_dirty()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/pages_extra.py:616 OutputsPage._delete_selected', exc)
             self.mw.status_message("已从历史中移除该记录（硬盘文件保留，可在输出目录中查看）")
         else:
             self.mw.status_message("该成果来自任务队列，无法从历史移除；请在任务页清理")
@@ -1426,8 +1473,8 @@ class SettingsPage(BasePage):
         self._load_frame_settings()
         try:
             self.mw.refresh_media_windows()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/pages_extra.py:1475 SettingsPage._save_frame_settings', exc)
         self.mw.status_message(
             f"画面规格已切换：{self.combo_frame_size.currentText()} · "
             f"{self.combo_frame_fit.currentText()}")
@@ -1632,8 +1679,8 @@ class SettingsPage(BasePage):
                                float(self.spin_identity_threshold.value()))
         try:
             eng.set_quality_modules(face_parsing_enabled=self.chk_face_parsing.isChecked())
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/pages_extra.py:1681 SettingsPage._apply_quality_settings', exc)
         # 实时线程正在运行时，下一帧生效
         live = getattr(self.mw.page_camera, "live", None)
         if live is not None:
@@ -1646,8 +1693,8 @@ class SettingsPage(BasePage):
                 live._fuser.scene_threshold = float(self.spin_scene_threshold.value())
                 live._max_side = live._default_side()
                 live._probe_frame = 0
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/pages_extra.py:1695 SettingsPage._apply_quality_settings', exc)
         self.quality_hint.setText("已应用；下一帧/下一任务按新画质参数执行。")
         self.mw.status_message("画质与一致性设置已应用")
 
@@ -1673,8 +1720,8 @@ class SettingsPage(BasePage):
         # 实时页已打开时立刻应用跟踪/融合开关；ONNX 会话由引擎按需重建。
         try:
             self.mw.page_camera._on_opt_changed()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/pages_extra.py:1722 SettingsPage._apply_perf_settings', exc)
         self.perf_hint.setText(
             f"已应用：{self.ort_mode.currentText()} · {self.ort_threads.currentText()} · "
             f"{self.ort_provider.currentText()}；下一帧/下一任务按新参数重建会话。")
@@ -1931,8 +1978,8 @@ class SettingsPage(BasePage):
         if area is not None:
             try:
                 area.verticalScrollBar().setValue(0)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/pages_extra.py:1980 SettingsPage.reset_scroll', exc)
 
     def run_check(self) -> None:
         from ..core import envcheck
@@ -1970,8 +2017,8 @@ class SettingsPage(BasePage):
                     "　点「检查随包模型」重新校验；仍缺失请重新运行安装程序修复。")
             self.face_tool_hint.setStyleSheet(
                 "color:#F0A33A;" if not st.swap_ready else "color:#8B99AC;")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/pages_extra.py:2019 SettingsPage.refresh', exc)
         self._row(self.status_body, "人脸合成引擎",
                   f"{st.label} · {st.backend}", "ok" if st.swap_ready else "danger")
         self._row(self.status_body, "换脸功能", "可用" if st.swap_ready else "暂不可用",
@@ -1979,8 +2026,8 @@ class SettingsPage(BasePage):
         # v6.0.0：刷新作图 AI 配置卡片（基础分析 AI / API 密钥 / 本地模型）
         try:
             self._refresh_image_ai_card()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/pages_extra.py:2028 SettingsPage.refresh', exc)
         if not st.swap_ready:
             hint = label(display_text(st.detail or st.reason or "请在下方检查随包模型"), "Muted2", wrap=True)
             self.status_body.addWidget(hint)
@@ -2131,8 +2178,8 @@ class SettingsPage(BasePage):
                 actual = "、".join(fb.get("actual") or []) or "未知"
                 self._row(self.debug_body, "推理降级",
                           f"{actual} · {fb.get('reason', '')}", width=80, kind="warn")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/pages_extra.py:2180 SettingsPage.refresh', exc)
         if st.detail:
             self._row(self.debug_body, "附加说明", st.detail, width=80)
 

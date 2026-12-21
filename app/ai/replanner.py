@@ -14,6 +14,7 @@ from typing import Any
 
 from ..engines import registry
 from . import llama_cpp_client as ollama_client, policy
+from ..core.error_log import note_swallowed
 
 
 # 规则修正时允许调整的参数上限，和策略层保持一致
@@ -254,8 +255,8 @@ def replan(facts: FailureFacts | dict, prev_plan, failure_log: list[dict] | None
                                   + "（AI 方案未命中失败动作，已按规则补齐）").strip()
                     if _fingerprint(fixed) != _fingerprint(prev_plan):
                         return _audit(fixed, prev_plan)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ai/replanner.py:257 replan', exc)
 
     plan = rule_replan(facts, prev_json, failure_log, quality_report)
     # 规则修正若仍与原计划完全相同，至少改一个阈值/羽化，避免无效循环

@@ -58,11 +58,19 @@ class Job:
     started_ts: float = 0.0         # 开始执行的 unix 时间戳
     finished_ts: float = 0.0
     history: list[dict[str, Any]] = field(default_factory=list)
+    # v6.3.2：统一任务中心关联（AI 工作台项目 / 镜头 / 阶段 / 执行引擎）
+    project_id: str = ""
+    project_path: str = ""
+    shot_ids: list[str] = field(default_factory=list)
+    stage: str = ""
+    engine: str = ""
+    retries: int = 0
 
     @property
     def kind_label(self) -> str:
         return {"image": "图片", "video": "视频", "camera": "摄像头",
-                "ai_image": "AI 图片", "ai_video": "AI 视频"}.get(self.kind, self.kind)
+                "ai_image": "AI 图片", "ai_video": "AI 视频",
+                "ai_workbench": "AI 工作台"}.get(self.kind, self.kind)
 
     def to_row(self) -> list[str]:
         return [self.title, self.kind_label, self.status, f"{self.progress}%",

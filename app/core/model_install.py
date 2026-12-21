@@ -14,6 +14,7 @@ from typing import Callable
 
 from . import models, net_ssl
 from .paths import MODELS_DIR
+from .error_log import note_swallowed
 
 Progress = Callable[[str, float, float, float], None]  # 名称, 百分比, 已完成MB, 总量MB
 
@@ -61,8 +62,8 @@ def download(url: str, dst: Path, expect: int, label: str,
         length = int(resp.headers.get("Content-Length") or 0)
         if length:
             total = length + start
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/model_install.py:64 download', exc)
 
     done = start
     t0 = time.time()

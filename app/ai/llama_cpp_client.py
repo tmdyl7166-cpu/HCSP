@@ -53,6 +53,7 @@ TRUSTED_CLOUD_HOSTS = {urllib.parse.urlsplit(url).hostname or ""
 
 # 本地 Qwen3-VL-2B 模型存放目录
 from ..core.paths import MODELS_DIR
+from ..core.error_log import note_swallowed
 LLAMA_MODELS_DIR = MODELS_DIR / "llama"
 QWEN3_VL_2B_FILENAME = "qwen3-vl-2b.Q4_K_M.gguf"
 QWEN3_VL_2B_PATH = LLAMA_MODELS_DIR / QWEN3_VL_2B_FILENAME
@@ -206,8 +207,8 @@ def pull_model(model: str, base: str | None = None,
         if length:
             total = length + start
             has_content_length = True
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/ai/llama_cpp_client.py:209 pull_model', exc)
 
     done = start
     t0 = time.time()
@@ -375,8 +376,8 @@ def warmup(model: str | None = None) -> float:
     t0 = time.time()
     try:
         chat("ok", "只回复 ok", target, timeout=30)
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/ai/llama_cpp_client.py:378 warmup', exc)
     return round(time.time() - t0, 1)
 
 
@@ -404,8 +405,8 @@ def ensure_installed(progress=None, cancel=None) -> tuple[bool, str]:
         if s:
             try:
                 s.set("ai_analysis_installed", True)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ai/llama_cpp_client.py:407 ensure_installed', exc)
         return True, "基础分析 AI（Qwen3-VL-2B）已安装"
     ok, msg = pull_model(DEFAULT_MODEL, progress=progress, cancel=cancel,
                          expected_gb=QWEN3_VL_2B_EXPECTED_GB)
@@ -413,14 +414,14 @@ def ensure_installed(progress=None, cancel=None) -> tuple[bool, str]:
         if s:
             try:
                 s.set("ai_analysis_installed", True)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ai/llama_cpp_client.py:416 ensure_installed', exc)
         return True, msg
     if s:
         try:
             s.set("ai_analysis_installed", False)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ai/llama_cpp_client.py:422 ensure_installed', exc)
     return False, msg
 
 

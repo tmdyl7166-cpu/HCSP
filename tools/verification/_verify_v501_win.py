@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from app.core.error_log import note_swallowed
 
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -19,8 +20,8 @@ def _restore_vcam() -> None:
     try:
         from app.core import vcam
         vcam.ensure_registered()
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('tools/verification/_verify_v501_win.py:22 _restore_vcam', exc)
 
 
 def check(name: str, fn) -> None:

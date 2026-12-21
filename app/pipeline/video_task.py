@@ -21,6 +21,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..core.atomic import replace_with_retry
+from ..core.error_log import note_swallowed
 
 #: 处理阶段（字符串常量，便于直接写进报告与日志）
 STAGE_PREPARE = "prepare"
@@ -500,8 +501,8 @@ def cleanup(path: str | Path) -> None:
     """删除任务状态文件（成片校验通过后调用）。"""
     try:
         Path(path).unlink(missing_ok=True)
-    except OSError:  # noqa: swallow 文件被占用时下次成功任务会再次清理，不影响结果
-        pass
+    except OSError as exc:
+        note_swallowed('app/pipeline/video_task.py:503 cleanup', exc)
 
 
 def cleanup_segments(root: str | Path) -> int:

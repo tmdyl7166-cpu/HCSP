@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import models, restore_models, swap_models
+from .error_log import note_swallowed
 
 
 def _entry_family(key: str) -> str:
@@ -24,8 +25,8 @@ def _active_name(key: str, default_name: str) -> str:
         path = manager.active_path(key)
         if path:
             return Path(path).name
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/model_specs.py:27 _active_name', exc)
     item = models.item_by_key(key)
     return item.path.name if item else default_name
 

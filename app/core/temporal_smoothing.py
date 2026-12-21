@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import numpy as np
+from .error_log import note_swallowed
 
 
 class FaceSmoother:
@@ -41,8 +42,8 @@ class FaceSmoother:
         if alpha is not None:
             try:
                 a = max(0.0, min(1.0, float(alpha)))
-            except (TypeError, ValueError):
-                pass
+            except (TypeError, ValueError) as exc:
+                note_swallowed('app/core/temporal_smoothing.py:44 FaceSmoother.update', exc)
 
         if not self._initialized:
             self._box = cur_box.copy()

@@ -24,6 +24,7 @@ import math
 
 import cv2
 import numpy as np
+from .error_log import note_swallowed
 
 WEIGHTS: dict[str, float] = {
     "identity": 0.26, "structure": 0.14, "pose": 0.10, "edge": 0.14,
@@ -280,8 +281,8 @@ def analyze_regions(image: np.ndarray, box, landmark=None) -> dict:
     occ = {"score": 0.0, "ratio": 0.0, "types": []}
     try:
         occ = occlusion.analyze_face(image, [float(v) for v in list(box)[:4]], landmark)
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/quality_assessment.py:283 analyze_regions', exc)
     occ_ratio = float(occ.get("ratio") or 0.0)
     occ_score = float(occ.get("score") or 0.0)
     glasses = float(res.get("glasses_ratio") or 0.0)

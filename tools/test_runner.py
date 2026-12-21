@@ -113,6 +113,18 @@ ENTRIES: list[Entry] = [
        objective="验证多参考照片/混合素材/多镜头/确认门禁/生成式边界/失败重规划/自动返工/保存续跑/报告",
        inputs="假分析器、假执行器、假生成式服务",
        expected="所有断言通过（8 用例）"),
+    _e("test_workbench_flow", "tools.tests.test_workbench_flow", "unittest",
+       ["unit", "ai", "pipeline"], note="AI 工作台闭环与异常治理（v6.3.2）",
+       objective="验证项目管理/损坏恢复/并发保存、素材变更重检、多镜头操作、一致性、交付拼接校验、"
+                 "取消续跑、统一任务中心调度与受控异常记录",
+       inputs="临时目录合成小视频/小图 + 假执行器/假生成式服务/JobScheduler",
+       expected="所有断言通过（25 用例）"),
+    _e("test_workbench_ui", "tools.tests.test_workbench_ui", "unittest",
+       ["unit", "integration", "ai"], note="AI 工作台界面集成（离屏 Qt）",
+       objective="验证 AI 页面工作台模式切换、界面完整闭环、失败不显示虚假成功、项目保存恢复、"
+                 "取消续跑、任务中心定位项目/镜头与 1024×640 布局",
+       inputs="离屏 QApplication + MainWindow + 假执行器/假分析器/假生成式",
+       expected="所有断言通过（6 用例）"),
     _e("test_security", "tools.tests.test_security", "unittest",
        ["unit"], note="安全与数据完整性",
        objective="验证密钥日志脱敏、模型 SHA256 严格校验、卸载路径越权拦截、子进程无 shell、静态检查 0 error",

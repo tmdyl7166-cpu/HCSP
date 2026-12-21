@@ -10,6 +10,7 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
+from .error_log import note_swallowed
 
 
 class _MEMORYSTATUSEX(ctypes.Structure):
@@ -292,21 +293,21 @@ class VramMonitor:
                                         "reserve_mb": self.reserve_mb,
                                         "pressure": status["pressure"]},
                                        ensure_ascii=False) + "\n")
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/resources.py:295 VramMonitor.sample_once', exc)
         if self.callback:
             try:
                 self.callback(status)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/resources.py:300 VramMonitor.sample_once', exc)
         return status
 
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
                 self.sample_once()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/resources.py:308 VramMonitor._loop', exc)
             self._stop.wait(self.interval)
 
     def start(self) -> "VramMonitor":

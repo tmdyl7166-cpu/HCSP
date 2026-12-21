@@ -28,8 +28,8 @@ def _rotate() -> None:
             if old.exists():
                 old.unlink()
             LOG_FILE.replace(old)
-    except OSError:
-        pass
+    except OSError as exc:
+        note_swallowed('app/core/support.py:31 _rotate', exc)
 
 
 _DRIVE_RE = re.compile(r"\b[A-Za-z]:\\")
@@ -60,8 +60,8 @@ def log(text: str) -> None:
         safe = _sanitize(text)
         with open(LOG_FILE, "a", encoding="utf-8") as f:
             f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {safe}\n")
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/support.py:63 log', exc)
 
 
 def write_crash(exc: BaseException, where: str = "") -> Path:
@@ -158,8 +158,8 @@ def _open_logs() -> None:
     try:
         if os.name == "nt":
             os.startfile(str(LOGS_DIR))  # noqa: S606
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/support.py:161 _open_logs', exc)
 
 
 _QT_LEVELS: dict | None = None
@@ -208,8 +208,8 @@ def _qt_message_handler(msg_type, context, message: str) -> None:
         with _DIALOG_LOCK:
             _QT_CRITICAL_PENDING = True
             _QT_CRITICAL_MESSAGE = f"{context.file}:{context.line}\n{message}"[:2000]
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/support.py:211 _qt_message_handler', exc)
 
 
 def install_excepthook(app=None) -> None:
@@ -225,8 +225,8 @@ def install_excepthook(app=None) -> None:
                 show_error(None, exc, "程序遇到问题")
             else:
                 sys.stderr.write(f"{friendly_error(exc)}\n详情：{path}\n")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/support.py:228 install_excepthook._hook', exc)
 
     sys.excepthook = _hook
 
@@ -238,8 +238,8 @@ def install_excepthook(app=None) -> None:
             if app is not None:
                 show_error(None, args.exc_value or RuntimeError("线程异常"),
                            "后台任务出错")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/support.py:241 install_excepthook._thread_hook', exc)
 
     threading.excepthook = _thread_hook
 
@@ -247,8 +247,8 @@ def install_excepthook(app=None) -> None:
     try:
         from PySide6.QtCore import qInstallMessageHandler, QtMsgType
         qInstallMessageHandler(_qt_message_handler)
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/support.py:250 install_excepthook', exc)
 
 
 def require_model_ready(parent, engine, navigate_to_settings=None) -> bool:
@@ -280,8 +280,8 @@ def require_model_ready(parent, engine, navigate_to_settings=None) -> bool:
         if navigate_to_settings is not None:
             try:
                 navigate_to_settings()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/support.py:283 require_model_ready', exc)
     return False
 
 
@@ -290,6 +290,7 @@ def require_model_ready(parent, engine, navigate_to_settings=None) -> bool:
 # ---------------------------------------------------------------------------
 
 import functools
+from .error_log import note_swallowed
 
 _GUARD_BUSY: dict[str, bool] = {}
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from ..core.error_log import note_swallowed
 
 # ---- 层级色板（v6.2.4）：画布 → 外壳 → 卡片 → 浮层/悬停 ----
 BG = "#090D12"          # 画布（最底层）
@@ -477,8 +478,8 @@ def _delete_quietly(widget) -> None:
     """延迟销毁提示条；窗口先关闭时对象可能已销毁，忽略即可。"""
     try:
         widget.deleteLater()
-    except RuntimeError:
-        pass
+    except RuntimeError as exc:
+        note_swallowed('app/ui/theme.py:480 _delete_quietly', exc)
 
 
 def nav_icon(key: str, size: int = 16):

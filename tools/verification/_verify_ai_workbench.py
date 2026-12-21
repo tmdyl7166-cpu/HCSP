@@ -18,6 +18,7 @@ os.environ["OLLAMA_MODEL"] = "verify-no-such-model"
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from app.core.error_log import note_swallowed
 
 import cv2  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -201,8 +202,8 @@ def main() -> int:
         json.dumps(RESULTS, ensure_ascii=False, indent=2), encoding="utf-8")
     try:
         win.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('tools/verification/_verify_ai_workbench.py:204 main', exc)
     return 0 if total == len(RESULTS) else 1
 
 

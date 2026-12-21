@@ -21,6 +21,7 @@ from typing import Any
 
 from . import models
 from .paths import LOGS_DIR, MODELS_DIR
+from .error_log import note_swallowed
 
 
 @dataclass(frozen=True)
@@ -132,8 +133,8 @@ def _ensure_ort():
     """Windows 下先加载 Qt 自带 VC++ 运行库，再导入 onnxruntime。"""
     try:
         import PySide6.QtCore  # noqa: F401
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/model_manager.py:135 _ensure_ort', exc)
     import onnxruntime as ort
     return ort
 
@@ -160,8 +161,8 @@ def _portable_rel(path: str | Path) -> str:
     try:
         if p.exists():
             return str(p)
-    except OSError:
-        pass
+    except OSError as exc:
+        note_swallowed('app/core/model_manager.py:163 _portable_rel', exc)
     return p.name
 
 
@@ -477,8 +478,8 @@ class ModelManager:
             try:
                 from . import face_parsing
                 face_parsing.release_session()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/model_manager.py:480 ModelManager.set_runtime_config', exc)
             gc.collect()
 
     @property
@@ -501,8 +502,8 @@ class ModelManager:
             try:
                 from . import face_parsing
                 face_parsing.release_session()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/model_manager.py:504 ModelManager.unload_all', exc)
             gc.collect()
             return count
 
@@ -763,8 +764,8 @@ class ModelManager:
                               ensure_ascii=False)
             with open(self.log_path, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/model_manager.py:766 ModelManager._log', exc)
 
     def history(self, limit: int = 20) -> list[dict]:
         try:
@@ -775,8 +776,8 @@ class ModelManager:
         for line in lines:
             try:
                 out.append(json.loads(line))
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/model_manager.py:778 ModelManager.history', exc)
         return out
 
 

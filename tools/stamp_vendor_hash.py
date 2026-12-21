@@ -14,6 +14,10 @@ import argparse
 import hashlib
 import sys
 from pathlib import Path
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from app.core.error_log import note_swallowed
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "vendor" / "obs-virtualcam"
@@ -38,8 +42,8 @@ def declared_hash(path: Path = HASH_FILE, name: str = DLL.name) -> str:
             parts = line.split()
             if len(parts) >= 2 and parts[-1].lstrip("*") == name:
                 return parts[0].lower()
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('tools/stamp_vendor_hash.py:41 declared_hash', exc)
     return ""
 
 

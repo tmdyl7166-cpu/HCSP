@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox, QProgr
                                QPushButton, QVBoxLayout)
 
 from ..core import model_download
+from ..core.error_log import note_swallowed
 
 
 class _DownloadWorker(QThread):
@@ -130,8 +131,8 @@ def start_local_model_download(parent, mw, key: str) -> None:
     dlg.exec()
     try:
         mw.status_message(dlg.message or "本地模型下载已结束")
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/ui/model_download_dialog.py:133 start_local_model_download', exc)
     if not dlg.ok and dlg.message:
         QMessageBox.warning(parent, "下载未完成",
                             dlg.message + "\n\n可重试；已下载的部分会保留，支持续传。")
@@ -244,8 +245,8 @@ def start_analysis_install(parent, mw) -> None:
     dlg.exec()
     try:
         mw.status_message(dlg.message or "基础分析 AI 安装已结束")
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/ui/model_download_dialog.py:247 start_analysis_install', exc)
     if not dlg.ok and dlg.message:
         QMessageBox.warning(parent, "基础分析 AI 未安装成功",
                             dlg.message + "\n\n程序仍可正常启动，稍后可在设置页重试。")

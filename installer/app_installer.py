@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.core.error_log import note_swallowed
 from app.core import branding, help_doc, licensing  # noqa: E402
 from app.core.paths import APP_NAME, APP_VERSION  # noqa: E402
 
@@ -185,8 +186,8 @@ def _write_registry(target: Path) -> None:
         try:
             winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD,
                               max(1, int(exe.stat().st_size / 1024)))
-        except OSError:
-            pass
+        except OSError as exc:
+            note_swallowed('installer/app_installer.py:188 _write_registry', exc)
 
 
 def _copy_with_progress(src: Path, dst: Path, start: int, end: int,
@@ -244,8 +245,8 @@ def _copy_models_with_progress(src: Path, dst: Path, start: int, end: int,
                 report(start + int((end - start) * done / total),
                        f"人脸模型已存在，跳过：{path.name}")
                 continue
-        except OSError:
-            pass
+        except OSError as exc:
+            note_swallowed('installer/app_installer.py:247 _copy_models_with_progress', exc)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(out.suffix + ".new")
         last_value = -1
@@ -314,8 +315,8 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
         if progress is not None:
             try:
                 progress(max(0, min(100, value)), message)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('installer/app_installer.py:317 install.report', exc)
 
     target = target.expanduser().resolve()
     payload = payload_dir()
@@ -438,8 +439,8 @@ class InstallerUI:
         if ico_path.exists():
             try:
                 self.root.iconbitmap(default=str(ico_path))
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('installer/app_installer.py:441 InstallerUI.__init__', exc)
         # PyInstaller onefile 的解包发生在 Python 启动之前，代码层无法消除；
         # 但窗口一旦建立就先绘制出来，用户双击后能立刻看到安装器在启动，
         # 而不是面对十几秒“没反应”的白屏/黑屏。
@@ -467,8 +468,8 @@ class InstallerUI:
         style = self.ttk.Style()
         try:
             style.theme_use("clam")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('installer/app_installer.py:470 InstallerUI._style', exc)
         style.configure("Dark.TFrame", background=BG)
         style.configure("Panel.TFrame", background=PANEL)
         style.configure("Dark.TLabel", background=BG, foreground=TEXT,
@@ -495,8 +496,8 @@ class InstallerUI:
             if after_id is not None:
                 try:
                     self.root.after_cancel(after_id)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed('installer/app_installer.py:498 InstallerUI._clear', exc)
                 setattr(self, attr, None)
         for child in self.root.winfo_children():
             child.destroy()
@@ -559,8 +560,8 @@ class InstallerUI:
                 image = image.subsample(factor, factor)
             self._logo_image = image
             self.tk.Label(parent, image=image, bg=bg_c, bd=0).pack(anchor="w", pady=(0, 10))
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('installer/app_installer.py:562 InstallerUI._logo', exc)
 
     def _paste_to_var(self, var, *, digits_only: bool = False, format_code: bool = False) -> None:
         try:
@@ -704,13 +705,13 @@ class InstallerUI:
             if after_id is not None:
                 try:
                     self.root.after_cancel(after_id)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed('installer/app_installer.py:707 InstallerUI._on_close', exc)
                 setattr(self, attr, None)
         try:
             self.root.destroy()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('installer/app_installer.py:712 InstallerUI._on_close', exc)
 
     def _fit_gate_window(self) -> None:
         """按当前 Tk 字体缩放把窗口撑到内容所需高度。
@@ -743,8 +744,8 @@ class InstallerUI:
         if old_tick is not None:
             try:
                 self.root.after_cancel(old_tick)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('installer/app_installer.py:746 InstallerUI._refresh_gate_hint', exc)
         self._gate_tick = None
         if self._installing or self._finished:
             return
@@ -757,8 +758,8 @@ class InstallerUI:
                 try:
                     if countdown.winfo_exists():
                         countdown.configure(text=f"距离下次刷新：{left}s")
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed('installer/app_installer.py:760 InstallerUI._refresh_gate_hint', exc)
             if os.environ.get("HCSP_SHOW_TOTP_PREVIEW", "").strip() == "1":
                 text = (f"当前动态码 {licensing.current_totp()}"
                         f"（剩余 {left}s，仅本机调试）")
@@ -775,8 +776,8 @@ class InstallerUI:
         try:
             if self.install_entry.winfo_exists():
                 self.install_entry.focus_force()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('installer/app_installer.py:778 InstallerUI._focus_code_entry', exc)
 
     def _auto_gate_changed(self, *_args) -> None:
         """验证码填满后自动提交，进入安装进度页，无需再点按钮。"""
@@ -840,8 +841,8 @@ class InstallerUI:
                    "功能说明书未找到，请检查安装包资源是否完整。")
         try:
             self.status.configure(text=message, fg=TEXT if ok else ERR)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('installer/app_installer.py:843 InstallerUI._open_help', exc)
 
     def _install_page(self) -> None:
         self._clear()

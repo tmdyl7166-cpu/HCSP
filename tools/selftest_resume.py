@@ -16,6 +16,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from app.core.error_log import note_swallowed
 
 import cv2  # noqa: E402
 from app.ai import assistant  # noqa: E402
@@ -111,8 +112,8 @@ assistant.run_video(r'{SOURCE}', r'{CLIP}', '基础换脸', r'{out}',
             if os.path.exists(pidfile):
                 try:
                     pid = int(open(pidfile, "r", encoding="utf-8").read().strip())
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed('tools/selftest_resume.py:114 test_crash_and_resume', exc)
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
                            capture_output=True, text=True)
             killed = True

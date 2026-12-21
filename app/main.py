@@ -19,12 +19,13 @@ from app.core.settings import settings
 from app.core.support import install_excepthook, log
 from app.ui.main_window import MainWindow
 from app.ui.theme import apply_theme
+from .core.error_log import note_swallowed
 
 try:
     import cv2
     cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_SILENT)
-except Exception:
-    pass
+except Exception as exc:
+    note_swallowed('app/main.py:26', exc)
 
 _SINGLE_INSTANCE_KEY = "NightSpiritAIFaceStudio.App.1"
 _single_instance_server: QLocalServer | None = None
@@ -58,8 +59,8 @@ def _activate_main_window() -> bool:
                 user32 = ctypes.WinDLL("user32", use_last_error=True)
                 user32.ShowWindow(hwnd, 9)  # SW_RESTORE
                 user32.SetForegroundWindow(hwnd)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/main.py:61 _activate_main_window', exc)
         return True
     return False
 
@@ -68,8 +69,8 @@ def _handle_instance_socket(sock: QLocalSocket) -> None:
     try:
         if sock.bytesAvailable():
             sock.readAll()
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/main.py:71 _handle_instance_socket', exc)
     _activate_main_window()
     sock.disconnectFromServer()
 
@@ -120,8 +121,8 @@ def _acquire_single_instance() -> bool:
             return False
         try:
             QLocalServer.removeServer(_SINGLE_INSTANCE_KEY)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/main.py:123 _acquire_single_instance', exc)
         if attempt < 2:
             time.sleep(0.1)
     return False
@@ -134,12 +135,12 @@ def _release_single_instance() -> None:
         return
     try:
         _single_instance_server.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/main.py:137 _release_single_instance', exc)
     try:
         QLocalServer.removeServer(_SINGLE_INSTANCE_KEY)
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/main.py:141 _release_single_instance', exc)
     _single_instance_server = None
 
 
@@ -203,8 +204,8 @@ def main() -> int:
             w, h = sys.argv[idx + 1].lower().split("x")
             # 放到 show() 之后执行：窗口几何恢复在 showEvent 里完成，这里再覆盖为指定尺寸
             QTimer.singleShot(0, lambda w=int(w), h=int(h): win.resize(w, h))
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/main.py:206 main', exc)
 
     win.show()
 
@@ -239,8 +240,8 @@ def main() -> int:
                 res = cache.auto_clean()
                 if res.get("removed_files"):
                     log(f"缓存清理：{res['removed_files']} 个文件，释放 {res['removed_mb']} MB")
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/main.py:242 main._stage_cache_clean.work', exc)
 
         threading.Thread(target=work, name="cache-clean", daemon=True).start()
 
@@ -320,12 +321,12 @@ def main() -> int:
                 # 退出清理用 days=0：立即释放已完成任务的 artifacts，
                 # 仍可续跑的任务与最终 result_*/report_* 不受影响。
                 cache.clean_artifacts(days=0)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/main.py:323 main', exc)
         try:
             settings.shutdown()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/main.py:327 main', exc)
 
 
 if __name__ == "__main__":

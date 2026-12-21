@@ -18,6 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from app.core.error_log import note_swallowed
 
 from app.core.vcam import (CATEGORY_GUID, DEVICE_NAME, FILTER_GUID,  # noqa: E402
                            directshow_names, publish_default_format, registered)
@@ -84,8 +85,8 @@ def _print_format() -> None:
     from app.core.vcam import appdata_res_file
     try:
         print(f"[默认格式] {Path(appdata_res_file()).read_text(encoding='ascii').strip()}  (宽x高x100ns间隔)")
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('tools/install_virtualcam.py:87 _print_format', exc)
 
 
 def _delete_hkcu() -> None:
@@ -117,8 +118,8 @@ def _delete_tree(root: int, path: str) -> None:
         return
     try:
         winreg.DeleteKey(root, path)
-    except OSError:
-        pass
+    except OSError as exc:
+        note_swallowed('tools/install_virtualcam.py:120 _delete_tree', exc)
 
 
 def verify() -> bool:

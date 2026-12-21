@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QHBoxLayout, QLa
 
 from ..core import image_ai
 from ..core.settings import settings
+from ..core.error_log import note_swallowed
 
 
 class ApiActivateWorker(QThread):
@@ -145,8 +146,8 @@ class ApiActivateDialog(QDialog):
             self._cancelled = True
             try:
                 self._worker.done.disconnect(self._on_done)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/api_activation.py:148 ApiActivateDialog.closeEvent', exc)
         super().closeEvent(event)
 
 def run_api_activation(parent, mw, key: str, secret: str, *,
@@ -170,8 +171,8 @@ def run_api_activation(parent, mw, key: str, secret: str, *,
         if mw is not None:
             mw.status_message(
                 (res.get("save_message") or res.get("message") or "")[:160])
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/ui/api_activation.py:173 run_api_activation', exc)
     if dlg.ok:
         QMessageBox.information(
             parent, f"{label} 已激活",
@@ -180,8 +181,8 @@ def run_api_activation(parent, mw, key: str, secret: str, *,
         try:
             from . import theme
             theme.toast(parent, f"{label} 已激活", "ok")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/api_activation.py:183 run_api_activation', exc)
     else:
         if res.get("ok") and res.get("save_message"):
             msg = "密钥验证通过，但保存失败：" + str(res.get("save_message"))

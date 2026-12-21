@@ -25,6 +25,7 @@ from .media_view import BeforeAfterCanvas, CanvasBox, FrameCanvas
 from .pages import BasePage, page_header
 from .studio import StagePanel, StudioActionBar, StudioShell, rail_host
 from ..core.support import require_model_ready
+from ..core.error_log import note_swallowed
 
 
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif")
@@ -294,8 +295,8 @@ class ArPage(BasePage):
         raw = str(text or "")
         try:
             self.person_view.setPlainText(raw)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/ar_page.py:297 ArPage._set_person_info', exc)
         self.person_summary.setText(raw.replace("\n", " · "))
 
     def apply_density(self, density: str) -> None:
@@ -326,8 +327,8 @@ class ArPage(BasePage):
         if sc is not None:
             try:
                 sc.verticalScrollBar().setValue(0)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/ar_page.py:329 ArPage.reset_scroll', exc)
 
     # ------------------------------------------------------------------
     def _pick_image(self, title: str) -> str:
@@ -445,8 +446,8 @@ class ArPage(BasePage):
         if self._preview_reader is not None:
             try:
                 self._preview_reader.release()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/ar_page.py:448 ArPage._stop_preview_loop', exc)
             self._preview_reader = None
 
     def _preview_tick(self) -> None:
@@ -479,8 +480,8 @@ class ArPage(BasePage):
             return
         try:
             self.preview_view.set_frame(frame, "目标画面预览（循环播放）")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/ar_page.py:482 ArPage._show_preview_frame', exc)
 
     @staticmethod
     def _is_video(path: str) -> bool:
@@ -509,8 +510,8 @@ class ArPage(BasePage):
                 view.set_labels("目标原图", "最终合成")
             before = self._first_frame(self._target_path) if self._target_path else None
             view.set_frames(before, self._first_frame(out))
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/ar_page.py:512 ArPage._update_compare_view', exc)
 
     def _show_image(self, view: FrameCanvas, path: str) -> None:
         """把图片 / 视频首帧装进统一画框显示（视频先抽一帧缩略图）。"""

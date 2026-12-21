@@ -12,6 +12,7 @@ from ..core.swap import EngineStatus
 from . import theme
 from .common import (Card, CheckRow, CollapsibleGroup, ComboRow, NumberRow, PathRow,
                      Pill, SliderRow, hline, label)
+from ..core.error_log import note_swallowed
 
 
 class TextRow(QWidget):
@@ -273,8 +274,8 @@ class Inspector(QFrame):
                     g.setVisible(bool(advanced) and not scene_is_image)
                 else:
                     g.setVisible(bool(advanced))
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/inspector.py:276 Inspector._apply_mode', exc)
 
     # ------------------------------------------------------------------
     def set_scenes(self, scenes: list[Scene], active_id: str) -> None:

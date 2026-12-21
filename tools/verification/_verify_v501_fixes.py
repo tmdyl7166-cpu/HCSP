@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from app.core.error_log import note_swallowed
 
 from app.core import auth_config, cache, licensing, paths  # noqa: E402
 from installer import app_installer, uninstaller  # noqa: E402
@@ -53,8 +54,8 @@ def case_license() -> str:
         try:
             app_installer.install(bad, shortcuts=False, registry=False,
                                   gate=("permanent", "1111-1111-1111-1111-1111"))
-        except RuntimeError:
-            pass
+        except RuntimeError as exc:
+            note_swallowed('tools/verification/_verify_v501_fixes.py:56 case_license', exc)
         else:
             raise AssertionError("无效永久码未被拒绝")
         assert not (bad / "Settings" / "license.dat").exists(), "无效码却写出了 license"

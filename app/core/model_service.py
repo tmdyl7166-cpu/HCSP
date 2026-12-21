@@ -24,6 +24,7 @@ from . import model_download, model_install, models, restore_models, swap_models
 from .model_manager import ModelError
 from .model_manager import manager as default_manager
 from .paths import BACKUPS_DIR, MODELS_DIR
+from .error_log import note_swallowed
 
 KIND_LABELS: dict[str, str] = {
     "detect": "人脸检测",
@@ -172,8 +173,8 @@ class ModelService:
             try:
                 if p.is_file():
                     size_mb += p.stat().st_size / 1048576
-            except OSError:  # noqa: swallow 文件在扫描期间被删除时跳过该文件，不影响清单展示
-                pass
+            except OSError as exc:
+                note_swallowed('app/core/model_service.py:175 ModelService._generation_record', exc)
         return ModelRecord(
             id=item.key, name=item.label, kind="generative", version="v1",
             path=str(root), sha256="", source="huggingface",
@@ -196,8 +197,8 @@ class ModelService:
         try:
             for gen in model_download.catalog():
                 out.append(self._generation_record(gen))
-        except Exception:  # noqa: swallow 生成式模型目录异常时仍返回核心模型清单
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/model_service.py:199 ModelService.registry', exc)
         return [r.as_dict() for r in out]
 
     def get(self, model_id: str) -> dict | None:

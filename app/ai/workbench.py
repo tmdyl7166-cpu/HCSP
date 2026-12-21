@@ -22,14 +22,23 @@
 """
 from __future__ import annotations
 
+import contextlib
+import copy
 import json
 import os
+import shutil
+import threading
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from ..core.atomic import replace_with_retry
+from ..core.secret_store import redact_secrets
 from ..pipeline.shot_plan import ShotPlan
+
+APP_CAPS = ("swap_faces", "generative_image", "generative_video")
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff")
 VIDEO_EXTS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")
@@ -44,6 +53,7 @@ STAGE_LABELS = {
     "confirm": "等待用户确认", "execute": "任务执行", "quality": "质量检查",
     "rework": "自动返工", "deliver": "结果交付", "replan": "重新规划",
     "blocked": "等待处理（存在未解决项）",
+    "cancelled": "已取消",
 }
 SHOT_STATUS_LABELS = {
     "pending": "待执行", "running": "执行中", "done": "已完成",
@@ -123,6 +133,9 @@ class ShotSpec:
     score: float = 0.0
     error: str = ""
     message: str = ""
+    # v6.3.2：镜头名称、素材变更标记（素材被替换后需要重新检查）
+    name: str = ""
+    stale: bool = False
     history: list[dict] = field(default_factory=list)
 
     @property
@@ -137,22 +150,31 @@ class ShotSpec:
     def capability_label(self) -> str:
         return CAP_LABELS.get(self.capability, self.capability)
 
+    @property
+    def display_name(self) -> str:
+        return self.name or self.id
+
     def note(self, text: str) -> None:
         self.history.append({"time": _now(), "status": self.status,
-                             "message": str(text)[:300]})
+                             "message": redact_secrets(str(text))[:300]})
         if len(self.history) > 50:
             del self.history[:25]
 
     def as_dict(self) -> dict:
         data = asdict(self)
         data.update({"frames": self.frames, "status_label": self.status_label,
-                     "capability_label": self.capability_label})
+                     "capability_label": self.capability_label,
+                     "display_name": self.display_name})
         return data
 
     @classmethod
     def from_dict(cls, data: dict) -> "ShotSpec":
         known = set(cls.__dataclass_fields__)
         return cls(**{k: v for k, v in (data or {}).items() if k in known})
+
+
+class WorkbenchError(RuntimeError):
+    """AI 工作台项目错误（项目文件损坏、素材非法、保存失败等）。"""
 
 
 # ----------------------------------------------------------------------
@@ -275,9 +297,11 @@ class Workbench:
                  analyzer_ref: Callable[[str], dict] | None = None,
                  analyzer_target: Callable[[str], dict] | None = None,
                  generative_service: Any | None = None,
-                 max_reworks: int = 1) -> None:
+                 quality_fn: Callable[[ShotSpec, "Workbench"], dict] | None = None,
+                 max_reworks: int = 1, project_id: str = "") -> None:
         self.out_dir = Path(out_dir)
         self.name = str(name or "未命名项目")
+        self.project_id = str(project_id or f"wb_{uuid.uuid4().hex[:12]}")
         self.project_path = Path(project_path) if project_path else None
         self.references: list[ReferenceMaterial] = []
         self.targets: list[TargetMaterial] = []
@@ -293,12 +317,40 @@ class Workbench:
         self.outputs: list[str] = []
         self.primary_reference_index = 0
         self.max_reworks = max(0, int(max_reworks))
+        # v6.3.2：素材指纹、镜头一致性记录、交付结果、取消标记、保存锁
+        self.material_signatures: dict[str, dict] = {}
+        self.consistency: dict = {}
+        self.delivery: dict = {}
+        self.keep_audio = True
+        self._cancel = False
+        self._save_lock = threading.Lock()
         self.created = _now()
         self.updated = self.created
         self._executor = executor or default_executor
         self._analyze_ref = analyzer_ref or default_analyze_reference
         self._analyze_target = analyzer_target or default_analyze_target
         self._generative = generative_service
+        self._quality_fn = quality_fn
+
+    # ------------------------------------------------------------------
+    # 项目创建 / 打开（统一项目 ID）
+    # ------------------------------------------------------------------
+    @classmethod
+    def create(cls, out_dir: str | Path, name: str = "未命名项目",
+               **kwargs: Any) -> "Workbench":
+        """新建 AI 工作台项目（生成唯一项目 ID）。"""
+        return cls(out_dir, name=name, **kwargs)
+
+    def project_summary(self) -> dict:
+        return {
+            "project_id": self.project_id, "name": self.name,
+            "created": self.created, "updated": self.updated,
+            "stage": self.stage, "stage_label": STAGE_LABELS.get(self.stage, self.stage),
+            "path": str(self.project_path or ""), "out_dir": str(self.out_dir),
+            "references": len(self.references), "targets": len(self.targets),
+            "shots": len(self.shots), "status": self.status(),
+            "delivery": dict(self.delivery),
+        }
 
     # ------------------------------------------------------------------
     # 事件与阶段
@@ -318,10 +370,44 @@ class Workbench:
     # ------------------------------------------------------------------
     # 素材导入 / 分析
     # ------------------------------------------------------------------
+    @staticmethod
+    def _file_signature(path: str) -> dict:
+        """素材指纹：大小 + 修改时间（用于判断素材是否被替换/改动）。"""
+        try:
+            st = Path(path).stat()
+            return {"size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns)}
+        except OSError:
+            return {}
+
+    @staticmethod
+    def _validate_material_path(path: str, *, allow_kinds: tuple[str, ...]) -> str:
+        """素材路径合法性：必须存在、是文件、扩展名受支持；返回错误原因（空串=通过）。"""
+        p = Path(path)
+        if not str(path).strip():
+            return "素材路径为空"
+        if not p.exists():
+            return f"素材文件不存在：{p}"
+        if not p.is_file():
+            return f"素材路径不是文件：{p}"
+        kind = _kind_of(p)
+        if kind not in allow_kinds:
+            allowed = "、".join("图片" if k == "image" else "视频" for k in allow_kinds)
+            return f"不支持的素材格式（只允许{allowed}）：{p.suffix or '无扩展名'}"
+        return ""
+
     def add_reference(self, path: str | Path) -> ReferenceMaterial:
         """导入一张参考照片或参考视频（可多次调用，支持多张参考照片）。"""
         raw = str(path)
         self._set_stage("analyze", f"分析参考素材：{Path(raw).name}")
+        problem = self._validate_material_path(raw, allow_kinds=("image", "video"))
+        if problem:
+            ref = ReferenceMaterial(path=raw, kind=_kind_of(raw) or "image",
+                                    ok=False, error=problem,
+                                    summary=f"参考素材不可用：{problem}")
+            self.references.append(ref)
+            self.errors.append(f"参考素材不可用：{problem}")
+            self._event(f"参考素材被拒绝：{problem}", stage="analyze")
+            return ref
         try:
             info = self._analyze_ref(raw) or {}
         except Exception as exc:
@@ -333,6 +419,7 @@ class Workbench:
             tips=[str(t) for t in (info.get("tips") or [])],
             summary=str(info.get("summary") or ""), error=str(info.get("error") or ""))
         self.references.append(ref)
+        self.material_signatures[raw] = self._file_signature(raw)
         if not ref.ok:
             self.errors.append(f"参考素材不可用：{Path(raw).name}（{ref.error or '未知原因'}）")
         return ref
@@ -341,6 +428,14 @@ class Workbench:
         """导入图片或视频目标素材（可混合导入多个）。"""
         raw = str(path)
         self._set_stage("analyze", f"分析目标素材：{Path(raw).name}")
+        problem = self._validate_material_path(raw, allow_kinds=("image", "video"))
+        if problem:
+            target = TargetMaterial(path=raw, kind=_kind_of(raw) or "video",
+                                    error=problem, summary=f"目标素材不可用：{problem}")
+            self.targets.append(target)
+            self.errors.append(f"目标素材不可用：{problem}")
+            self._event(f"目标素材被拒绝：{problem}", stage="analyze")
+            return target
         try:
             info = self._analyze_target(raw) or {}
         except Exception as exc:
@@ -353,11 +448,70 @@ class Workbench:
             persons=int(info.get("persons") or 0),
             summary=str(info.get("summary") or ""), error=str(info.get("error") or ""))
         self.targets.append(target)
+        self.material_signatures[raw] = self._file_signature(raw)
         if not target.kind:
             self.errors.append(f"目标素材格式不支持：{Path(raw).name}")
         elif target.error:
             self.errors.append(f"目标素材不可用：{Path(raw).name}（{target.error}）")
         return target
+
+    def refresh_materials(self) -> dict:
+        """重新检查素材是否有变化；变化的素材会让相关**已完成**镜头回到待执行。
+
+        v6.3.2 §5.7：修改素材后必须重新检查相关镜头，已完成镜头不得无故重复执行。
+        """
+        changed_paths: list[str] = []
+        affected: list[str] = []
+        for mat in list(self.references) + list(self.targets):
+            old = self.material_signatures.get(mat.path)
+            new = self._file_signature(mat.path)
+            if not new:
+                if old:
+                    changed_paths.append(mat.path)
+                    self.errors.append(f"素材已不可访问：{mat.path}")
+            elif old != new and old is not None:
+                changed_paths.append(mat.path)
+            self.material_signatures[mat.path] = new
+        if not changed_paths:
+            return {"changed": [], "affected": []}
+        changed_ref = any(ref.path in changed_paths for ref in self.references)
+        for shot in self.shots:
+            hit = shot.target in changed_paths or (changed_ref and shot.capability == CAP_SWAP)
+            if not hit:
+                continue
+            shot.stale = True
+            if shot.status in ("done", "failed", "blocked"):
+                shot.status = "pending"
+                shot.error = ""
+                shot.message = "素材已变更，需要重新检查/执行"
+                shot.note("素材已变更，镜头回到待执行")
+                affected.append(shot.id)
+            else:
+                shot.note("素材已变更（本镜头尚未执行）")
+        if affected:
+            self.confirmed = True
+            self._set_stage("execute", f"素材变更，{len(affected)} 个镜头需要重新执行")
+        else:
+            self._event(f"素材已变更：{'、'.join(Path(p).name for p in changed_paths)}",
+                        stage="analyze")
+        return {"changed": changed_paths, "affected": affected}
+
+    def remove_material(self, path: str) -> bool:
+        """移除一个素材（参考或目标）；指向该素材的镜头只标记待重新检查，不自动删除。"""
+        raw = str(path)
+        before = len(self.references) + len(self.targets)
+        self.references = [r for r in self.references if r.path != raw]
+        self.targets = [t for t in self.targets if t.path != raw]
+        self.material_signatures.pop(raw, None)
+        if len(self.references) + len(self.targets) == before:
+            return False
+        for shot in self.shots:
+            if shot.target == raw:
+                shot.stale = True
+                if shot.status == "done":
+                    shot.status = "pending"
+                    shot.note("目标素材已移除，镜头需要重新指定")
+        return True
 
     def primary_reference(self) -> str:
         """默认参考照片：可用的参考素材里第一张图片，否则取第一张。"""
@@ -404,15 +558,15 @@ class Workbench:
                 for start in range(0, total, step):
                     index += 1
                     self.shots.append(ShotSpec(
-                        id=f"shot_{index:04d}", index=index, target=target.path,
-                        kind="video", start_frame=start,
+                        id=f"shot_{index:04d}", index=index, name=f"镜头 {index}",
+                        target=target.path, kind="video", start_frame=start,
                         end_frame=min(total, start + step), requirement=self.request,
                         params=dict(base), capability=cap))
             else:
                 index += 1
                 self.shots.append(ShotSpec(
-                    id=f"shot_{index:04d}", index=index, target=target.path,
-                    kind=target.kind, start_frame=0,
+                    id=f"shot_{index:04d}", index=index, name=f"镜头 {index}",
+                    target=target.path, kind=target.kind, start_frame=0,
                     end_frame=int(target.frames or (1 if target.kind == "image" else 0)),
                     requirement=self.request, params=dict(base), capability=cap))
         self._set_stage("confirm", f"方案包含 {len(self.shots)} 个镜头，等待用户确认")
@@ -447,6 +601,210 @@ class Workbench:
         self.confirmed = True
         self._set_stage("execute", "用户已确认方案")
         return True
+
+    # ------------------------------------------------------------------
+    # 多镜头管理（v6.3.2 §6：拆分 / 合并 / 排序 / 单镜头执行 / 复评 / 返工）
+    # ------------------------------------------------------------------
+    def _next_shot_id(self) -> str:
+        used = {int(s.id.split("_")[-1]) for s in self.shots
+                if s.id.startswith("shot_") and s.id.split("_")[-1].isdigit()}
+        nxt = max(used, default=0) + 1
+        existing = {s.id for s in self.shots}
+        while f"shot_{nxt:04d}" in existing:
+            nxt += 1
+        return f"shot_{nxt:04d}"
+
+    def _reindex(self) -> None:
+        """按当前列表顺序重排 index（id 保持不变，保证任务关联稳定）。"""
+        for pos, shot in enumerate(self.shots, start=1):
+            shot.index = pos
+            if not shot.name:
+                shot.name = f"镜头 {pos}"
+
+    def split_shot(self, shot_id: str, frame: int) -> list[ShotSpec]:
+        """把视频镜头在 frame 帧处拆成两个镜头；两个新镜头各自独立。"""
+        shot = self.get_shot(shot_id)
+        if shot is None or shot.kind != "video":
+            return []
+        f = int(frame)
+        if not (int(shot.start_frame) < f < int(shot.end_frame)):
+            return []
+        old_end = int(shot.end_frame)
+        right = ShotSpec(id=self._next_shot_id(), index=0, name=f"{shot.display_name}（后）",
+                         target=shot.target, kind="video", start_frame=f,
+                         end_frame=old_end, requirement=shot.requirement,
+                         params=dict(shot.params), capability=shot.capability)
+        shot.end_frame = f
+        if "（前）" not in shot.name:
+            shot.name = f"{shot.display_name}（前）"
+        shot.note(f"镜头在帧 {f} 处拆分")
+        pos = self.shots.index(shot)
+        self.shots.insert(pos + 1, right)
+        self._reindex()
+        right.note("由拆分创建")
+        return [shot, right]
+
+    def merge_shot(self, shot_id: str) -> ShotSpec | None:
+        """把镜头与其后一个同目标视频镜头合并（要求相邻帧区间）。"""
+        shot = self.get_shot(shot_id)
+        if shot is None or shot.kind != "video":
+            return None
+        pos = self.shots.index(shot)
+        if pos + 1 >= len(self.shots):
+            return None
+        nxt = self.shots[pos + 1]
+        if nxt.kind != "video" or nxt.target != shot.target:
+            return None
+        if int(shot.end_frame) != int(nxt.start_frame):
+            return None
+        shot.end_frame = int(nxt.end_frame)
+        shot.note(f"与 {nxt.id} 合并")
+        self.shots.pop(pos + 1)
+        self._reindex()
+        return shot
+
+    def move_shot(self, shot_id: str, delta: int) -> bool:
+        """调整镜头顺序（只改顺序/索引，不改镜头 ID）。"""
+        shot = self.get_shot(shot_id)
+        if shot is None:
+            return False
+        pos = self.shots.index(shot)
+        new_pos = max(0, min(len(self.shots) - 1, pos + int(delta)))
+        if new_pos == pos:
+            return False
+        self.shots.pop(pos)
+        self.shots.insert(new_pos, shot)
+        self._reindex()
+        shot.note(f"顺序调整到第 {new_pos + 1} 位")
+        return True
+
+    def remove_shot(self, shot_id: str) -> bool:
+        """移除一个镜头（只影响本镜头；其它镜头状态不变）。"""
+        shot = self.get_shot(shot_id)
+        if shot is None:
+            return False
+        self.shots.remove(shot)
+        self._reindex()
+        return True
+
+    def request_cancel(self) -> None:
+        self._cancel = True
+        self._event("收到取消请求：当前镜头结束后停止", stage=self.stage)
+
+    def reset_cancel(self) -> None:
+        self._cancel = False
+
+    @property
+    def cancelled(self) -> bool:
+        return bool(self._cancel)
+
+    def reexecute_shot(self, shot_id: str,
+                       progress: Callable[[int, str], None] | None = None) -> ShotSpec | None:
+        """单镜头重新执行（其它镜头不动）。"""
+        shot = self.get_shot(shot_id)
+        if shot is None:
+            return None
+        if not self.confirmed:
+            self.confirmed = True
+        self.reset_cancel()
+        shot.stale = False
+        self._execute_shot(shot)
+        if progress:
+            progress(100, f"镜头 {shot.id} 执行结束：{shot.status_label}")
+        self._set_stage(self._final_stage(), "单镜头重新执行结束")
+        return shot
+
+    def reevaluate_shot(self, shot_id: str) -> dict:
+        """单镜头质量复评：默认检查输出文件是否有效；可注入 quality_fn 做真实质评。"""
+        shot = self.get_shot(shot_id)
+        if shot is None:
+            return {"ok": False, "message": f"未知镜头：{shot_id}"}
+        if self._quality_fn is not None:
+            try:
+                report = dict(self._quality_fn(shot, self) or {})
+            except Exception as exc:
+                report = {"verdict": "fail", "reason": f"质量复评失败：{exc}"}
+        else:
+            p = Path(shot.output) if shot.output else None
+            if p is not None and p.is_file() and p.stat().st_size > 0:
+                report = {"verdict": "pass", "reason": "输出文件存在且非空",
+                          "size": int(p.stat().st_size)}
+            else:
+                report = {"verdict": "fail", "reason": "输出文件不存在或为空", "size": 0}
+        shot.quality = report
+        verdict = str(report.get("verdict") or "").lower()
+        if verdict == "pass":
+            shot.score = round(max(shot.score, 0.8), 4)
+        elif verdict in ("fail", "retry"):
+            shot.score = round(min(shot.score, 0.4), 4)
+        shot.note(f"质量复评：{verdict or '未知'}")
+        return {"ok": verdict == "pass", **report}
+
+    def rework_shot(self, shot_id: str, reason: str = "") -> ShotSpec | None:
+        """单镜头自动返工：调保守参数并只重跑该镜头。"""
+        shot = self.get_shot(shot_id)
+        if shot is None:
+            return None
+        if shot.rework_count >= max(1, self.max_reworks) + 1:
+            shot.note("返工次数已达上限，跳过自动返工")
+            return shot
+        self._set_stage("rework", f"镜头 {shot.id} 返工：{reason or '用户请求'}")
+        shot.rework_count += 1
+        shot.note(f"返工第 {shot.rework_count} 次：{reason or '用户请求'}")
+        if shot.capability == CAP_SWAP:
+            params = dict(shot.params or {})
+            try:
+                params["threshold"] = round(
+                    max(0.2, float(params.get("threshold", 0.45)) - 0.05), 3)
+            except (TypeError, ValueError):
+                params["threshold"] = 0.4
+            params["restore"] = True
+            shot.params = params
+        shot.status = "pending"
+        self._execute_shot(shot)
+        self._set_stage(self._final_stage(), "单镜头返工结束")
+        return shot
+
+    def consistency_report(self) -> dict:
+        """跨镜头人物一致性 + 画面风格一致性记录（v6.3.2 §6.8/6.9）。"""
+        done = [s for s in self.shots if s.status == "done"]
+        identities: list[dict] = []
+        for shot in done:
+            q = shot.quality or {}
+            value = None
+            for key in ("identity_best", "identity", "identity_min"):
+                raw = q.get(key)
+                if isinstance(raw, (int, float)):
+                    value = float(raw)
+                    break
+            if value is None and shot.score:
+                value = float(shot.score)
+            if value is not None:
+                identities.append({"shot": shot.id, "identity": round(value, 4)})
+        id_values = [x["identity"] for x in identities]
+        identity = {
+            "available": bool(id_values), "count": len(id_values),
+            "min": round(min(id_values), 4) if id_values else 0.0,
+            "mean": round(sum(id_values) / len(id_values), 4) if id_values else 0.0,
+            "consistent": bool(id_values) and min(id_values) >= 0.35,
+            "shots": identities,
+        }
+        variants: dict[str, list[str]] = {}
+        for shot in done:
+            params = shot.params or {}
+            key = "/".join(str(x) for x in (str(params.get("style") or ""),
+                                            bool(params.get("restore")),
+                                            str(params.get("color", True))))
+            variants.setdefault(key, []).append(shot.id)
+        style_report = {
+            "variants": [{"style": k, "shots": v} for k, v in variants.items()],
+            "consistent": len(variants) <= 1,
+            "note": "风格参数来自每个镜头的 params（style/restore/color）",
+        }
+        self.consistency = {"checked": len(done), "identity": identity,
+                            "style": style_report, "time": _now()}
+        return dict(self.consistency)
+
 
     # ------------------------------------------------------------------
     # 生成式能力（与传统换脸严格区分）
@@ -512,17 +870,35 @@ class Workbench:
     # 执行 / 质量检查 / 自动返工
     # ------------------------------------------------------------------
     def execute(self, progress: Callable[[int, str], None] | None = None,
-                *, shot_ids: list[str] | None = None) -> dict:
-        """执行未完成的镜头：已完成的镜头不重复处理；生成式不可用时明确标记。"""
+                *, shot_ids: list[str] | None = None,
+                cancel: Callable[[], bool] | None = None) -> dict:
+        """执行未完成的镜头：已完成的镜头不重复处理；生成式不可用时明确标记。
+
+        ``cancel()`` 返回 True（或调用过 ``request_cancel()``）时，在下一个镜头前停止：
+        已完成的镜头保留，未执行的镜头保持原状态，阶段记为 cancelled。
+        """
         if not self.confirmed:
             raise RuntimeError("方案尚未确认：请先调用 confirm() 再执行任务")
+        if cancel is None:
+            cancel = lambda: self._cancel  # noqa: E731
         todo = [s for s in self.shots
                 if s.status != "done" and (shot_ids is None or s.id in shot_ids)]
         total = max(1, len(todo))
         for i, shot in enumerate(todo, start=1):
+            if cancel():
+                self._set_stage("cancelled", "任务已取消：已完成镜头保留，未执行镜头保持待处理")
+                return self.status()
             if progress:
-                progress(int(100 * (i - 1) / total), f"执行镜头 {shot.id}")
+                progress(int(100 * (i - 1) / total),
+                         f"执行镜头 {shot.display_name}（{shot.capability_label}）")
             self._execute_shot(shot)
+            if progress:
+                progress(int(100 * i / total),
+                         f"镜头 {shot.display_name}：{shot.status_label}"
+                         + (f"（{shot.error}）" if shot.error else ""))
+        if cancel():
+            self._set_stage("cancelled", "任务已取消")
+            return self.status()
         self._set_stage(self._final_stage(), "本轮执行结束")
         return self.status()
 
@@ -643,6 +1019,7 @@ class Workbench:
         for shot in self.shots:
             counts[shot.status] = counts.get(shot.status, 0) + 1
         return {
+            "project_id": self.project_id,
             "name": self.name, "stage": self.stage,
             "stage_label": STAGE_LABELS.get(self.stage, self.stage),
             "confirmed": bool(self.confirmed),
@@ -653,6 +1030,9 @@ class Workbench:
             "outputs": list(self.outputs),
             "replans": len(self.replans),
             "errors": len(self.errors),
+            "cancelled": bool(self._cancel),
+            "stale_shots": [s.id for s in self.shots if s.stale],
+            "delivery_ready": bool(self.delivery.get("verified")),
             "updated": self.updated,
         }
 
@@ -682,8 +1062,9 @@ class Workbench:
         return plan
 
     def report(self) -> dict:
-        """完整任务报告：素材、需求、方案、镜头结果、质量、返工、重规划。"""
+        """完整任务报告：素材、需求、方案、镜头结果、质量、返工、重规划、一致性、交付。"""
         return {
+            "schema": 2, "project_id": self.project_id,
             "name": self.name, "created": self.created, "updated": self.updated,
             "out_dir": str(self.out_dir), "stage": self.stage,
             "stage_label": STAGE_LABELS.get(self.stage, self.stage),
@@ -696,24 +1077,32 @@ class Workbench:
             "shots": [s.as_dict() for s in self.shots],
             "outputs": list(self.outputs),
             "replans": list(self.replans),
+            "consistency": dict(self.consistency),
+            "delivery": dict(self.delivery),
             "events": list(self.events[-80:]),
-            "errors": list(self.errors),
+            "errors": [redact_secrets(e) for e in self.errors],
             "status": self.status(),
         }
 
     def to_dict(self) -> dict:
         return {
-            "schema": 1, "name": self.name, "out_dir": str(self.out_dir),
+            "schema": 2, "project_id": self.project_id,
+            "name": self.name, "out_dir": str(self.out_dir),
             "request": self.request, "stage": self.stage,
             "confirmed": bool(self.confirmed),
             "primary_reference_index": int(self.primary_reference_index),
             "default_params": dict(self.default_params),
             "max_reworks": int(self.max_reworks),
+            "keep_audio": bool(self.keep_audio),
+            "material_signatures": dict(self.material_signatures),
+            "consistency": dict(self.consistency),
+            "delivery": dict(self.delivery),
             "references": [r.as_dict() for r in self.references],
             "targets": [t.as_dict() for t in self.targets],
             "shots": [s.as_dict() for s in self.shots],
             "outputs": list(self.outputs), "replans": list(self.replans),
-            "events": list(self.events[-80:]), "errors": list(self.errors),
+            "events": list(self.events[-80:]),
+            "errors": [redact_secrets(e) for e in self.errors],
             "created": self.created, "updated": self.updated,
         }
 
@@ -721,7 +1110,7 @@ class Workbench:
     def from_dict(cls, data: dict, **kwargs: Any) -> "Workbench":
         data = dict(data or {})
         obj = cls(data.get("out_dir") or ".", name=str(data.get("name") or "未命名项目"),
-                  **kwargs)
+                  project_id=str(data.get("project_id") or ""), **kwargs)
         known_ref = set(ReferenceMaterial.__dataclass_fields__)
         obj.references = [ReferenceMaterial(**{k: v for k, v in item.items()
                                                if k in known_ref})
@@ -746,35 +1135,230 @@ class Workbench:
         obj.errors = [str(x) for x in (data.get("errors") or [])]
         obj.created = str(data.get("created") or obj.created)
         obj.updated = str(data.get("updated") or obj.updated)
+        obj.keep_audio = bool(data.get("keep_audio", True))
+        obj.material_signatures = {str(k): dict(v) for k, v in
+                                   (data.get("material_signatures") or {}).items()
+                                   if isinstance(v, dict)}
+        obj.consistency = dict(data.get("consistency") or {})
+        obj.delivery = dict(data.get("delivery") or {})
+        obj._reindex()
         return obj
 
+    # ------------------------------------------------------------------
+    # 最终交付（镜头拼接 + 音轨 + 完整性/音画校验 + 报告）
+    # ------------------------------------------------------------------
+    def _video_shots(self) -> list[ShotSpec]:
+        """已完成且输出确为视频文件的镜头（生成式图片即使目标是视频也按图片交付）。"""
+        return [s for s in self.shots if s.status == "done" and s.output
+                and Path(s.output).is_file()
+                and Path(s.output).suffix.lower() in
+                (".mp4", ".mov", ".mkv", ".avi", ".webm")]
+
+    def primary_output(self) -> str:
+        """主输出（优先交付成片，其次已完成视频/图片镜头）。"""
+        if self.delivery.get("video"):
+            return str(self.delivery["video"])
+        videos = self._video_shots()
+        if videos:
+            return videos[0].output
+        imgs = [s for s in self.shots if s.status == "done" and s.output]
+        return imgs[0].output if imgs else ""
+
+    def _concat_videos(self, paths: list[str], out_path: Path) -> tuple[bool, str]:
+        """把多个镜头输出拼成一条视频：优先无损 concat，失败则逐帧重编码。"""
+        from ..core import audio, video_write
+
+        if not paths:
+            return False, "没有可拼接的镜头视频"
+        if len(paths) == 1:
+            try:
+                shutil.copyfile(paths[0], str(out_path))
+                return True, "单镜头直接输出"
+            except OSError as exc:
+                return False, f"复制镜头视频失败：{exc}"
+        if audio.available():
+            ok, note = audio.concat_videos(paths, str(out_path))
+            if ok and out_path.exists() and out_path.stat().st_size > 0:
+                return True, f"{note}（{len(paths)} 个镜头）"
+        try:
+            import cv2
+
+            cap0 = cv2.VideoCapture(paths[0])
+            w = int(cap0.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+            h = int(cap0.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            fps = float(cap0.get(cv2.CAP_PROP_FPS) or 25.0)
+            cap0.release()
+            if w <= 0 or h <= 0:
+                return False, "无法读取镜头视频尺寸"
+            writer = video_write.open_writer(str(out_path), fps, (w, h))
+            n = 0
+            try:
+                for path in paths:
+                    cap = cv2.VideoCapture(path)
+                    while True:
+                        ok, frame = cap.read()
+                        if not ok or frame is None:
+                            break
+                        if (frame.shape[1], frame.shape[0]) != (w, h):
+                            frame = cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA)
+                        writer.write(frame)
+                        n += 1
+                    cap.release()
+            finally:
+                writer.release()
+            if n <= 0:
+                return False, "逐帧重编码没有写入任何帧"
+            return True, f"逐帧重编码拼接 {n} 帧（{len(paths)} 个镜头）"
+        except Exception as exc:
+            return False, f"拼接失败：{exc}"
+
+    def deliver(self, out_path: str | Path | None = None) -> dict:
+        """最终交付：视频镜头拼接 + 音轨 + 完整性/音画校验 + 写任务报告。"""
+        from ..core import audio
+        from ..pipeline.video_task import VideoTaskState
+
+        done = [s for s in self.shots if s.status == "done" and s.output]
+        if not done:
+            raise WorkbenchError("没有可交付的已完成镜头；请先执行任务")
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        videos = self._video_shots()
+        video_paths = {s.output for s in videos}
+        images = [s.output for s in done if s.output not in video_paths]
+        result: dict = {"time": _now(), "images": images, "video": "", "spliced": False,
+                        "audio_kept": False, "verified": False, "message": "",
+                        "report_path": ""}
+        if videos:
+            target_out = (Path(out_path) if out_path else
+                          (self.out_dir / f"workbench_{self.project_id}.mp4"))
+            if target_out.parent == Path("."):
+                target_out = self.out_dir / target_out.name
+            tmp = target_out.with_name(target_out.stem + "_video_only.mp4")
+            ok, note = self._concat_videos([s.output for s in videos], tmp)
+            if not ok:
+                raise WorkbenchError(f"最终视频拼接失败：{note}")
+            result["spliced"] = len(videos) > 1
+            audio_note = "未合并音轨"
+            src_target = videos[0].target
+            if self.keep_audio and Path(src_target).is_file() and audio.available():
+                merged, detail = audio.mux_audio(str(tmp), str(src_target), str(target_out))
+                if merged:
+                    tmp.unlink(missing_ok=True)
+                    audio_note = detail
+                    result["audio_kept"] = True
+                else:
+                    shutil.move(str(tmp), str(target_out))
+                    audio_note = f"{detail}，已输出无声视频"
+            else:
+                shutil.move(str(tmp), str(target_out))
+            expect_frames = sum(max(1, int(s.end_frame) - int(s.start_frame)) for s in videos)
+            # 帧率优先用素材分析结果（与镜头规划一致），其次视频探测，最后默认 25fps
+            fps = 0.0
+            mat = next((t for t in self.targets if t.path == src_target), None)
+            if mat is not None and float(mat.fps or 0) > 0:
+                fps = float(mat.fps)
+            if fps <= 0:
+                try:
+                    from ..core import media
+
+                    info = media.probe(str(src_target)) or {}
+                    fps = float(info.get("fps") or 0.0)
+                except Exception as exc:  # 探测失败不阻断交付，按默认 25fps 校验
+                    self._event(f"源视频帧率探测失败，按 25fps 校验：{exc}", stage="deliver")
+            if fps <= 0:
+                fps = 25.0
+            ok_out, msg_out, out_info = VideoTaskState.validate_output(
+                target_out, expect_frames, fps, audio_seconds=0.0)
+            result.update({"video": str(target_out), "verified": bool(ok_out),
+                           "verify_message": msg_out, "audio_note": audio_note,
+                           "output_info": out_info, "frames_expected": expect_frames,
+                           "fps": fps})
+            result["message"] = f"{note}；{audio_note}；{msg_out}"
+            if not ok_out:
+                self.errors.append(f"交付校验未通过：{msg_out}")
+        else:
+            result["verified"] = True
+            result["message"] = "图片镜头结果已就绪"
+        result["consistency"] = self.consistency_report()
+        report_path = self.out_dir / f"workbench_{self.project_id}_report.json"
+        try:
+            report_path.write_text(json.dumps(self.report(), ensure_ascii=False, indent=2),
+                                   "utf-8")
+            result["report_path"] = str(report_path)
+        except OSError as exc:
+            self.errors.append(f"写入交付报告失败：{exc}")
+        self.delivery = result
+        self._set_stage("deliver" if result["verified"] else "blocked", result["message"])
+        return dict(result)
+
     def save(self, path: str | Path | None = None) -> str:
-        """保存项目（可继续编辑/续跑），写入采用临时文件 + 原子替换。"""
+        """保存项目：线程锁 + 唯一临时文件 + 原子替换 + 旧文件备份（.bak）。
+
+        失败抛 ``WorkbenchError``（带原因），绝不留下半个 JSON 覆盖正常项目。
+        """
         target = Path(path) if path else (self.project_path or
-                                          (self.out_dir / f"workbench_{self.name}.json"))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        self.updated = _now()
-        data = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
-        tmp = target.with_suffix(target.suffix + ".tmp")
-        tmp.write_text(data, "utf-8")
-        os.replace(tmp, target)
-        self.project_path = target
+                                          (self.out_dir / f"workbench_{self.project_id}.json"))
+        with self._save_lock:
+            tmp = target.with_name(
+                f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                self.updated = _now()
+                payload = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+                tmp.write_text(payload, "utf-8")
+                if target.exists():
+                    try:
+                        shutil.copyfile(target, target.with_suffix(target.suffix + ".bak"))
+                    except OSError as exc:  # 备份失败不阻断保存，但记录
+                        self._event(f"备份旧项目文件失败（继续保存）：{exc}",
+                                    stage=self.stage)
+                replace_with_retry(str(tmp), str(target))
+            except OSError as exc:
+                # 保存失败：清理临时文件，原项目文件保持不变
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
+                raise WorkbenchError(f"项目保存失败：{target}（{exc}）") from exc
+            self.project_path = target
+        self._event(f"项目已保存：{target.name}", stage=self.stage)
         return str(target)
 
     @classmethod
-    def load(cls, path: str | Path, **kwargs: Any) -> "Workbench":
+    def load_checked(cls, path: str | Path, **kwargs: Any) -> tuple["Workbench | None", str]:
+        """读取项目文件，损坏时返回明确中文错误（供界面提示 / 测试断言）。"""
         p = Path(path)
-        data = json.loads(p.read_text("utf-8"))
+        if not p.is_file():
+            return None, f"项目文件不存在：{p}"
+        try:
+            raw = p.read_text("utf-8")
+        except OSError as exc:
+            return None, f"项目文件无法读取：{p}（{exc}）"
+        try:
+            data = json.loads(raw)
+        except Exception as exc:
+            return None, f"项目文件损坏（JSON 无法解析）：{p}（{exc}）"
         if not isinstance(data, dict):
-            raise ValueError(f"项目文件格式不正确：{p}")
-        obj = cls.from_dict(data, **kwargs)
+            return None, f"项目文件格式不正确（顶层不是对象）：{p}"
+        if "shots" in data and not isinstance(data.get("shots"), list):
+            return None, f"项目文件内容不完整（shots 字段类型错误）：{p}"
+        try:
+            obj = cls.from_dict(data, **kwargs)
+        except Exception as exc:
+            return None, f"项目内容不完整：{p}（{exc}）"
         obj.project_path = p
+        return obj, ""
+
+    @classmethod
+    def load(cls, path: str | Path, **kwargs: Any) -> "Workbench":
+        obj, err = cls.load_checked(path, **kwargs)
+        if obj is None:
+            raise WorkbenchError(err)
         return obj
 
     def resume(self, progress: Callable[[int, str], None] | None = None) -> dict:
-        """继续执行未完成的项目：已完成的镜头不会重复处理。"""
+        """继续执行未完成的项目：已完成的镜头不会重复处理（素材变化会重新检查）。"""
         if not self.confirmed and self.shots:
             self.confirmed = True
+        self.reset_cancel()
+        self.refresh_materials()
         self._event("从项目文件继续执行", stage=self.stage)
         return self.execute(progress=progress)
 

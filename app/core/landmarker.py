@@ -20,6 +20,7 @@ import threading
 import numpy as np
 
 from .paths import MODELS_DIR
+from .error_log import note_swallowed
 
 MODEL_PATH = MODELS_DIR / "mediapipe" / "face_landmarker.task"
 
@@ -102,8 +103,8 @@ def reset() -> None:
         try:
             if _IMPL is not None:
                 _IMPL.close()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/landmarker.py:105 reset', exc)
         _IMPL = None
         _IMPL_ERROR = ""
         _IMPL_CHECKED = False

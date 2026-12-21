@@ -24,6 +24,7 @@ from .paths import LOGS_DIR
 from .secret_store import redact_secrets
 from .settings import settings
 from .task_state import JobStateStore, job_from_record
+from .error_log import note_swallowed
 
 MAX_CONCURRENT = 1
 
@@ -118,7 +119,12 @@ class JobScheduler(QObject):
 
     def _need(self, job: Job) -> dict:
         opts = self._opts.get(job.id) or JobOptions()
-        base_kind = "video" if job.kind in ("video", "ai_video") else "image"
+        # v6.3.2：AI 工作台任务按 payload.media 判定视频/图片需求（默认按视频）
+        if job.kind == "ai_workbench":
+            media = str(job.payload.get("media") or "video")
+            base_kind = "video" if media != "image" else "image"
+        else:
+            base_kind = "video" if job.kind in ("video", "ai_video") else "image"
         mem = 900.0
         if base_kind == "video":
             h = {"480p": 480, "720p": 720, "1080p": 1080}.get(opts.resolution, 1080)
@@ -192,7 +198,13 @@ class JobScheduler(QObject):
         job = Job(id=f"job_{uuid.uuid4().hex[:6]}", title=title, kind=kind,
                   scene_id=scene_id, status=TS.QUEUED, started=_now(),
                   message="等待调度", payload=dict(payload),
-                  priority=int(priority or 0))
+                  priority=int(priority or 0),
+                  # v6.3.2：统一任务中心关联（项目 / 镜头 / 阶段 / 引擎）
+                  project_id=str(payload.get("project_id") or ""),
+                  project_path=str(payload.get("project") or ""),
+                  shot_ids=[str(x) for x in (payload.get("shot_ids") or [])],
+                  stage=str(payload.get("stage") or ""),
+                  engine=str(payload.get("engine") or ""))
         self.jobs.append(job)
         self._opts[job.id] = opts
         self._insert_queue(job.id, job.priority)
@@ -445,7 +457,8 @@ class JobScheduler(QObject):
         job.error = ""
         job.message = "等待重新执行"
         job.finished = ""
-        self._record_history(job, "重新加入队列")
+        job.retries = int(getattr(job, "retries", 0) or 0) + 1
+        self._record_history(job, f"重新加入队列（第 {job.retries} 次重试）")
         if job_id not in self._queue:
             self._insert_queue(job_id, int(getattr(job, "priority", 0) or 0))
         self._queue_start(job)
@@ -506,6 +519,8 @@ class JobScheduler(QObject):
         job = self._find(job_id)
         if job:
             job.progress, job.message = pct, msg
+            if job.kind == "ai_workbench":
+                job.stage = str(msg)[:80]
             self._refresh_queue()
             self._persist()
             self.changed.emit()
@@ -523,7 +538,11 @@ class JobScheduler(QObject):
                                       if k in ("kind", "frames", "resolution", "seconds",
                                                "quality", "note", "output",
                                                "shots", "shot_stats",
-                                               "checkpoint_note", "task")}
+                                               "checkpoint_note", "task",
+                                               "project_id", "project", "report",
+                                               "delivered")}
+            if job.kind == "ai_workbench":
+                job.stage = "已完成"
             self._record_history(job, "任务完成")
             self.log.emit(f"[{job.finished}] 完成 {job.title} → {Path(job.output).name}")
             self._finish(job)
@@ -644,15 +663,15 @@ class JobScheduler(QObject):
             try:
                 if hasattr(w, "cancel"):
                     w.cancel()
-            except Exception:  # noqa: swallow 退出流程：单个 worker 取消失败不能阻塞其余清理
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/job_scheduler.py:665 JobScheduler.shutdown', exc)
         for w in workers:
             try:
                 w.quit()
-            except Exception:  # noqa: swallow 退出流程：同上
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/job_scheduler.py:670 JobScheduler.shutdown', exc)
         for w in workers:
             try:
                 w.wait(3000)
-            except Exception:  # noqa: swallow 退出流程：同上
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/job_scheduler.py:675 JobScheduler.shutdown', exc)

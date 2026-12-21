@@ -12,6 +12,7 @@ import shutil
 import subprocess
 
 from .atomic import replace_with_retry
+from .error_log import note_swallowed
 
 _CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 _cache: dict[str, str] = {}
@@ -66,8 +67,8 @@ def probe(path: str) -> dict:
             try:
                 h, m, s = raw.split(":")
                 info["duration"] = round(int(h) * 3600 + int(m) * 60 + float(s), 3)
-            except Exception:
-                pass  # 时长解析失败不影响音轨判断
+            except Exception as exc:
+                note_swallowed('app/core/audio.py:69 probe', exc)
             break
     return info
 

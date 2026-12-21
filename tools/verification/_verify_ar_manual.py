@@ -11,6 +11,7 @@ os.environ.pop("HCSP_HOME", None)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from app.core.error_log import note_swallowed
 
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -91,8 +92,8 @@ def main() -> int:
         try:
             data = json.loads(Path(res["pipeline"]).read_text(encoding="utf-8"))
             stages = {s.get("stage"): s.get("outputs") or {} for s in data.get("stages") or []}
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('tools/verification/_verify_ar_manual.py:94 main', exc)
     check("AR 多人图执行全部人脸（5/5）",
           int((stages.get("swap") or {}).get("faces") or 0) == 5,
           f"swap={stages.get('swap')}")
@@ -105,8 +106,8 @@ def main() -> int:
     try:
         if getattr(win, "project", None) is not None:
             win.project.dirty = False
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('tools/verification/_verify_ar_manual.py:108 main', exc)
     try:
         page = getattr(win, "page_ar", None)
         if page is not None:
@@ -115,19 +116,19 @@ def main() -> int:
                 if w is not None:
                     try:
                         w.quit()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        note_swallowed('tools/verification/_verify_ar_manual.py:118 main', exc)
                     try:
                         w.wait(5000)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        note_swallowed('tools/verification/_verify_ar_manual.py:122 main', exc)
                     setattr(page, attr, None)
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('tools/verification/_verify_ar_manual.py:125 main', exc)
     try:
         win.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('tools/verification/_verify_ar_manual.py:129 main', exc)
     return 0 if total == len(RESULTS) else 1
 
 

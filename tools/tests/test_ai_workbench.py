@@ -99,6 +99,11 @@ class RecordingExecutor:
 
 
 def build(tmp: Path, executor=None, generative=None, max_reworks: int = 1) -> Workbench:
+    for name in ("ref_a.jpg", "ref_b.png", "ref_video.mp4",
+                 "target_video.mp4", "target_image.jpg"):
+        p = tmp / name
+        if not p.exists():
+            p.write_bytes(b"fake-material")
     wb = Workbench(tmp, name="测试项目", executor=executor or RecordingExecutor(),
                    analyzer_ref=ref_analyzer, analyzer_target=target_analyzer,
                    generative_service=generative, max_reworks=max_reworks)

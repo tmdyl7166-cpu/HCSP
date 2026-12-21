@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import auth_config
+from .error_log import note_swallowed
 
 PRODUCT_ID = "nightspirit-ai-face-studio"
 LICENSE_VERSION = 1
@@ -62,8 +63,8 @@ def _totp_secret() -> bytes:
         try:
             padded = declared + "=" * ((8 - len(declared) % 8) % 8)
             return base64.b32decode(padded)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/licensing.py:65 _totp_secret', exc)
     raw = bytes.fromhex(auth_config.TOTP_SECRET_XOR_HEX)
     key = bytes.fromhex(auth_config.TOTP_SECRET_KEY_HEX)
     return bytes(b ^ key[i % len(key)] for i, b in enumerate(raw))
@@ -359,8 +360,8 @@ def _write_attempts(data: dict) -> None:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/licensing.py:362 _write_attempts', exc)
 
 
 def locked_seconds() -> int:
@@ -400,8 +401,8 @@ def clear_failures() -> None:
     """验证成功后清零失败计数（跨进程）。"""
     try:
         _attempts_file().unlink(missing_ok=True)
-    except OSError:
-        pass
+    except OSError as exc:
+        note_swallowed('app/core/licensing.py:403 clear_failures', exc)
 
 
 def clear_license() -> None:
@@ -410,8 +411,8 @@ def clear_license() -> None:
         try:
             path.unlink(missing_ok=True)
             path.with_suffix(".tmp").unlink(missing_ok=True)
-        except OSError:
-            pass
+        except OSError as exc:
+            note_swallowed('app/core/licensing.py:413 clear_license', exc)
 
 
 def delete_license_at(root: Path) -> None:
@@ -419,5 +420,5 @@ def delete_license_at(root: Path) -> None:
     for name in ("license.dat", "license.tmp", "first_run.pass"):
         try:
             (Path(root) / "Settings" / name).unlink(missing_ok=True)
-        except OSError:
-            pass
+        except OSError as exc:
+            note_swallowed('app/core/licensing.py:422 delete_license_at', exc)

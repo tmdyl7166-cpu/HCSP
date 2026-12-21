@@ -7,6 +7,7 @@ import shutil
 import time
 
 from .paths import APP_ROOT, CACHE_DIR, PROJECTS_DIR, TASK_STATE_FILE
+from .error_log import note_swallowed
 
 KEEP = {"demo", "obs_vcam", "models", "shots"}
 
@@ -72,8 +73,8 @@ def scan(force: bool = False) -> dict:
             try:
                 total += os.path.getsize(os.path.join(root, n))
                 files += 1
-            except OSError:
-                pass
+            except OSError as exc:
+                note_swallowed('app/core/cache.py:75 scan', exc)
     result = {"files": files, "bytes": total,
               "mb": round(total / 1048576, 1)}
     _scan_cache["t"] = now
@@ -136,8 +137,8 @@ def clean(days: int = 14, dry_run: bool = False, protect: set[str] | None = None
             if not os.listdir(root):
                 try:
                     os.rmdir(root)
-                except OSError:
-                    pass
+                except OSError as exc:
+                    note_swallowed('app/core/cache.py:139 clean', exc)
         # 清理后缓存统计已过期，立即失效，下次 scan 重新遍历
         _scan_cache["data"] = None
         _scan_cache["t"] = 0.0
@@ -193,8 +194,8 @@ def clean_artifacts(days: int = 7, dry_run: bool = False,
                 # 磁盘告急：不按天数等待，立即清掉全部 artifacts_*。
                 cutoff = None
                 forced_clean = True
-        except OSError:
-            pass
+        except OSError as exc:
+            note_swallowed('app/core/cache.py:196 clean_artifacts', exc)
 
     # 收集可续跑任务的 stamp，避免误删其 artifacts
     resumable_stamps = set()
@@ -202,8 +203,8 @@ def clean_artifacts(days: int = 7, dry_run: bool = False,
         for item in find_resumable(str(OUTPUTS_DIR)):
             if item.get("stamp"):
                 resumable_stamps.add(item["stamp"])
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/cache.py:205 clean_artifacts', exc)
 
     # 1) 清理 artifacts_* 目录下的旧分片/样本帧
     if OUTPUTS_DIR.exists():
@@ -256,14 +257,14 @@ def clean_artifacts(days: int = 7, dry_run: bool = False,
                         for d in subdirs:
                             try:
                                 os.rmdir(os.path.join(root_dir, d))
-                            except OSError:
-                                pass
+                            except OSError as exc:
+                                note_swallowed('app/core/cache.py:259 clean_artifacts', exc)
                     try:
                         os.rmdir(art_dir)
-                    except OSError:
-                        pass
-            except OSError:
-                pass
+                    except OSError as exc:
+                        note_swallowed('app/core/cache.py:263 clean_artifacts', exc)
+            except OSError as exc:
+                note_swallowed('app/core/cache.py:265 clean_artifacts', exc)
 
     # 2) 清理已标记 done 的 resume_*.json
     # 真实续跑台账由 assistant._state_path() 写在任务输出目录（OUTPUTS_DIR），

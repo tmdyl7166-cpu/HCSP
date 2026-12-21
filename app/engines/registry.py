@@ -12,6 +12,7 @@ from ..core import (identity, illumination_match, models, occlusion,
 from ..core.swap import (EngineStatus, SourceFace, SwapEngine, _face_mask, _pick_face)
 from .base import Engine, EngineError, EngineSpec, FuncEngine
 from .external import ExternalEngine, load_external_plugins
+from ..core.error_log import note_swallowed
 
 _ENGINE: SwapEngine | None = None
 
@@ -336,8 +337,8 @@ def _portrait_mask(image: np.ndarray, box=None) -> tuple[np.ndarray, bool]:
         seg = sam2_segmenter.segment_person(image, box, feather=0.0)
         if seg.get("mask") is not None:
             return seg["mask"], bool(seg.get("backend") == "ellipse")
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/engines/registry.py:339 _portrait_mask', exc)
     h, w = image.shape[:2]
     scale = min(1.0, _PORTRAIT_SIDE / float(max(h, w)))
     small = cv2.resize(image, (max(2, int(w * scale)), max(2, int(h * scale))),

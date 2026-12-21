@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .paths import SETTINGS_FILE, SETTINGS_DIR, ensure_dirs
+from .error_log import note_swallowed
 
 def _default_ort_threads() -> int:
     """v6.2.1：默认按物理核心数显式设置 ORT intra-op 线程（最多 6）。
@@ -28,8 +29,8 @@ def _default_ort_threads() -> int:
         cores = int(physical_cores() or 0)
         if cores > 0:
             return max(1, min(6, cores))
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/settings.py:31 _default_ort_threads', exc)
     return 0
 
 
@@ -395,8 +396,8 @@ class AppSettings:
                     bak = self._path.with_suffix(".json.bak")
                     try:
                         shutil.copy2(self._path, bak)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        note_swallowed('app/core/settings.py:398 AppSettings.save', exc)
                 tmp = self._path.with_suffix(".json.tmp")
                 with tmp.open("w", encoding="utf-8") as f:
                     json.dump(data, f, ensure_ascii=False, indent=2)

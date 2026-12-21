@@ -26,6 +26,7 @@ from .media_view import CanvasBox, FrameCanvas, compose_stage_frame, stage_dims
 from .pages import BasePage, page_header
 from .studio import StagePanel, StudioActionBar, StudioShell, rail_host
 from ..core.support import button_guard, require_model_ready
+from ..core.error_log import note_swallowed
 
 
 def _is_solid_placeholder(frame) -> bool:
@@ -370,8 +371,8 @@ class CameraPage(BasePage):
         raw = str(text or "")
         try:
             self.ai_hint.setText(raw)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/camera_page.py:373 CameraPage._set_ai_hint', exc)
         tip = self._ai_check_tip
         self.ai_check.setToolTip((tip + "\n" + raw).strip() if raw else tip)
 
@@ -402,8 +403,8 @@ class CameraPage(BasePage):
         if sc is not None:
             try:
                 sc.verticalScrollBar().setValue(0)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/camera_page.py:405 CameraPage.reset_scroll', exc)
 
     # ------------------------------------------------------------------ 设备
     def scan_devices(self) -> None:
@@ -723,8 +724,8 @@ class CameraPage(BasePage):
             try:
                 cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
                 cap.set(cv2.CAP_PROP_FPS, 30)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/camera_page.py:726 CameraPage.toggle', exc)
             self.status.setText("摄像头已打开")
         self.cap = cap
         self.start_btn.setText("关闭摄像头" if not self._video_mode else "停止播放")
@@ -871,8 +872,8 @@ class CameraPage(BasePage):
         try:
             self.target_view.set_frame(frame, "本地摄像头原始画面")
             self.target_thumb.set_frame(frame, "本地摄像头原始画面")
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/camera_page.py:874 CameraPage._show_local_preview', exc)
 
     def _show(self, frame, faces: int) -> None:
         self._last_frame = frame
@@ -900,13 +901,13 @@ class CameraPage(BasePage):
                 self.quality_preview.setText("实时质量预览：" + preview_text)
                 if mw is not None and hasattr(mw, "live_preview_label"):
                     mw.live_preview_label.setText(preview_text)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/camera_page.py:903 CameraPage._show', exc)
         elif mw is not None and hasattr(mw, "live_preview_label"):
             try:
                 mw.live_preview_label.setText("")
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/camera_page.py:908 CameraPage._show', exc)
         if self._writer is not None and staged is not None:
             self._writer.write(staged)
 
@@ -1134,7 +1135,7 @@ class CameraPage(BasePage):
         try:
             if self.cap is not None:
                 self.stop()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/camera_page.py:1137 CameraPage.hideEvent', exc)
         super().hideEvent(event)
 

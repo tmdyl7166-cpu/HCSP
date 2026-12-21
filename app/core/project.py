@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .paths import PROJECTS_DIR
+from .error_log import note_swallowed
 
 
 def now_str() -> str:
@@ -228,8 +229,8 @@ class Project:
             bak = path.with_suffix(path.suffix + ".bak")
             try:
                 shutil.copy2(path, bak)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/project.py:231 Project._atomic_write_json', exc)
         tmp = path.with_suffix(path.suffix + ".tmp")
         with tmp.open("w", encoding="utf-8") as f:
             json.dump(obj, f, ensure_ascii=False, indent=2)

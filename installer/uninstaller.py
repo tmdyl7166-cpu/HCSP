@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.core.error_log import note_swallowed
 from app.core import licensing  # noqa: E402
 from app.core.paths import APP_NAME, APP_VERSION  # noqa: E402
 
@@ -59,8 +60,8 @@ def _delete_tree(key_path: str) -> None:
                     break
                 _delete_tree(key_path + "\\" + sub)
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key_path)
-    except OSError:
-        pass
+    except OSError as exc:
+        note_swallowed('installer/uninstaller.py:62 _delete_tree', exc)
 
 
 def _remove(path: Path) -> None:
@@ -69,8 +70,8 @@ def _remove(path: Path) -> None:
             shutil.rmtree(path, ignore_errors=True)
         else:
             path.unlink(missing_ok=True)
-    except OSError:
-        pass
+    except OSError as exc:
+        note_swallowed('installer/uninstaller.py:72 _remove', exc)
 
 
 def _schedule_cleanup(target: Path, purge: bool) -> None:
@@ -144,8 +145,8 @@ def _protected_dirs() -> list[Path]:
             out.append(Path(value))
     try:
         out.append(_known_folder(0x0010))  # 桌面
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('installer/uninstaller.py:147 _protected_dirs', exc)
     # 源码仓库与其父目录：禁止把开发目录当成安装目录卸载
     out.append(ROOT)
     out.append(ROOT.parent)
@@ -238,8 +239,8 @@ def _remove_vcam_registration(target: Path | None = None) -> bool:
     for key_path in keys:
         try:
             _delete_tree(key_path)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('installer/uninstaller.py:241 _remove_vcam_registration', exc)
     return True
 
 

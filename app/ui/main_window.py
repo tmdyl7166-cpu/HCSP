@@ -39,6 +39,7 @@ from .ar_page import ArPage
 from .pages import OverviewPage, PersonsPage, ScenesPage, SourcesPage, TargetsPage
 from .pages_extra import (CameraPage, OutputsPage, SettingsPage, TasksPage, WorkspacePage)
 from .timeline import TimelineWidget
+from ..core.error_log import note_swallowed
 
 NAV = [
     ("overview", "项目概览"),
@@ -294,8 +295,8 @@ class MainWindow(QMainWindow):
             dy = avail.center().y() - frame.center().y()
             if dx or dy:
                 self.move(self.x() + dx, self.y() + dy)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/main_window.py:297 MainWindow._center_frame', exc)
 
     def _wire_screen_watch(self) -> None:
         app = QApplication.instance()
@@ -303,14 +304,14 @@ class MainWindow(QMainWindow):
             try:
                 app.screenAdded.connect(self._on_screens_changed)
                 app.screenRemoved.connect(self._on_screens_changed)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/main_window.py:306 MainWindow._wire_screen_watch', exc)
         scr = self.screen() or QGuiApplication.primaryScreen()
         if scr is not None:
             try:
                 scr.availableGeometryChanged.connect(self._on_screens_changed)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/main_window.py:312 MainWindow._wire_screen_watch', exc)
 
     def _on_screens_changed(self, *_args) -> None:
         if not hasattr(self, "_screen_timer"):
@@ -361,8 +362,8 @@ class MainWindow(QMainWindow):
                 y -= (fy + h + fm_h) - (avail.bottom() + 1)
             if (w, h, x, y) != (g.width(), g.height(), g.x(), g.y()):
                 self.setGeometry(x, y, w, h)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/main_window.py:364 MainWindow._ensure_on_screen', exc)
 
     def _save_geometry(self) -> None:
         try:
@@ -370,8 +371,8 @@ class MainWindow(QMainWindow):
             self.settings.set("ui_window_geo", f"{g.x()},{g.y()},{g.width()},{g.height()}")
             self.settings.set("ui_window_maximized", bool(self.isMaximized()))
             self.settings.set("ui_geo_version", T.WINDOW_GEO_VERSION)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/main_window.py:373 MainWindow._save_geometry', exc)
 
     # ------------------------------------------------------------------
     def _build(self) -> None:
@@ -657,6 +658,21 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, self._center_frame if self._geo_was_default
                                   else self._ensure_on_screen)
 
+    def _apply_nav_responsive(self) -> None:
+        """按窗口宽度即时切换侧栏折叠（便宜操作，决定页面可用宽度）。
+
+        v6.3.2：原先只在 80ms 防抖回调里更新，窗口尺寸剧变时（尤其窄屏 1024）
+        工作台会按“侧栏仍展开”的旧宽度算断点，导致本应 272px 的左栏被铺满。
+        这里把侧栏折叠改为 resize 时立即应用；密度等较重变化仍走防抖。
+        """
+        if bool(self.settings.get("ui_nav_manual", False)):
+            return
+        want_compact = self.width() < T.RESPONSIVE_COMPACT_W
+        if want_compact != bool(self._nav_compact):
+            self._nav_compact = want_compact
+            self.settings.set("ui_nav_compact", want_compact)
+            self._apply_nav_compact()
+
     def _apply_responsive_layout(self) -> None:
         """按实际窗口尺寸做自适应（窗口尺寸变化时调用，带 80ms 防抖）。
 
@@ -666,12 +682,7 @@ class MainWindow(QMainWindow):
         - 底部 Dock 默认隐藏，按需从状态栏按钮展开；
         - 页面高度驱动三档密度（舒适/紧凑/致密），下发给所有页面。
         """
-        if not bool(self.settings.get("ui_nav_manual", False)):
-            want_compact = self.width() < T.RESPONSIVE_COMPACT_W
-            if want_compact != bool(self._nav_compact):
-                self._nav_compact = want_compact
-                self.settings.set("ui_nav_compact", want_compact)
-                self._apply_nav_compact()
+        self._apply_nav_responsive()
         self._apply_inspector_state()
         self._apply_dock_state()
         density = T.density_for_height(max(1, self.stack.height()))
@@ -682,12 +693,14 @@ class MainWindow(QMainWindow):
                 if callable(fn):
                     try:
                         fn(density)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        note_swallowed('app/ui/main_window.py:695 MainWindow._apply_responsive_layout', exc)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         """窗口尺寸变化后防抖重排；只改布局方向/宽度，不重建页面控件。"""
         super().resizeEvent(event)
+        # 侧栏折叠立即生效，避免窄屏下工作台按旧可用宽度算错断点
+        self._apply_nav_responsive()
         if not hasattr(self, "_responsive_timer"):
             self._responsive_timer = QTimer(self)
             self._responsive_timer.setSingleShot(True)
@@ -946,8 +959,8 @@ class MainWindow(QMainWindow):
                 w.update()
             # 画面规格变化后，舞台的 minimumSizeHint 也可能变化
             self.stack.updateGeometry()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/main_window.py:961 MainWindow.refresh_media_windows', exc)
 
     def status_message(self, text: str) -> None:
         self.status_left.setText(text)
@@ -1033,8 +1046,8 @@ class MainWindow(QMainWindow):
         if callable(reset):
             try:
                 reset()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/main_window.py:1048 MainWindow._on_nav', exc)
         if hasattr(page, "refresh"):
             # 清除该页脏标记；延迟到下一个事件循环：先让页面立即显示，刷新不阻塞导航切换
             self._dirty_pages.discard(page)
@@ -1466,8 +1479,8 @@ class MainWindow(QMainWindow):
             if p is current:
                 try:
                     p.refresh()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed('app/ui/main_window.py:1481 MainWindow.refresh_all', exc)
             else:
                 self._dirty_pages.add(p)
         self._dirty_pages.discard(current)
@@ -1783,6 +1796,28 @@ class MainWindow(QMainWindow):
         self.preview.tabs.setCurrentIndex(2)
         self.navigate("workspace")
 
+    def open_task_target(self, job) -> bool:
+        """从任务中心定位 AI 工作台项目 / 镜头（v6.3.2）。
+
+        任务关联字段来自 Job（project_path / shot_ids / payload），打开后由
+        WorkbenchPanel 读取项目文件并选中镜头；项目不存在时给出明确提示。
+        """
+        payload = dict(getattr(job, "payload", None) or {})
+        path = str(getattr(job, "project_path", "") or payload.get("project") or "")
+        shot_ids = list(getattr(job, "shot_ids", None) or payload.get("shot_ids") or [])
+        shot_id = str(shot_ids[0]) if shot_ids else ""
+        if path and Path(path).is_file():
+            self.navigate("ai")
+            ok = bool(self.page_ai.open_workbench_project(path, shot_id=shot_id))
+            if ok:
+                self.status_message(
+                    f"已打开任务所属项目：{Path(path).name}"
+                    + (f" · 镜头 {shot_id}" if shot_id else ""))
+            return ok
+        if path:
+            self.status_message(f"项目文件不存在：{path}")
+        return False
+
     def open_path(self, path: str) -> None:
         p = Path(path)
         if p.is_dir():
@@ -1814,8 +1849,8 @@ class MainWindow(QMainWindow):
             if timer is not None:
                 try:
                     timer.stop()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed('app/ui/main_window.py:1851 MainWindow._stop_bg_workers', exc)
         workers = []
         for name in ("_health_worker", "_prewarm_worker"):
             w = getattr(self, name, None)
@@ -1840,20 +1875,20 @@ class MainWindow(QMainWindow):
             try:
                 if hasattr(w, "cancel"):
                     w.cancel()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/main_window.py:1877 MainWindow._stop_bg_workers', exc)
         for w in workers:
             try:
                 w.quit()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/main_window.py:1882 MainWindow._stop_bg_workers', exc)
         for w in workers:
             try:
                 if not w.wait(15000):
                     w.setParent(None)
                     _KEEP_ALIVE_THREADS.append(w)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/main_window.py:1889 MainWindow._stop_bg_workers', exc)
 
     # ------------------------------------------------------------------
     def _stop_ar_workers(self) -> None:
@@ -1876,13 +1911,13 @@ class MainWindow(QMainWindow):
         for attr, w in workers:
             try:
                 w.quit()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/main_window.py:1913 MainWindow._stop_ar_workers', exc)
         for attr, w in workers:
             try:
                 w.wait(5000)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/main_window.py:1918 MainWindow._stop_ar_workers', exc)
 
     # ------------------------------------------------------------------
     def closeEvent(self, event) -> None:  # noqa: N802
@@ -1903,6 +1938,6 @@ class MainWindow(QMainWindow):
         self.page_camera.stop()
         try:
             self.jobs.shutdown()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/main_window.py:1940 MainWindow.closeEvent', exc)
         event.accept()

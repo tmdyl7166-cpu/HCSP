@@ -13,6 +13,7 @@ import threading
 from functools import lru_cache
 
 from . import audio
+from .error_log import note_swallowed
 
 _CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -90,8 +91,8 @@ def probe() -> dict:
         # 避免在干净机器上把“缺少运行库”误判成“没有 GPU 加速”。
         try:
             import PySide6.QtCore  # noqa: F401
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/gpu.py:93 probe', exc)
         from .model_manager import _ensure_ort
         ort = _ensure_ort()
         info["ort_ok"] = True
@@ -141,8 +142,8 @@ def warm_async() -> None:
     def _worker() -> None:
         try:
             probe()          # 结果由 probe() 自行写入 _ready_info
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/gpu.py:144 warm_async._worker', exc)
 
     threading.Thread(target=_worker, name="gpu-warm", daemon=True).start()
 

@@ -26,6 +26,7 @@ from ..core import ai_presets, hardware, image_ai, model_download, models
 from ..core.settings import settings
 from .common import Pill, label
 from .model_download_dialog import start_analysis_install, start_local_model_download
+from ..core.error_log import note_swallowed
 
 
 class _TestWorker(QThread):
@@ -485,8 +486,8 @@ class ModelCenterDialog(QDialog):
         self._refresh_image_ai_rows()
         try:
             self.mw.page_ai.refresh()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/model_center.py:488 ModelCenterDialog._activate_api', exc)
 
     def _edit_endpoint(self, key: str) -> None:
         from .api_activation import open_endpoint_dialog
@@ -494,8 +495,8 @@ class ModelCenterDialog(QDialog):
             self._refresh_image_ai_rows()
             try:
                 self.mw.page_ai.refresh()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/model_center.py:497 ModelCenterDialog._edit_endpoint', exc)
 
     def _download_local(self, key: str) -> None:
         check = model_download.hardware_check(key)
@@ -514,8 +515,8 @@ class ModelCenterDialog(QDialog):
         self._refresh_image_ai_rows()
         try:
             self.mw.page_ai.refresh()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/model_center.py:517 ModelCenterDialog._download_local', exc)
 
     def _test_local(self) -> None:
         if self._worker and self._worker.isRunning():
@@ -542,7 +543,7 @@ class ModelCenterDialog(QDialog):
         if self._pull_worker and self._pull_worker.isRunning():
             try:
                 self._pull_worker.done.disconnect(self._on_pull_done)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/model_center.py:545 ModelCenterDialog.reject', exc)
             self._pull_worker.cancel()
         super().reject()

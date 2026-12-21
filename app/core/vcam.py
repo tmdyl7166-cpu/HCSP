@@ -18,6 +18,7 @@ from ctypes import wintypes
 
 import cv2
 import numpy as np
+from .error_log import note_swallowed
 
 SHARED_NAME = "OBSVirtualCamVideo"
 FILTER_GUID = "{A3FCE0F5-3493-419F-958A-ABA1250EC20B}"
@@ -175,8 +176,8 @@ class ObsSharedCam:
         if self._base and self._buf is not None:
             try:
                 self._state(_STATE_STOPPING)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/vcam.py:178 ObsSharedCam.close', exc)
         self._run = False
         th = self._thread
         if th is not None:
@@ -259,8 +260,8 @@ def publish_default_format(width: int, height: int, fps: int) -> None:
     try:
         with open(appdata_res_file(), "w", encoding="ascii") as f:
             f.write(f"{width}x{height}x{interval}")
-    except OSError:
-        pass
+    except OSError as exc:
+        note_swallowed('app/core/vcam.py:262 publish_default_format', exc)
 
 
 def registered() -> tuple[bool, str]:

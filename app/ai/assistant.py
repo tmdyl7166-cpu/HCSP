@@ -30,6 +30,7 @@ from ..pipeline import Ledger
 from ..engines import registry
 from . import diagnose, llama_cpp_client as ollama_client, planner, policy, replanner
 from .planner import MaterialFacts, Plan, PlanStep
+from ..core.error_log import note_swallowed
 
 Progress = Callable[[int, str], None]
 SEGMENT_FRAMES = 200   # 每 200 帧（25fps 约 8 秒）落一个分片，断点最坏丢一个分片
@@ -477,8 +478,8 @@ def _codeformer_installed() -> bool:
         spec = model_specs.active_restore_spec()
         if spec is not None and spec.family == "codeformer":
             return True
-    except Exception:  # noqa: swallow 能力探测：任一探测失败都按“未安装”处理，不影响主流程
-        pass
+    except Exception as exc:
+        note_swallowed('app/ai/assistant.py:480 _codeformer_installed', exc)
     try:
         from ..core.model_manager import manager as mm
 
@@ -486,14 +487,14 @@ def _codeformer_installed() -> bool:
             if "codeformer" in str(v.get("family") or "").lower() \
                     or "codeformer" in str(v.get("path") or "").lower():
                 return True
-    except Exception:  # noqa: swallow 同上：模型清单读取失败按未安装处理
-        pass
+    except Exception as exc:
+        note_swallowed('app/ai/assistant.py:489 _codeformer_installed', exc)
     try:
         for p in MODELS_DIR.glob("*codeformer*"):
             if p.is_file() and p.stat().st_size > 1024 * 1024:
                 return True
-    except Exception:  # noqa: swallow 同上：目录扫描失败按未安装处理
-        pass
+    except Exception as exc:
+        note_swallowed('app/ai/assistant.py:495 _codeformer_installed', exc)
     return False
 
 
@@ -546,8 +547,8 @@ def _restore_model_for(eng, model_name: str):
     finally:
         try:
             eng.set_restore_version(old)
-        except Exception:  # noqa: swallow 任务收尾恢复旧修复模型失败不应覆盖任务结果
-            pass
+        except Exception as exc:
+            note_swallowed('app/ai/assistant.py:549 _restore_model_for', exc)
 
 
 def _prepare_schedule(img: np.ndarray, det: dict, src: dict, facts: MaterialFacts,

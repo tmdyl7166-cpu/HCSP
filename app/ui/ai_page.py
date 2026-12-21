@@ -15,7 +15,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QPixmap
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDoubleSpinBox, QGridLayout,
                                QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy,
-                               QTabWidget, QToolButton, QVBoxLayout, QWidget)
+                               QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from ..ai import assistant, llama_cpp_client as ollama_client
 from ..core import image_ai, model_download, models
@@ -32,6 +32,8 @@ from .common import Card, DropCard, ElidedLabel, PathRow, Pill, label
 from .media_view import CanvasBox, FrameCanvas, PreviewArea
 from .pages import BasePage, page_header
 from .studio import StudioActionBar, StudioShell, rail_host
+from .workbench_panel import WorkbenchPanel
+from ..core.error_log import note_swallowed
 
 
 VIDEO_EXT = (".mp4", ".mov", ".mkv", ".avi", ".webm")
@@ -282,10 +284,18 @@ class AiPage(BasePage):
         self.btn_advanced.setFixedHeight(28)
         self.btn_advanced.setToolTip("打开右侧参数中心（高级参数）")
         self.btn_advanced.clicked.connect(lambda: self.mw._toggle_inspector())
+        # v6.3.2：AI 页面内置「AI 工作台」视图切换（多素材/多镜头/项目管理/任务中心联动）
+        self.btn_mode = QPushButton("工作台模式")
+        self.btn_mode.setObjectName("Ghost")
+        self.btn_mode.setCheckable(True)
+        self.btn_mode.setFixedHeight(28)
+        self.btn_mode.setToolTip("切换到 AI 工作台：多素材、多镜头计划、单镜头编辑、"
+                                 "项目保存恢复、任务中心联动")
+        self.btn_mode.toggled.connect(self._toggle_workbench)
         head = page_header(
             "AI 自动合成工作台",
             "① 素材 ② 描述 ③ AI 选择 ④ 方案 ⑤ 生成",
-            [self.ai_pill, self.btn_advanced])
+            [self.btn_mode, self.ai_pill, self.btn_advanced])
 
         rail, rail_lay = rail_host()
         self.rail = rail
@@ -723,7 +733,14 @@ class AiPage(BasePage):
                             right_min_width=T.STUDIO_RIGHT_MIN_W)
         self.shell = shell
         self.area = shell
-        self.v.addWidget(shell)
+        # v6.3.2：AI 页内置视图栈：0=原单任务工作台，1=AI 工作台（多镜头/项目管理）
+        self.view_stack = QStackedWidget()
+        self.view_stack.addWidget(shell)
+        self.workbench_panel = WorkbenchPanel(self.mw, self)
+        self.view_stack.addWidget(self.workbench_panel)
+        self.view_stack.setCurrentIndex(0)
+        self._wb_mode = False
+        self.v.addWidget(self.view_stack)
         self._apply_three_col(False)
 
         # 预览/结果都在中央舞台；左栏缩略图只做快速确认
@@ -768,8 +785,8 @@ class AiPage(BasePage):
         self._update_media_preview()
         try:
             self.mw.jobs.changed.connect(self._on_job_changed)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/ai_page.py:787 AiPage.build', exc)
 
     @staticmethod
     def _engine_tooltip(d: dict) -> str:
@@ -808,8 +825,8 @@ class AiPage(BasePage):
             self.shell.right_scroll.setVisible(True)
             try:
                 self.rail_tabs.setTabVisible(1, False)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/ai_page.py:827 AiPage._apply_three_col', exc)
         else:
             if host_lay.indexOf(body) >= 0:
                 host_lay.removeWidget(body)
@@ -818,8 +835,42 @@ class AiPage(BasePage):
             self.shell.right_scroll.setVisible(False)
             try:
                 self.rail_tabs.setTabVisible(1, True)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/ui/ai_page.py:837 AiPage._apply_three_col', exc)
+
+    # ------------------------------------------------------------------
+    # v6.3.2：单任务视图 <-> AI 工作台视图
+    # ------------------------------------------------------------------
+    def _toggle_workbench(self, on: bool) -> None:
+        self._wb_mode = bool(on)
+        stack = getattr(self, "view_stack", None)
+        if stack is not None:
+            stack.setCurrentIndex(1 if self._wb_mode else 0)
+        if self._wb_mode and getattr(self, "workbench_panel", None) is not None:
+            self.workbench_panel.refresh()
+        if hasattr(self, "btn_mode"):
+            self.btn_mode.setText("返回单任务模式" if self._wb_mode else "工作台模式")
+
+    def show_workbench(self) -> None:
+        """切换到 AI 工作台视图（供任务中心定位项目时调用）。"""
+        if hasattr(self, "btn_mode"):
+            self.btn_mode.setChecked(True)
+        else:
+            self._toggle_workbench(True)
+
+    def show_single(self) -> None:
+        if hasattr(self, "btn_mode"):
+            self.btn_mode.setChecked(False)
+        else:
+            self._toggle_workbench(False)
+
+    def open_workbench_project(self, path: str, shot_id: str = "") -> bool:
+        """在 AI 工作台中打开指定项目（并可选选中某个镜头）。"""
+        self.show_workbench()
+        panel = getattr(self, "workbench_panel", None)
+        if panel is None:
+            return False
+        return bool(panel.open_project(path, shot_id=shot_id))
 
     def apply_density(self, density: str) -> None:
         m = T.density_metrics(density)
@@ -832,8 +883,12 @@ class AiPage(BasePage):
             if box is not None:
                 box.set_thumb_size(*th)
         pad_v, pad_h = m["card_pad"]
+        # v6.3.2：致密档（窗口高 < 600）把卡片内间距从 4 收到 2。
+        # 1024×640 下「AI 与方案」两张卡片合计可省约 24px，左栏不再出现 11px 纵向滚动；
+        # 舒适/紧凑档保持原间距不变。
+        card_gap = 2 if density == "dense" else (int(m["gap"]) // 2 or 6)
         for card in self.findChildren(Card):
-            card.apply_density(pad_v, pad_h, int(m["gap"]) // 2 or 6)
+            card.apply_density(pad_v, pad_h, card_gap)
         for lay in (getattr(self, "input_lay", None), getattr(self, "ai_tab_lay", None),
                     getattr(self, "right_lay", None)):
             if lay is not None:
@@ -859,8 +914,8 @@ class AiPage(BasePage):
             if sc is not None:
                 try:
                     sc.verticalScrollBar().setValue(0)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed('app/ui/ai_page.py:916 AiPage.reset_scroll', exc)
 
     def _show_text_dialog(self, title: str, widget: QPlainTextEdit) -> None:
         """弹窗查看技术参数/执行日志；关闭后把控件放回隐藏容器，避免被销毁。"""
@@ -1050,8 +1105,8 @@ class AiPage(BasePage):
             sc.set_param("face", "similarity_threshold", float(self.spin_threshold.value()))
             sc.set_param("blend", "feather", float(self.spin_feather.value()))
             self.mw.mark_dirty()
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/ai_page.py:1107 AiPage._sync_spins_to_scene', exc)
 
     def _load_spins_from_scene(self) -> None:
         sc = getattr(self.mw, "scene", None)
@@ -1061,8 +1116,8 @@ class AiPage(BasePage):
             self._loading_spins = True
             self.spin_threshold.setValue(float(sc.param("face", "similarity_threshold", 0.45)))
             self.spin_feather.setValue(float(sc.param("blend", "feather", 0.22)))
-        except (TypeError, ValueError):
-            pass
+        except (TypeError, ValueError) as exc:
+            note_swallowed('app/ui/ai_page.py:1118 AiPage._load_spins_from_scene', exc)
         finally:
             self._loading_spins = False
 
@@ -1238,10 +1293,12 @@ class AiPage(BasePage):
                 value = pick(self.row_target.value(), tgt)
                 if value and value != self.row_target.value():
                     self.row_target.set_value(value)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/ui/ai_page.py:1295 AiPage._fill_rows_from_scene', exc)
 
     def refresh(self) -> None:
+        if getattr(self, "_wb_mode", False) and getattr(self, "workbench_panel", None):
+            self.workbench_panel.refresh()
         self._fill_rows_from_scene()
         self._load_spins_from_scene()
         self._refresh_ai_pill()
@@ -1688,14 +1745,14 @@ class AiPage(BasePage):
         self.plan_human.setText("\n".join(f"{k}：{v}" for k, v in lines))
         try:
             self.spin_threshold.setValue(float(plan.get("threshold") or 0.45))
-        except (TypeError, ValueError):
-            pass
+        except (TypeError, ValueError) as exc:
+            note_swallowed('app/ui/ai_page.py:1747 AiPage._on_preview', exc)
         for s in plan.get("steps") or []:
             if s.get("engine") in ("swap_faces", "blend_fusion"):
                 try:
                     self.spin_feather.setValue(float((s.get("params") or {}).get("feather") or 0.22))
-                except (TypeError, ValueError):
-                    pass
+                except (TypeError, ValueError) as exc:
+                    note_swallowed('app/ui/ai_page.py:1753 AiPage._on_preview', exc)
                 break
         self._lock_inputs(False)
         self._handle_questions(res)

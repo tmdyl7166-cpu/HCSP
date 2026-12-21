@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import cache, models, resources
 from .paths import APP_ROOT, HEALTH_LOG, OUTPUTS_DIR
+from .error_log import note_swallowed
 
 _last_log = 0.0
 _last_cpu = (0, 0, 0)
@@ -38,8 +39,8 @@ def _memory() -> dict:
             avail = st.ullAvailPhys / 1048576
             return {"total_mb": round(total, 0), "available_mb": round(avail, 0),
                     "percent": float(st.dwMemoryLoad)}
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/health.py:41 _memory', exc)
     avail = resources.available_mb()
     return {"total_mb": 0.0, "available_mb": round(avail, 0),
             "percent": 0.0 if avail <= 0 else 100.0}
@@ -152,8 +153,8 @@ def log(snap: dict, min_interval: float = 30.0) -> None:
                                 "mem": (snap.get("memory") or {}).get("percent"),
                                 "disk": snap.get("disk_free_gb"),
                                 "queue": snap.get("queue")}, ensure_ascii=False) + "\n")
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/health.py:155 log', exc)
 
 
 def latest() -> dict:

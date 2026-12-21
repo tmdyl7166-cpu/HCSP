@@ -33,6 +33,7 @@ import numpy as np
 
 from . import audio
 from .paths import LOGS_DIR
+from .error_log import note_swallowed
 
 _CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -86,8 +87,8 @@ def usable() -> bool:
         for path in (tmp, err_path):
             try:
                 os.remove(path)
-            except OSError:
-                pass
+            except OSError as exc:
+                note_swallowed('app/core/video_write.py:89 usable', exc)
 
 
 def _close_stderr(proc: subprocess.Popen) -> None:
@@ -95,8 +96,8 @@ def _close_stderr(proc: subprocess.Popen) -> None:
     if handle is not None:
         try:
             handle.close()
-        except OSError:
-            pass
+        except OSError as exc:
+            note_swallowed('app/core/video_write.py:98 _close_stderr', exc)
         proc._hcsp_stderr = None
 
 
@@ -168,8 +169,8 @@ class FFmpegWriter:
         try:
             if proc.stdin and not proc.stdin.closed:
                 proc.stdin.close()
-        except OSError:
-            pass
+        except OSError as exc:
+            note_swallowed('app/core/video_write.py:171 FFmpegWriter.release', exc)
         rc = None
         try:
             rc = proc.wait(timeout=180)
@@ -182,15 +183,15 @@ class FFmpegWriter:
             # 半成品绝不能留下：否则会被当成有效分片拼进成片
             try:
                 os.remove(self.path)
-            except OSError:
-                pass
+            except OSError as exc:
+                note_swallowed('app/core/video_write.py:185 FFmpegWriter.release', exc)
             raise RuntimeError(f"视频编码失败（ffmpeg rc={rc}，已丢弃半成品）：{tail}")
         # 成功时删掉空/无用的 stderr 文件；失败时保留给用户反馈
         try:
             if os.path.getsize(self._err_path) == 0:
                 os.remove(self._err_path)
-        except OSError:
-            pass
+        except OSError as exc:
+            note_swallowed('app/core/video_write.py:192 FFmpegWriter.release', exc)
 
     # ---- 内部 ----
     def _tail(self, limit: int = 400) -> str:
@@ -210,8 +211,8 @@ class FFmpegWriter:
                 self._proc.kill()
             if self._proc is not None:
                 _close_stderr(self._proc)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/video_write.py:213 FFmpegWriter.__del__', exc)
 
 
 class CvWriter:
@@ -252,8 +253,8 @@ def open_writer(path: str, fps: float, size: tuple[int, int]):
             try:
                 from .support import log
                 log(f"ffmpeg 写入器启动失败，已改用 OpenCV/mp4v：{exc}")
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/video_write.py:255 open_writer', exc)
     writer = CvWriter(path, fps or 25.0, (w, h))
     if not writer.isOpened():
         raise RuntimeError("视频写入失败（编码器不可用）")

@@ -29,6 +29,7 @@ from typing import Any, Iterator
 import numpy as np
 
 from .paths import LOGS_DIR
+from .error_log import note_swallowed
 
 
 class _FILETIME(ctypes.Structure):
@@ -79,8 +80,8 @@ class _ResourceProbe:
                 if d_total > 0:
                     self._cpu_pct = max(0.0, min(100.0, (d_total - d_idle) / d_total * 100.0))
             self._cpu_last = (idle_s, total_s)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/performance_monitor.py:82 _ResourceProbe.cpu_percent', exc)
         return self._cpu_pct
 
     def process_rss_mb(self) -> float:
@@ -105,8 +106,8 @@ class _ResourceProbe:
             handle = ctypes.windll.kernel32.GetCurrentProcess()
             if psapi.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
                 self._rss_mb = float(pmc.WorkingSetSize) / (1024.0 * 1024.0)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/performance_monitor.py:108 _ResourceProbe.process_rss_mb', exc)
         return self._rss_mb
 
     def gpu_memory_mb(self) -> float:
@@ -119,8 +120,8 @@ class _ResourceProbe:
                 capture_output=True, text=True, timeout=2)
             if out.returncode == 0 and out.stdout.strip():
                 self._gpu_mb = float(out.stdout.strip().splitlines()[0])
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/performance_monitor.py:122 _ResourceProbe.gpu_memory_mb', exc)
         return self._gpu_mb
 
     def slow_refresh(self) -> None:
@@ -329,8 +330,8 @@ class PerformanceMonitor:
         if flush:
             try:
                 self.flush()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/performance_monitor.py:332 PerformanceMonitor.stop', exc)
         self._thread = None
 
     # ------------------------------------------------------------------

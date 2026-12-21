@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .paths import MODELS_DIR, RESOURCES_DIR
+from .error_log import note_swallowed
 
 LICENSE_MANIFEST_PATH = MODELS_DIR / "manifest.json"
 # 随包内置的许可清单（只读资源）：安装目录没有 manifest.json 时回退到它，
@@ -66,8 +67,8 @@ def _active_path(item: ModelItem) -> Path:
         p = manager.active_path(item.key)
         if p and p.exists():
             return p
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/models.py:69 _active_path', exc)
     return item.path
 
 
@@ -246,8 +247,8 @@ def _expected_size(item: ModelItem) -> int:
         size = int(entry.get("size") or 0)
         if size > 0:
             return size
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/models.py:249 _expected_size', exc)
     return int(item.expect)
 
 
@@ -275,8 +276,8 @@ def inventory() -> list[dict]:
         rows = manager.inventory()
         if len(rows) == len(MODEL_ITEMS):
             return [_with_license(row) for row in rows]
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/models.py:278 inventory', exc)
     out = []
     for m in MODEL_ITEMS:
         out.append(_with_license({
@@ -421,7 +422,7 @@ def verify_models(record_first: bool = True) -> list[dict]:
             tmp = CHECKSUM_PATH.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), "utf-8")
             tmp.replace(CHECKSUM_PATH)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/models.py:424 verify_models', exc)
     return results
 

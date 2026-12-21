@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
+from .error_log import note_swallowed
 
 
 def _clamp(value: float, lo: float, hi: float) -> float:
@@ -176,8 +177,8 @@ def _skin_stat_weights(tgt: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, bool
         skin_cnt = float((sw > 0.2).sum())
         if skin_cnt >= 128.0 and skin_cnt >= base_cnt * 0.20:
             return sw, True
-    except Exception:
-        pass
+    except Exception as exc:
+        note_swallowed('app/core/illumination_match.py:179 _skin_stat_weights', exc)
     return w, False
 
 

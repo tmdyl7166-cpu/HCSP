@@ -21,6 +21,7 @@ from .atomic import replace_with_retry
 from .jobs import Job, JobOptions
 from .paths import TASK_STATE_FILE
 from .task_status import ACTIVE, TERMINAL  # noqa: F401  （统一状态定义，保留旧导出）
+from .error_log import note_swallowed
 
 _ACTIVE_SET = set(ACTIVE)
 _TERMINAL_SET = set(TERMINAL)
@@ -60,6 +61,13 @@ def job_to_record(job: Job, opts: JobOptions | None = None) -> dict:
         "started_ts": float(getattr(job, "started_ts", 0.0) or 0.0),
         "finished_ts": float(getattr(job, "finished_ts", 0.0) or 0.0),
         "history": _json_safe((getattr(job, "history", None) or [])[-50:]),
+        # v6.3.2：任务中心与 AI 工作台项目/镜头的关联随任务持久化
+        "project_id": str(getattr(job, "project_id", "") or ""),
+        "project_path": str(getattr(job, "project_path", "") or ""),
+        "shot_ids": [str(x) for x in (getattr(job, "shot_ids", None) or [])][:64],
+        "stage": str(getattr(job, "stage", "") or ""),
+        "engine": str(getattr(job, "engine", "") or ""),
+        "retries": int(getattr(job, "retries", 0) or 0),
     }
     if opts is not None:
         record["options"] = options_to_dict(opts)
@@ -80,7 +88,13 @@ def job_from_record(record: dict) -> tuple[Job, JobOptions]:
         duration=float(record.get("duration") or 0.0),
         started_ts=float(record.get("started_ts") or 0.0),
         finished_ts=float(record.get("finished_ts") or 0.0),
-        history=[dict(x) for x in history if isinstance(x, dict)])
+        history=[dict(x) for x in history if isinstance(x, dict)],
+        project_id=str(record.get("project_id") or ""),
+        project_path=str(record.get("project_path") or ""),
+        shot_ids=[str(x) for x in (record.get("shot_ids") or [])],
+        stage=str(record.get("stage") or ""),
+        engine=str(record.get("engine") or ""),
+        retries=int(record.get("retries") or 0))
     return job, options_from_dict(record.get("options") or {})
 
 
@@ -130,5 +144,5 @@ class JobStateStore:
             try:
                 self.path.write_text(json.dumps({"schema": 1, "jobs": rows},
                                                 ensure_ascii=False, indent=2), "utf-8")
-            except Exception:  # noqa: swallow 归档失败不影响启动（下次持久化会重写该文件）
-                pass
+            except Exception as exc:
+                note_swallowed('app/core/task_state.py:146 JobStateStore.archive_interrupted', exc)

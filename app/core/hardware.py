@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from .gpu import probe as gpu_probe
+from .error_log import note_swallowed
 
 _CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -62,8 +63,8 @@ def physical_cores() -> int:
                         offset += size
                     if cores > 0:
                         return cores
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/hardware.py:65 physical_cores', exc)
     elif os.name == "posix":
         try:
             pairs: set[tuple[str, str]] = set()
@@ -84,8 +85,8 @@ def physical_cores() -> int:
                 pairs.add((phys, core))
             if pairs:
                 return len(pairs)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/hardware.py:87 physical_cores', exc)
     return logical
 
 
@@ -112,23 +113,23 @@ def total_memory_gb() -> float:
             st.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
                 return round(st.ullTotalPhys / 1073741824, 1)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/hardware.py:115 total_memory_gb', exc)
     if sys_platform() == "linux":
         try:
             for line in open("/proc/meminfo", "r", encoding="utf-8"):
                 if line.startswith("MemTotal:"):
                     return round(int(line.split()[1]) / 1048576, 1)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/hardware.py:122 total_memory_gb', exc)
     if sys_platform() == "darwin":
         try:
             out = subprocess.run(
                 ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True,
                 timeout=2, creationflags=_CREATE_NO_WINDOW)
             return round(int((out.stdout or "0").strip()) / 1073741824, 1)
-        except Exception:
-            pass
+        except Exception as exc:
+            note_swallowed('app/core/hardware.py:130 total_memory_gb', exc)
     return 0.0
 
 

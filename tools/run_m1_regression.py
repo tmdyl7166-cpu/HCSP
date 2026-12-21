@@ -15,6 +15,10 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+from app.core.error_log import note_swallowed
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_DIR = ROOT / "Cache" / "m1_regression"
@@ -56,8 +60,8 @@ def machine_load() -> dict:
         import psutil
         return {"cpu_percent": psutil.cpu_percent(interval=1.0),
                 "memory_percent": psutil.virtual_memory().percent}
-    except ImportError:
-        pass
+    except ImportError as exc:
+        note_swallowed('tools/run_m1_regression.py:59 machine_load', exc)
     except Exception as exc:
         return {"probe_error": str(exc)}
     if os.name == "nt":

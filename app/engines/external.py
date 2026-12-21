@@ -42,6 +42,7 @@ import numpy as np
 
 from ..core.paths import CACHE_DIR, MODELS_DIR
 from .base import Engine, EngineError, EngineSpec
+from ..core.error_log import note_swallowed
 
 EXTERNAL_DIR = MODELS_DIR / "external"
 EXTERNAL_MANIFEST = EXTERNAL_DIR / "plugins.json"
@@ -211,8 +212,8 @@ class ExternalEngine(Engine):
                 extra = json.loads(rj.read_text("utf-8"))
                 if isinstance(extra, dict):
                     result.update(extra)
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed('app/engines/external.py:214 ExternalEngine.run', exc)
         if result.get("image") is None:
             raise EngineError(self.spec.id, "外部插件写出的是无法读取的图片")
         return result
