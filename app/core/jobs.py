@@ -28,6 +28,7 @@ from ..pipeline.video_task import (
     VideoTaskState,
 )
 from ..pipeline.video_task import cleanup as cleanup_task_state
+from ..pipeline.video_task import cleanup_segments as cleanup_segment_files
 
 FFMPEG = audio.ffmpeg_exe()
 
@@ -52,6 +53,16 @@ class Job:
     payload: dict[str, Any] = field(default_factory=dict)
     note: str = ""
     priority: int = 0               # v6.3.0：数值越大越先执行（同优先级保持 FIFO）
+    # v6.3.1：任务耗时与历史记录（任务页展示 / 通用任务管理）
+    duration: float = 0.0           # 已完成任务的耗时（秒）
+    started_ts: float = 0.0         # 开始执行的 unix 时间戳
+    finished_ts: float = 0.0
+    history: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def kind_label(self) -> str:
+        return {"image": "图片", "video": "视频", "camera": "摄像头",
+                "ai_image": "AI 图片", "ai_video": "AI 视频"}.get(self.kind, self.kind)
 
     def to_row(self) -> list[str]:
         return [self.title, self.kind_label, self.status, f"{self.progress}%",
@@ -107,6 +118,7 @@ class _Worker(QThread):
         self.job = job
         self.opts = opts
         self._cancel = False
+        self._last_ckpt = 0.0
 
     def cancel(self) -> None:
         self._cancel = True
@@ -124,14 +136,15 @@ class _Worker(QThread):
                 return
             self.done.emit(self.job.id, result)
         except Exception as exc:
+            log_note = ""
             try:
                 LOGS_DIR.mkdir(parents=True, exist_ok=True)
                 with open(LOGS_DIR / "jobs.log", "a", encoding="utf-8") as f:
                     f.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {self.job.title}\n")
                     f.write(traceback.format_exc())
-            except Exception:
-                pass
-            self.fail.emit(self.job.id, str(exc))
+            except Exception as log_exc:  # 日志写不进去不能掩盖真正的任务错误
+                log_note = f"（写 jobs.log 失败：{type(log_exc).__name__}）"
+            self.fail.emit(self.job.id, str(exc) + log_note)
 
     # ---------- 图片 ----------
     def _run_image(self) -> dict:
@@ -226,6 +239,59 @@ class _Worker(QThread):
             return False, "分段合并失败：没有可写入的帧"
         return True, f"逐帧重编码合并 {n} 帧（{len(paths)} 段）"
 
+    def _encode_segment(self, src: str, seg_path: Path, seg_start: int, seg_end: int,
+                        f0: int, step: int, size: tuple[int, int], out_fps: float,
+                        task: VideoTaskState, ckpt_path: Path, src_face,
+                        engine, t_start: float, total: int) -> tuple[int, int]:
+        """编码单个分段（续跑/局部返工的最小单位），返回 (写入帧数, 换脸帧数)。"""
+        w, h = size
+        cap, read_idx = self._open_at(str(src), seg_start)
+        writer = video_write.open_writer(str(seg_path), out_fps, size)
+        if not writer.isOpened():
+            cap.release()
+            raise RuntimeError("视频编码器初始化失败")
+        seg_written = 0
+        swapped = 0
+        try:
+            while read_idx < seg_end and not self._cancel:
+                ok, frame = cap.read()
+                if not ok or frame is None:
+                    break
+                if read_idx >= seg_start and (read_idx - f0) % step == 0:
+                    if (frame.shape[1], frame.shape[0]) != (w, h):
+                        frame = cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA)
+                    if src_face is not None:
+                        targets = None
+                        if not self.opts.swap_all:
+                            found = engine.detect(frame, max_side=960)
+                            targets = [found[0].box] if found else []
+                            if not targets:
+                                targets = None
+                        frame, n = engine.swap(frame, src_face, targets,
+                                               restore=self.opts.restore,
+                                               color=self.opts.color,
+                                               feather=self.opts.feather)
+                        swapped += 1 if n else 0
+                    writer.write(frame)
+                    seg_written += 1
+                read_idx += 1
+                if seg_written and seg_written % 5 == 0:
+                    done_total = task.frames_done + seg_written
+                    pct = int(done_total * 90 / max(1, total))
+                    spent = time.time() - t_start
+                    eta = spent / max(1, done_total) * max(0, total - done_total)
+                    extra = f" · 预计剩余 {eta:.0f}s" if src_face is not None else ""
+                    self.tick.emit(self.job.id, min(92, pct),
+                                   f"已处理 {done_total}/{total} 帧{extra}")
+                    now = time.time()
+                    if now - self._last_ckpt > 2.0:
+                        self._last_ckpt = now
+                        task.save(ckpt_path)
+        finally:
+            writer.release()
+            cap.release()
+        return seg_written, swapped
+
     def _run_video(self) -> dict:
         p = self.job.payload
         src = p["target"]
@@ -268,18 +334,34 @@ class _Worker(QThread):
         seg_root.mkdir(parents=True, exist_ok=True)
         params = {k: getattr(self.opts, k, None) for k in RESUME_PARAM_KEYS}
         ckpt_path = VideoTaskState.path_for(out_path)
+        input_sig = VideoTaskState.input_signature_of(src)
         task: VideoTaskState | None = None
+        checkpoint_note = ""
         if bool(getattr(self.opts, "resume", False)) and VideoTaskState.exists(ckpt_path):
-            loaded = VideoTaskState.load(ckpt_path)
-            if loaded is not None and loaded.matches(str(src), str(out_path), params):
+            loaded, ckpt_err = VideoTaskState.load_checked(ckpt_path)
+            if loaded is None:
+                # 断点文件损坏：明确报错，绝不静默覆盖或假装能续跑
+                raise RuntimeError(f"续跑失败：{ckpt_err}。请删除该断点文件后重新开始任务")
+            if loaded.matches(str(src), str(out_path), params,
+                              input_signature=input_sig):
                 task = loaded
+            else:
+                # 输入素材或任务参数已变化：旧断点作废，清掉旧分段避免拼进新成片
+                checkpoint_note = "输入素材或任务参数已变化，旧断点已作废并重新开始"
+                cleanup_segment_files(seg_root)
+                seg_root.mkdir(parents=True, exist_ok=True)
+                cleanup_task_state(ckpt_path)
         resumed = task is not None
         if task is None:
             task = VideoTaskState(task_id=f"video_{uuid.uuid4().hex[:8]}",
                                   input_path=str(src), output_path=str(out_path),
                                   params=params, model_version=self._model_version())
+        task.input_signature = input_sig
+        if checkpoint_note:
+            task.record_error("checkpoint", checkpoint_note)
         task.frames_total = total
-        task.mark(STAGE_PROCESS, "按已完成分段续跑" if resumed else "开始分段处理")
+        task.mark(STAGE_PROCESS, "按已完成分段续跑" if resumed else
+                  (checkpoint_note or "开始分段处理"))
         task.save(ckpt_path)
 
         engine = _get_engine(p)
@@ -294,8 +376,9 @@ class _Worker(QThread):
         n_seg = max(1, (total + seg_frames - 1) // seg_frames)
         seg_paths: list[str] = []
         t_start = time.time()
-        last_ckpt = 0.0
+        self._last_ckpt = 0.0
         try:
+            max_seg_attempts = 2      # 镜头级独立返工：失败段最多重跑 1 次
             for si in range(n_seg):
                 seg_start = f0 + si * seg_frames
                 seg_end = min(f1, seg_start + seg_frames)
@@ -307,66 +390,64 @@ class _Worker(QThread):
                         seg_paths.append(seg.path)
                         written += int(seg.frames or 0)
                         continue
+                    task.record_error("segment",
+                                      f"第 {si + 1} 段复用校验失败，改为重新处理")
                 if self._cancel:
                     break
-                cap.release()
-                cap, read_idx = self._open_at(str(src), seg_start)
-                writer = video_write.open_writer(str(seg_path), out_fps, (w, h))
-                if not writer.isOpened():
-                    task.segment_failed(si, "视频编码器初始化失败")
-                    task.save(ckpt_path)
-                    raise RuntimeError("视频编码器初始化失败")
+                seg_t0 = time.time()
                 seg_written = 0
-                try:
-                    while read_idx < seg_end and not self._cancel:
-                        ok, frame = cap.read()
-                        if not ok or frame is None:
-                            break
-                        if read_idx >= seg_start and (read_idx - f0) % step == 0:
-                            if (frame.shape[1], frame.shape[0]) != (w, h):
-                                frame = cv2.resize(frame, (w, h),
-                                                   interpolation=cv2.INTER_AREA)
-                            if src_face is not None:
-                                targets = None
-                                if not self.opts.swap_all:
-                                    found = engine.detect(frame, max_side=960)
-                                    targets = [found[0].box] if found else []
-                                    if not targets:
-                                        targets = None
-                                frame, n = engine.swap(frame, src_face, targets,
-                                                       restore=self.opts.restore,
-                                                       color=self.opts.color,
-                                                       feather=self.opts.feather)
-                                swapped_frames += 1 if n else 0
-                            writer.write(frame)
-                            seg_written += 1
-                        read_idx += 1
-                        if seg_written and seg_written % 5 == 0:
-                            done_total = task.frames_done + seg_written
-                            pct = int(done_total * 90 / total)
-                            spent = time.time() - t_start
-                            eta = spent / max(1, done_total) * max(0, total - done_total)
-                            extra = f" · 预计剩余 {eta:.0f}s" if src_face is not None else ""
-                            self.tick.emit(self.job.id, min(92, pct),
-                                           f"已处理 {done_total}/{total} 帧{extra}")
-                            now = time.time()
-                            if now - last_ckpt > 2.0:
-                                last_ckpt = now
-                                task.save(ckpt_path)
-                finally:
-                    writer.release()
+                seg_swapped = 0
+                ok_seg = False
+                why = ""
+                attempt = 0
+                for attempt in range(1, max_seg_attempts + 1):
+                    task.segment_started(si)
+                    try:
+                        seg_written, seg_swapped = self._encode_segment(
+                            str(src), seg_path, seg_start, seg_end, f0, step, (w, h),
+                            out_fps, task, ckpt_path, src_face, engine, t_start, total)
+                    except RuntimeError as exc:
+                        task.segment_failed(si, str(exc))
+                        task.save(ckpt_path)
+                        raise
+                    if self._cancel:
+                        break
+                    if seg_written <= 0:
+                        ok_seg, why = False, "没有可输出的视频帧"
+                    else:
+                        ok_seg, why = VideoTaskState.validate_segment(seg_path, seg_written)
+                    if ok_seg:
+                        break
+                    task.segment_failed(si, why)
+                    task.record_error("segment", f"第 {si + 1} 段：{why}")
+                    task.save(ckpt_path)
+                    if attempt < max_seg_attempts:
+                        # 只重跑这一段（其它已完成分段不动），并记录镜头级返工
+                        task.rework_segment(si, f"分段校验未通过：{why}")
+                        task.save(ckpt_path)
+                        continue
+                    raise RuntimeError(f"第 {si + 1} 段校验未通过：{why}")
                 if self._cancel:
                     break
-                if seg_written <= 0:
-                    task.segment_failed(si, "没有可输出的视频帧")
-                    task.save(ckpt_path)
-                    raise RuntimeError(f"第 {si + 1} 段没有可输出的视频帧")
-                ok_seg, why = VideoTaskState.validate_segment(seg_path, seg_written)
-                if not ok_seg:
-                    task.segment_failed(si, why)
-                    task.save(ckpt_path)
-                    raise RuntimeError(f"第 {si + 1} 段校验未通过：{why}")
-                task.segment_done(si, str(seg_path), seg_written)
+                swapped_frames += seg_swapped
+                seg_seconds = time.time() - seg_t0
+                expected = max(1, int(round((seg_end - seg_start) / max(1, step))))
+                quality = {
+                    "frames": int(seg_written),
+                    "expected_frames": expected,
+                    "fps": round(float(out_fps), 2),
+                    "duration_s": round(float(seg_written) / max(1.0, float(out_fps)), 3),
+                    "attempt": int(attempt),
+                }
+                try:
+                    quality["file_size"] = int(seg_path.stat().st_size)
+                except OSError:
+                    quality["file_size"] = 0
+                coverage = min(1.0, float(seg_written) / float(expected))
+                score = round(0.6 * coverage
+                              + 0.4 * (1.0 if quality["file_size"] > 0 else 0.0), 4)
+                task.segment_done(si, str(seg_path), seg_written, quality=quality,
+                                  score=score, seconds=seg_seconds)
                 task.save(ckpt_path)
                 seg_paths.append(str(seg_path))
                 written += seg_written
@@ -376,10 +457,12 @@ class _Worker(QThread):
         if self._cancel:
             # 取消也保存断点：已完成分段保留，下次带 resume=True 可继续
             task.mark(STAGE_CANCELLED, "任务被取消，已完成分段已保留")
+            task.record_error("cancel", "任务被用户取消；已完成分段与断点已保留")
             task.save(ckpt_path)
             raise RuntimeError("任务已取消")
         if written == 0 or not seg_paths:
             task.mark(STAGE_FAILED, "没有可输出的视频帧")
+            task.record_error("process", "没有可输出的视频帧")
             task.save(ckpt_path)
             raise RuntimeError("没有可输出的视频帧")
 
@@ -390,6 +473,7 @@ class _Worker(QThread):
         merged_ok, merge_note = self._concat_segments(seg_paths, tmp, out_fps, (w, h))
         if not merged_ok:
             task.mark(STAGE_FAILED, merge_note)
+            task.record_error("merge", merge_note)
             task.save(ckpt_path)
             raise RuntimeError(f"分段合并失败：{merge_note}")
 
@@ -412,23 +496,28 @@ class _Worker(QThread):
 
         task.mark(STAGE_VERIFY, "输出校验")
         self.tick.emit(self.job.id, 98, "输出校验")
+        # 全片处理且合并了原音轨时，把原片时长作为音频时长参与音画一致性校验
+        audio_seconds = 0.0
+        if task.audio_kept and start_s <= 0.01 and abs(end_s - float(info.duration)) <= 0.05:
+            audio_seconds = float(info.duration)
         ok_out, msg_out, out_info = VideoTaskState.validate_output(
-            out_path, written, out_fps)
+            out_path, written, out_fps, audio_seconds=audio_seconds)
         task.record_quality({"output_valid": ok_out, "output_message": msg_out,
                              **out_info})
         task.output = str(out_path)
         if not ok_out:
             task.mark(STAGE_FAILED, msg_out)
+            task.record_error("verify", msg_out)
             task.save(ckpt_path)
+            # 失败保留分段与断点，便于排查/续跑；不删除任何中间产物
             raise RuntimeError(f"输出校验未通过：{msg_out}")
         task.mark(STAGE_DONE, msg_out)
         task.save(ckpt_path)
         # 成片已校验通过：清理分段与断点，避免 Outputs 目录堆积中间文件
-        try:
-            shutil.rmtree(seg_root, ignore_errors=True)
-            cleanup_task_state(ckpt_path)
-        except Exception:
-            pass
+        cleaned = cleanup_segment_files(seg_root)
+        cleanup_task_state(ckpt_path)
+        if not cleaned:
+            task.record_error("cleanup", f"分段目录未能完全清理：{seg_root}")
 
         self.tick.emit(self.job.id, 100, "完成")
         swap_note = ""
@@ -440,6 +529,10 @@ class _Worker(QThread):
                 "resolution": f"{w}×{h}", "fps": round(out_fps, 2),
                 "swap": bool(src_face is not None),
                 "note": (swap_note + "；" if swap_note else "") + audio_note,
+                # v6.3.1：镜头级执行报告 + 断点说明（供任务页与报告展示）
+                "shots": task.shots_report(),
+                "shot_stats": task.shot_stats(),
+                "checkpoint_note": checkpoint_note,
                 "task": task.summary()}
 
 

@@ -124,5 +124,90 @@ class AssistantShotSyncTest(unittest.TestCase):
         self.assertEqual(state["shots"][0]["rework_count"], 1)
 
 
+    # ------------------------------------------------------------------
+    # v6.3.1：镜头级独立需求/参数、返工历史、评分与镜头表保真
+    # ------------------------------------------------------------------
+    def test_per_shot_requirement_and_params(self):
+        plan = ShotPlan.from_segments(segments())
+        self.assertTrue(plan.set_requirement("shot_0001", "只换主角",
+                                             {"threshold": 0.6, "restore": True}))
+        self.assertTrue(plan.set_requirement("shot_0002", "全部换脸",
+                                             {"threshold": 0.45, "restore": False}))
+        self.assertEqual(plan.by_index(1).requirement, "只换主角")
+        self.assertEqual(plan.by_index(2).requirement, "全部换脸")
+        self.assertEqual(plan.by_index(1).params["threshold"], 0.6)
+        self.assertEqual(plan.by_index(2).params["threshold"], 0.45)
+        self.assertEqual(plan.by_index(3).params, {}, "未设置的镜头不受影响")
+        self.assertFalse(plan.set_requirement("shot_9999", "x"))
+
+    def test_rework_history_score_and_stats(self):
+        plan = ShotPlan.from_segments(segments())
+        plan.record_quality("shot_0001", {"verdict": "pass"}, score=0.92)
+        plan.record_quality("shot_0002", {"verdict": "retry"}, score=0.41)
+        plan.record_rework("shot_0002", "身份相似度偏低")
+        plan.record_rework("shot_0002", "边缘生硬")
+        shot = plan.by_index(2)
+        self.assertEqual(shot.rework_count, 2)
+        self.assertEqual(len(shot.rework_history), 2)
+        self.assertEqual(shot.rework_history[0]["attempt"], 1)
+        self.assertEqual(shot.score, 0.41)
+        stats = plan.stats()
+        self.assertEqual(stats["avg_score"], round((0.92 + 0.41) / 2, 4))
+        self.assertEqual(stats["rework_total"], 2)
+        # 成功标记时清掉旧的失败原因
+        plan.mark("shot_0003", "failed", error="编码失败")
+        self.assertEqual(plan.by_index(3).error, "编码失败")
+        plan.mark("shot_0003", "done", output="seg_0003.mp4")
+        self.assertEqual(plan.by_index(3).error, "")
+
+    def test_preserve_from_keeps_quality_and_rework(self):
+        old = ShotPlan.from_segments(segments())
+        old.set_requirement("shot_0001", "只换主角", {"threshold": 0.6})
+        old.record_quality("shot_0001", {"verdict": "pass"}, score=0.88)
+        old.record_rework("shot_0002", "分片返工")
+        rebuilt = ShotPlan.from_segments(segments())
+        self.assertEqual(rebuilt.preserve_from(old), 3)
+        self.assertEqual(rebuilt.by_index(1).quality["verdict"], "pass")
+        self.assertEqual(rebuilt.by_index(1).score, 0.88)
+        self.assertEqual(rebuilt.by_index(1).requirement, "只换主角")
+        self.assertEqual(rebuilt.by_index(1).params["threshold"], 0.6)
+        self.assertEqual(rebuilt.by_index(2).rework_count, 1)
+        self.assertEqual(len(rebuilt.by_index(2).rework_history), 1)
+        self.assertEqual(rebuilt.preserve_from(None), 0)
+
+    def test_from_segments_keeps_segment_level_fields(self):
+        segs = [{"index": 1, "start": 0, "end": 50, "frames": 50, "path": "a.mp4",
+                 "quality": {"frames": 50, "fps": 25.0}, "score": 0.95,
+                 "rework_count": 2, "attempts": 3, "status": "done",
+                 "requirement": "镜头单独要求", "params": {"feather": 0.3}},
+                {"index": 2, "start": 50, "end": 90, "frames": 40, "path": "",
+                 "status": "failed", "error": "编码失败"}]
+        plan = ShotPlan.from_segments(segs)
+        first = plan.by_index(1)
+        self.assertEqual(first.score, 0.95)
+        self.assertEqual(first.rework_count, 2)
+        self.assertEqual(first.requirement, "镜头单独要求")
+        self.assertEqual(first.params["feather"], 0.3)
+        second = plan.by_index(2)
+        self.assertEqual(second.status, "failed")
+        self.assertEqual(second.error, "编码失败")
+
+    def test_split_shot_renumbers_and_keeps_params(self):
+        plan = ShotPlan.from_segments(segments())
+        plan.set_requirement("shot_0002", "全部换脸", {"threshold": 0.5})
+        created = plan.split(2, 150)
+        self.assertEqual(len(created), 2)
+        self.assertEqual(len(plan.shots), 4)
+        self.assertEqual([s.index for s in plan.shots], [1, 2, 3, 4])
+        self.assertEqual([s.id for s in plan.shots],
+                         ["shot_0001", "shot_0002", "shot_0003", "shot_0004"])
+        self.assertEqual(plan.by_index(2).end_frame, 150)
+        self.assertEqual(plan.by_index(3).start_frame, 150)
+        self.assertEqual(plan.by_index(3).end_frame, 200)
+        self.assertEqual(plan.by_index(2).requirement, "全部换脸")
+        self.assertEqual(plan.by_index(3).params["threshold"], 0.5)
+        self.assertEqual(plan.split(1, 999), [], "超出范围的拆分必须被拒绝")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

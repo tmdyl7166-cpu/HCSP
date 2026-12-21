@@ -38,6 +38,9 @@ jobs:
       - name: Static check
         run: python -m tools.static_check
 
+      - name: Report consistency gate (static facts)
+        run: python -m tools.verify_reports
+
       - name: Unit tests
         run: python -m tools.test_runner --suite unit
 

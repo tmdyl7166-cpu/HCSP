@@ -190,6 +190,146 @@ class TrackingStateMachineTest(unittest.TestCase):
         self.assertGreaterEqual(cfg.redetect_every, 1)
         self.assertTrue(0.05 <= cfg.min_confidence <= 0.95)
         self.assertGreater(cfg.max_lost_frames, cfg.hold_frames)
+        self.assertGreaterEqual(cfg.low_conf_patience, 1)
+        self.assertGreaterEqual(cfg.max_reidentify_rounds, 1)
+
+    # ------------------------------------------------------------------
+    # v6.3.1：恢复稳定性增强
+    # ------------------------------------------------------------------
+    def test_low_confidence_does_not_contaminate_box_and_landmark(self):
+        """低置信度帧只衰减置信度，不允许抖动框覆盖最后一次可信观测。"""
+        m = machine()
+        m.update([face((10, 10, 100, 100), score=0.9)], frame_index=1)
+        good_box = m.tracks()[0].box
+        good_lm = m.tracks()[0].landmark.copy()
+        reasons: set[str] = set()
+        for i in range(2, 5):
+            upd = m.update([face((60, 60, 100, 100), score=0.15)], frame_index=i)
+            reasons |= {r["code"] for r in upd.reasons}
+        self.assertEqual(m.tracks()[0].box, good_box, "低置信度观测不得覆盖可信框")
+        np.testing.assert_allclose(m.tracks()[0].landmark, good_lm)
+        self.assertGreaterEqual(upd.low_confidence_skipped, 1)
+        self.assertIn("low_confidence", reasons)
+        self.assertGreaterEqual(m.reason_counts.get("low_confidence", 0), 1)
+
+    def test_low_confidence_patience_moves_track_to_hold(self):
+        """连续低置信度超过容忍帧数 → 转入保持/重检，不再参与换脸。"""
+        m = machine()
+        m.config.low_conf_patience = 2
+        m.update([face((10, 10, 100, 100), score=0.9)], frame_index=1)
+        for i in range(2, 5):
+            upd = m.update([face((10, 10, 100, 100), score=0.1)], frame_index=i)
+        self.assertFalse(m.tracks()[0].state.active)
+        self.assertGreaterEqual(m.stats["low_confidence_holds"], 1)
+        self.assertEqual(upd.active, [])
+        self.assertIn("low_confidence_hold", m.reason_counts)
+
+    def test_rapid_movement_uses_velocity_prediction(self):
+        """人脸连续快速移动后短暂丢失，再按原速度出现，应命中同一轨迹。"""
+        m = machine()
+        m.config.max_lost_frames = 40
+        m.config.hold_frames = 4
+        m.update([face((10, 10, 100, 100))], frame_index=1)
+        m.update([face((60, 10, 100, 100))], frame_index=2)
+        m.update([face((110, 10, 100, 100))], frame_index=3)
+        tid = m.tracks()[0].id
+        self.assertNotEqual(m.tracks()[0].velocity[0], 0.0)
+        m.update([], frame_index=4)
+        upd = m.update([face((160, 10, 100, 100))], frame_index=5)
+        self.assertEqual(upd.fresh_ids, [tid])
+        self.assertIn("rapid_motion", m.reason_counts)
+
+    def test_side_profile_geometry_shape_fallback(self):
+        """快速转头/侧脸：IoU 很低但关键点相对几何连续，应能确认恢复。"""
+        m = machine()
+        m.update([face((10, 10, 100, 100))], frame_index=1)
+        m.update([], frame_index=2)
+        warped = face((14, 10, 70, 100), score=0.8)
+        upd = m.update([warped], frame_index=3)
+        self.assertIs(upd.state, TrackingState.RECOVERED)
+        self.assertGreaterEqual(m.stats["geometry_recoveries"], 1)
+
+
+    def test_identity_mismatch_dropped_after_max_rounds(self):
+        """连续拒绝达到上限后丢弃旧轨迹，新目标独立成轨（不残留过期身份）。"""
+        m = machine()
+        m.config.max_reidentify_rounds = 2
+        m.config.max_tracks = 1          # 不允许立刻为新目标建轨，逼出“连续拒绝→丢弃”
+        m.matcher = lambda *a, **k: 0.1
+        m.update([face((10, 10, 100, 100))], frame_index=1)
+        old_id = m.tracks()[0].id
+        m.update([], frame_index=2)
+        upd1 = m.update([face((12, 12, 100, 100))], frame_index=3)   # 第 1 次拒绝
+        self.assertEqual(upd1.identity_rejected, 1)
+        upd2 = m.update([face((12, 12, 100, 100))], frame_index=4)   # 第 2 次 → 丢弃
+        self.assertGreaterEqual(m.stats["identity_drops"], 1)
+        self.assertIn(old_id, upd2.expired_ids)
+        self.assertNotEqual(m.tracks()[0].id, old_id)
+        self.assertIn("identity_dropped", m.reason_counts)
+
+    def test_expired_ids_and_cleanup(self):
+        m = machine()
+        m.config.max_lost_frames = 4
+        m.update([face((10, 10, 100, 100))], frame_index=1)
+        expired: list[int] = []
+        for i in range(2, 2 + m.config.max_lost_frames + 1):
+            expired += m.update([], frame_index=i).expired_ids
+        self.assertEqual(expired, [1])
+        self.assertIn("track_timeout", m.reason_counts)
+        m.update([face((10, 10, 100, 100))], frame_index=30)
+        m.update([face((300, 10, 100, 100))], frame_index=31)
+        self.assertEqual(len(m.tracks()), 2)
+        removed = m.cleanup(keep_ids=[m.tracks()[0].id])
+        self.assertEqual(len(removed), 1)
+        self.assertEqual(len(m.tracks()), 1)
+        self.assertEqual(m.snapshot()["reasons"].get("track_timeout"), 1)
+
+    def test_matcher_receives_track_id(self):
+        """matcher 能拿到 track_id，用于按轨迹取最后一次可信参考帧。"""
+        seen: list = []
+
+        def matcher(prev_lm, new_lm, prev_box, new_box, track_id=None):
+            seen.append(track_id)
+            return 0.99
+
+        m = machine()
+        m.matcher = matcher
+        m.update([face((10, 10, 100, 100))], frame_index=1)
+        m.update([], frame_index=2)
+        m.update([face((12, 12, 100, 100))], frame_index=3)
+        self.assertEqual(seen, [1])
+
+    def test_legacy_four_arg_matcher_still_supported(self):
+        m = machine()
+        m.matcher = lambda prev_lm, new_lm, prev_box, new_box: 0.95
+        m.update([face((10, 10, 100, 100))], frame_index=1)
+        m.update([], frame_index=2)
+        upd = m.update([face((12, 12, 100, 100))], frame_index=3)
+        self.assertEqual(upd.fresh_ids, [1])
+        self.assertIn("recovered", m.reason_counts)
+
+    def test_recovered_track_clears_old_velocity_and_reject_rounds(self):
+        m = machine()
+        m.matcher = lambda *a, **k: 0.9
+        m.update([face((10, 10, 100, 100))], frame_index=1)
+        m.update([face((30, 10, 100, 100))], frame_index=2)
+        m.update([face((50, 10, 100, 100))], frame_index=3)
+        self.assertNotEqual(m.tracks()[0].velocity[0], 0.0)
+        m.update([], frame_index=4)
+        m.update([face((55, 10, 100, 100))], frame_index=5)
+        track = m.tracks()[0]
+        self.assertEqual(track.velocity, (0.0, 0.0))
+        self.assertEqual(track.reject_rounds, 0)
+        self.assertEqual(track.low_conf_streak, 0)
+        self.assertIs(track.state, TrackingState.RECOVERED)
+
+    def test_snapshot_exposes_structured_reasons(self):
+        m = machine()
+        m.update([face((10, 10, 100, 100))], frame_index=1)
+        m.update([], frame_index=2)
+        snap = m.snapshot()
+        self.assertIn("reasons", snap)
+        self.assertGreaterEqual(snap["reasons"].get("new_track", 0), 1)
 
 
 if __name__ == "__main__":

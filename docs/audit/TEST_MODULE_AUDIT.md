@@ -1,5 +1,12 @@
 # 测试模块审计（TEST_MODULE_AUDIT）
 
+> **v6.3.1 更新**：本文件主体为 v6.3.0 基线审计。v6.3.1 新增
+> `test_realtime_liveswapper / test_task_ui / test_ai_workbench / test_security`，
+> 扩充 `test_tracking_fsm / test_video_task / test_shot_plan / test_task_manager`，
+> 总测试项 61 → 65；测试运行器新增分级（T1/T2）、超时重试、超时独立统计与测试项登记；
+> 新增报告一致性门禁 `tools/verify_reports.py`；结果与说明见 `reports/test_summary.md`、
+> `docs/development/TESTING_STRATEGY.md` 与 `FINAL_AUDIT_REPORT.md` §8。
+
 **范围**：`tools/`（约 100 个脚本）+ `tools/tests/`（v6.3.0 新增）+ `tools/verification/`
 
 ---

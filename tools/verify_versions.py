@@ -49,6 +49,18 @@ def check() -> list[str]:
     else:
         if f"v{version}" not in html:
             problems.append(f"功能说明书缺少 v{version}")
+    # v6.3.1：README / 发布说明的版本号也必须与 APP_VERSION 一致
+    for name in ("README.md", "发布说明.md"):
+        path = ROOT / name
+        try:
+            text = path.read_text("utf-8-sig")
+        except OSError as exc:
+            problems.append(f"{name} 读取失败：{exc}")
+            continue
+        if f"v{version}" not in text:
+            problems.append(f"{name} 缺少 v{version}")
+        if file_version not in text:
+            problems.append(f"{name} 缺少文件版本号 {file_version}")
     return problems
 
 

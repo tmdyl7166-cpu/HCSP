@@ -55,6 +55,11 @@ def job_to_record(job: Job, opts: JobOptions | None = None) -> dict:
         "payload": _json_safe(job.payload), "note": job.note,
         # v6.3.0：优先级随任务一起持久化，重启后仍按原优先级排队
         "priority": int(getattr(job, "priority", 0) or 0),
+        # v6.3.1：耗时与历史记录随任务保存，重启后任务页仍可查看
+        "duration": round(float(getattr(job, "duration", 0.0) or 0.0), 3),
+        "started_ts": float(getattr(job, "started_ts", 0.0) or 0.0),
+        "finished_ts": float(getattr(job, "finished_ts", 0.0) or 0.0),
+        "history": _json_safe((getattr(job, "history", None) or [])[-50:]),
     }
     if opts is not None:
         record["options"] = options_to_dict(opts)
@@ -62,6 +67,7 @@ def job_to_record(job: Job, opts: JobOptions | None = None) -> dict:
 
 
 def job_from_record(record: dict) -> tuple[Job, JobOptions]:
+    history = record.get("history") or []
     job = Job(
         id=str(record.get("id") or ""), title=str(record.get("title") or ""),
         kind=str(record.get("kind") or "image"), scene_id=str(record.get("scene_id") or ""),
@@ -70,7 +76,11 @@ def job_from_record(record: dict) -> tuple[Job, JobOptions]:
         error=str(record.get("error") or ""), started=str(record.get("started") or ""),
         finished=str(record.get("finished") or ""), payload=dict(record.get("payload") or {}),
         note=str(record.get("note") or ""),
-        priority=int(record.get("priority") or 0))
+        priority=int(record.get("priority") or 0),
+        duration=float(record.get("duration") or 0.0),
+        started_ts=float(record.get("started_ts") or 0.0),
+        finished_ts=float(record.get("finished_ts") or 0.0),
+        history=[dict(x) for x in history if isinstance(x, dict)])
     return job, options_from_dict(record.get("options") or {})
 
 
@@ -120,5 +130,5 @@ class JobStateStore:
             try:
                 self.path.write_text(json.dumps({"schema": 1, "jobs": rows},
                                                 ensure_ascii=False, indent=2), "utf-8")
-            except Exception:
+            except Exception:  # noqa: swallow 归档失败不影响启动（下次持久化会重写该文件）
                 pass

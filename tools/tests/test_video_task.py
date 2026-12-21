@@ -205,5 +205,136 @@ class VideoPipelineTest(unittest.TestCase):
         self.assertFalse(out.exists(), "取消的任务不应留下半成品成片")
 
 
+    # ------------------------------------------------------------------
+    # v6.3.1：镜头级状态/质量/返工、断点校验、音画一致性与清理
+    # ------------------------------------------------------------------
+    def test_resume_rejects_corrupted_checkpoint_with_clear_error(self):
+        out = self.tmp / "broken.mp4"
+        ckpt = VideoTaskState.path_for(out)
+        ckpt.write_text("{ not json", "utf-8")
+        loaded, err = VideoTaskState.load_checked(ckpt)
+        self.assertIsNone(loaded)
+        self.assertIn("损坏", err)
+        with self.assertRaises(RuntimeError) as ctx:
+            self._run(out, segment_frames=10, resume=True)
+        self.assertIn("断点文件损坏", str(ctx.exception))
+        self.assertTrue(ckpt.exists(), "损坏的断点不应被静默覆盖")
+
+    def test_resume_rejects_changed_input_material(self):
+        out = self.tmp / "sig.mp4"
+        seg_root = out.with_name(out.stem + "_segments")
+        seg_root.mkdir(parents=True, exist_ok=True)
+        seg0 = seg_root / "seg_0000.mp4"
+        make_clip(seg0, frames=10, fps=10.0)
+        other = self.tmp / "other.mp4"
+        make_clip(other, frames=30, fps=10.0)
+        state = VideoTaskState(task_id="sig_old", input_path=str(self.src),
+                               output_path=str(out),
+                               params={"segment_frames": 10})
+        state.input_signature = VideoTaskState.input_signature_of(other)
+        state.ensure_segment(0, 0, 10)
+        state.segment_done(0, str(seg0), 10)
+        state.mark(STAGE_CANCELLED, "上次取消")
+        state.save(VideoTaskState.path_for(out))
+
+        result = self._run(out, segment_frames=10, resume=True)
+        self.assertEqual(result["task"]["stage"], STAGE_DONE)
+        self.assertNotEqual(result["task"]["task_id"], "sig_old",
+                            "素材指纹变化后旧断点必须作废")
+        self.assertIn("作废", result.get("checkpoint_note", ""))
+        self.assertEqual(result["task"]["input_signature"]["size"],
+                         VideoTaskState.input_signature_of(self.src)["size"])
+
+    def test_shot_level_report_and_quality(self):
+        out = self.tmp / "shots.mp4"
+        result = self._run(out, segment_frames=10)
+        shots = result["shots"]
+        self.assertEqual(len(shots), 3)
+        for shot in shots:
+            self.assertEqual(shot["status"], "done")
+            self.assertGreater(shot["score"], 0.0)
+            self.assertLessEqual(shot["score"], 1.0)
+            self.assertEqual(shot["quality"]["frames"], shot["frames"])
+            self.assertIn("seconds", shot)
+            self.assertEqual(shot["error"], "")
+        stats = result["shot_stats"]
+        self.assertEqual(stats["total"], 3)
+        self.assertEqual(stats["done"], 3)
+        self.assertEqual(stats["failed"], 0)
+        self.assertGreater(stats["avg_score"], 0.9)
+
+    def test_failed_segment_is_reworked_independently(self):
+        from unittest import mock
+
+        out = self.tmp / "rework.mp4"
+        job = Job(id="job_rework", title="返工测试", kind="video",
+                  payload={"target": str(self.src), "out": str(out)})
+        worker = _Worker(job, JobOptions(engine_mode="passthrough", keep_audio=False,
+                                         segment_frames=10))
+        real = worker._encode_segment
+        calls = {"n": 0}
+
+        def flaky(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                Path(args[1]).write_bytes(b"broken-segment")   # 第 1 次故意写坏
+                return 1, 0
+            return real(*args, **kwargs)
+
+        with mock.patch.object(worker, "_encode_segment", side_effect=flaky):
+            result = worker._run_video()
+        self.assertEqual(result["task"]["stage"], STAGE_DONE)
+        self.assertEqual(len(result["shots"]), 3)
+        self.assertEqual(result["shots"][0]["rework_count"], 1)
+        self.assertEqual(result["shots"][1]["rework_count"], 0)
+        self.assertEqual(result["shots"][2]["rework_count"], 0)
+        self.assertGreaterEqual(result["task"]["rework_count"], 1)
+        self.assertGreaterEqual(calls["n"], 4, "失败段应单独重跑一次")
+
+    def test_failure_keeps_recovery_data(self):
+        from unittest import mock
+
+        out = self.tmp / "fail.mp4"
+        job = Job(id="job_fail", title="失败测试", kind="video",
+                  payload={"target": str(self.src), "out": str(out)})
+        worker = _Worker(job, JobOptions(engine_mode="passthrough", keep_audio=False,
+                                         segment_frames=10))
+        with mock.patch.object(worker, "_concat_segments",
+                               return_value=(False, "模拟合并失败")):
+            with self.assertRaises(RuntimeError) as ctx:
+                worker._run_video()
+        self.assertIn("合并失败", str(ctx.exception))
+        ckpt = VideoTaskState.path_for(out)
+        self.assertTrue(ckpt.exists(), "任务失败必须保留断点数据")
+        loaded = VideoTaskState.load(ckpt)
+        self.assertEqual(loaded.stage, STAGE_FAILED)
+        self.assertTrue(loaded.segments, "已完成分段必须保留，便于续跑")
+        self.assertTrue(out.with_name(out.stem + "_segments").exists())
+        self.assertFalse(out.exists(), "失败任务不应留下半成品成片")
+        self.assertTrue(loaded.errors, "失败原因必须写入任务记录")
+
+    def test_audio_video_duration_consistency(self):
+        clip = self.tmp / "av.mp4"
+        make_clip(clip, frames=12, fps=10.0)          # 1.2 秒
+        ok, msg, info = VideoTaskState.validate_audio_video(clip, 1.2)
+        self.assertTrue(ok, msg)
+        self.assertAlmostEqual(info["duration"], 1.2, delta=0.3)
+        bad, msg_bad, _ = VideoTaskState.validate_audio_video(clip, 5.0)
+        self.assertFalse(bad)
+        self.assertIn("成片时长", msg_bad)
+
+    def test_cleanup_segments_keeps_user_files(self):
+        from app.pipeline.video_task import cleanup_segments
+
+        seg_root = self.tmp / "x_segments"
+        seg_root.mkdir()
+        (seg_root / "seg_0000.mp4").write_bytes(b"x")
+        user_file = self.tmp / "user_material.jpg"
+        user_file.write_bytes(b"keep")
+        self.assertEqual(cleanup_segments(seg_root), 1)
+        self.assertFalse(seg_root.exists())
+        self.assertTrue(user_file.exists(), "清理不得触碰用户素材")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

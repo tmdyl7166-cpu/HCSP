@@ -25,8 +25,19 @@ class _MEMORYSTATUSEX(ctypes.Structure):
 
 
 def available_mb() -> float:
-    """当前可用物理内存（MB）；非 Windows 或取不到时返回 0 表示“未知”。"""
+    """当前可用物理内存（MB）；取不到时返回 0 表示“未知”。
+
+    Windows 用 GlobalMemoryStatusEx；Linux 读取 /proc/meminfo 的 MemAvailable
+    （v6.3.1：便于在 Linux 环境跑资源预检自测与 CI）。其它平台返回 0。
+    """
     if os.name != "nt":
+        try:
+            with open("/proc/meminfo", "r", encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("MemAvailable:"):
+                        return round(int(line.split()[1]) / 1024.0, 0)
+        except (OSError, ValueError, IndexError):
+            return 0.0
         return 0.0
     try:
         st = _MEMORYSTATUSEX()
@@ -129,11 +140,27 @@ def _smi_path() -> str:
     if smi:
         return smi
     if os.name == "nt":
-        for cand in (r"C:\Windows\System32\nvidia-smi.exe",
-                     r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"):
+        # v6.3.1：按系统环境变量定位，不写死盘符（兼容非 C 盘系统盘）
+        for cand in _smi_candidates():
             if os.path.exists(cand):
                 return cand
     return ""
+
+
+def _smi_candidates() -> list[str]:
+    roots: list[str] = []
+    for key in ("SystemRoot", "windir"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            roots.append(value)
+    program_files = os.environ.get("ProgramFiles", "").strip()
+    out: list[str] = []
+    for root in roots:
+        out.append(os.path.join(root, "System32", "nvidia-smi.exe"))
+    if program_files:
+        out.append(os.path.join(program_files, "NVIDIA Corporation", "NVSMI",
+                                "nvidia-smi.exe"))
+    return out
 
 
 def _run_smi(args: list[str], timeout: int = 6) -> tuple[int, str]:

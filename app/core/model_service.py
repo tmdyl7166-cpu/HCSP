@@ -172,7 +172,7 @@ class ModelService:
             try:
                 if p.is_file():
                     size_mb += p.stat().st_size / 1048576
-            except OSError:
+            except OSError:  # noqa: swallow 文件在扫描期间被删除时跳过该文件，不影响清单展示
                 pass
         return ModelRecord(
             id=item.key, name=item.label, kind="generative", version="v1",
@@ -196,7 +196,7 @@ class ModelService:
         try:
             for gen in model_download.catalog():
                 out.append(self._generation_record(gen))
-        except Exception:
+        except Exception:  # noqa: swallow 生成式模型目录异常时仍返回核心模型清单
             pass
         return [r.as_dict() for r in out]
 
@@ -242,7 +242,8 @@ class ModelService:
                         "message": str(exc)}
         item = model_download.get(model_id)
         if item is not None:
-            ok, msg = model_download.verify(model_id)
+            # v6.3.1：统一模型服务的显式校验要求清单里有 SHA256 记录
+            ok, msg = model_download.verify(model_id, require_hash=True)
             return {"ok": bool(ok), "id": model_id,
                     "path": str(model_download.model_dir(model_id)),
                     "sha256": "", "message": msg}

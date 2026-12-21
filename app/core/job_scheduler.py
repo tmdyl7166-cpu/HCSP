@@ -21,6 +21,7 @@ from . import gpu, resources
 from . import task_status as TS
 from .jobs import Job, JobOptions, _Worker, _now
 from .paths import LOGS_DIR
+from .secret_store import redact_secrets
 from .settings import settings
 from .task_state import JobStateStore, job_from_record
 
@@ -90,6 +91,7 @@ class JobScheduler(QObject):
         self._vram_pressure = False
         self._state = JobStateStore(state_path) if state_path else None
         self._last_persist = 0.0
+        self._cleanup_errors: list[str] = []
         self._monitor = resources.VramMonitor(
             interval=2.0, reserve_mb=self._vram_reserve,
             log_path=LOGS_DIR / "vram.log", callback=self._on_vram)
@@ -194,7 +196,25 @@ class JobScheduler(QObject):
         self.jobs.append(job)
         self._opts[job.id] = opts
         self._insert_queue(job.id, job.priority)
+        self._record_history(job, "任务已提交，进入队列")
         return job
+
+    def _record_history(self, job: Job, note: str = "") -> None:
+        """给任务追加一条状态历史（有界，随任务一起持久化）。"""
+        job.history.append({"time": _now(), "status": job.status,
+                            "message": redact_secrets(str(note or job.message or ""))[:200]})
+        if len(job.history) > 50:
+            del job.history[:25]
+
+    def job_duration(self, job_id: str) -> float:
+        """任务耗时（秒）：运行中按当前时刻计算，已结束返回记录值。"""
+        job = self._find(job_id)
+        if job is None:
+            return 0.0
+        if job.id in self._active:
+            t0 = self._t0.get(job.id) or job.started_ts
+            return round(max(0.0, time.time() - t0), 1) if t0 else 0.0
+        return round(float(job.duration or 0.0), 1)
 
     def _wire_worker(self, job: Job, worker) -> None:
         worker.tick.connect(self._on_tick)
@@ -238,6 +258,7 @@ class JobScheduler(QObject):
             return False
         job.status = TS.PAUSED
         job.message = "已暂停，可在任务页继续"
+        self._record_history(job, "排队中被暂停")
         self.log.emit(f"暂停任务 {job.title}")
         self._refresh_queue()
         self._persist(force=True)
@@ -253,6 +274,7 @@ class JobScheduler(QObject):
         job.message = "等待调度"
         if job_id not in self._queue:
             self._insert_queue(job_id, int(getattr(job, "priority", 0) or 0))
+        self._record_history(job, "已恢复排队")
         self.log.emit(f"恢复任务 {job.title}")
         self._queue_start(job)
         return True
@@ -266,6 +288,7 @@ class JobScheduler(QObject):
         if job_id in self._queue:
             self._queue.remove(job_id)
             self._insert_queue(job_id, job.priority)
+        self._record_history(job, f"优先级调整为 {job.priority}")
         self._refresh_queue()
         self._persist(force=True)
         self.changed.emit()
@@ -286,10 +309,14 @@ class JobScheduler(QObject):
             worker = self._worker_factory(job, opts)
         self._wire_worker(job, worker)
         need = self._need(job)
-        job.status = "处理中"
+        job.status = TS.RUNNING
         job.message = "初始化"
-        self._active[job.id] = {**need, "started": time.time()}
-        self._t0[job.id] = time.time()
+        now = time.time()
+        job.started_ts = now
+        job.started = job.started or _now()
+        self._active[job.id] = {**need, "started": now}
+        self._t0[job.id] = now
+        self._record_history(job, "开始执行")
         self._workers[job.id].start()
         self.log.emit(f"[{job.started}] 开始任务：{job.title}（单任务串行，"
                       f"队列 {len(self._queue)}）")
@@ -388,6 +415,7 @@ class JobScheduler(QObject):
             if job.status in (TS.RUNNING, TS.RETRYING, TS.QUEUED, TS.PAUSED):
                 job.status = TS.INTERRUPTED
                 job.message = "上次程序退出时未完成；可在任务页点“重试”"
+                self._record_history(job, "上次程序退出时未完成，标记为已中断")
             if job.status in (TS.RUNNING, TS.RETRYING, TS.QUEUED, TS.PAUSED,
                               TS.INTERRUPTED):
                 job.progress = min(job.progress, 0)
@@ -417,6 +445,7 @@ class JobScheduler(QObject):
         job.error = ""
         job.message = "等待重新执行"
         job.finished = ""
+        self._record_history(job, "重新加入队列")
         if job_id not in self._queue:
             self._insert_queue(job_id, int(getattr(job, "priority", 0) or 0))
         self._queue_start(job)
@@ -435,23 +464,31 @@ class JobScheduler(QObject):
     def _finish(self, job: Job) -> None:
         took = time.time() - self._t0.pop(job.id, time.time())
         self._durations.setdefault(self._need(job)["kind"], []).append(took)
+        job.duration = round(max(0.0, took), 2)
+        job.finished_ts = time.time()
+        job.finished = job.finished or _now()
         self._active.pop(job.id, None)
         worker = self._workers.pop(job.id, None)
         if worker is not None:
             # 先请求线程退出，再等待结束，最后删除对象，避免
             # “QThread: Destroyed while thread is still running”（0xC0000409）。
-            try:
-                worker.quit()
-            except Exception:
-                pass
-            try:
-                worker.wait(3000)
-            except Exception:
-                pass
-            try:
-                worker.deleteLater()
-            except Exception:
-                pass
+            # 注意：外部测试用替身 worker 可能没有 quit/wait/deleteLater，缺哪个跳哪个。
+            actions: list[tuple[object, str]] = []
+            quit_fn = getattr(worker, "quit", None)
+            if callable(quit_fn):
+                actions.append((quit_fn, "quit"))
+            wait_fn = getattr(worker, "wait", None)
+            if callable(wait_fn):
+                actions.append((lambda fn=wait_fn: fn(3000), "wait"))
+            delete_fn = getattr(worker, "deleteLater", None)
+            if callable(delete_fn):
+                actions.append((delete_fn, "deleteLater"))
+            for action, label in actions:
+                try:
+                    action()
+                except Exception as exc:
+                    # 清理失败不能掩盖任务结果，但必须留一条可追踪日志
+                    self.log.emit(f"释放任务线程 {label} 失败：{type(exc).__name__}: {exc}")
         # 完成任务不再需要执行器与参数引用，立即释放，避免长会话内存累积；
         # 失败/取消/中断保留 launcher + opts，供 retry() 重新走同一队列
         # （AI 任务依赖 launcher 重建 worker，提前释放会导致重试走错执行器）。
@@ -484,7 +521,10 @@ class JobScheduler(QObject):
             job.finished = _now()
             job.payload["_result"] = {k: v for k, v in result.items()
                                       if k in ("kind", "frames", "resolution", "seconds",
-                                               "quality", "note", "output")}
+                                               "quality", "note", "output",
+                                               "shots", "shot_stats",
+                                               "checkpoint_note", "task")}
+            self._record_history(job, "任务完成")
             self.log.emit(f"[{job.finished}] 完成 {job.title} → {Path(job.output).name}")
             self._finish(job)
         self.changed.emit()
@@ -499,20 +539,25 @@ class JobScheduler(QObject):
                     from . import cache
                     try:
                         cache.clean_artifacts(days=days)
-                    except Exception:
-                        pass
+                    except Exception as exc:  # 后台清理失败：记录原因，不影响任务结果
+                        self._cleanup_errors.append(
+                            f"{time.strftime('%H:%M:%S')} 清理中间产物失败：{exc}")
+                        if len(self._cleanup_errors) > 20:
+                            del self._cleanup_errors[:10]
 
                 threading.Thread(target=_clean_after_job, daemon=True).start()
-        except Exception:
-            pass
+        except Exception as exc:
+            self._cleanup_errors.append(f"{time.strftime('%H:%M:%S')} 启动清理线程失败：{exc}")
 
     def _on_fail(self, job_id: str, err: str) -> None:
         job = self._find(job_id)
         if job:
+            err = redact_secrets(err)
             job.status = TS.CANCELLED if "取消" in err else TS.FAILED
             job.error = err
             job.message = err
             job.finished = _now()
+            self._record_history(job, f"任务结束：{job.status}")
             self.log.emit(f"[{job.finished}] {job.status} {job.title}：{err}")
             self._finish(job)
         self.changed.emit()
@@ -525,6 +570,8 @@ class JobScheduler(QObject):
                 job.status = TS.CANCELLED
                 job.message = "在排队时被取消"
                 job.finished = _now()
+                job.finished_ts = time.time()
+                self._record_history(job, "排队时被取消")
             self.log.emit(f"取消排队任务 {job_id}")
             self._refresh_queue()
             self._persist(force=True)
@@ -536,6 +583,8 @@ class JobScheduler(QObject):
             job.status = TS.CANCELLED
             job.message = "在暂停状态下被取消"
             job.finished = _now()
+            job.finished_ts = time.time()
+            self._record_history(job, "暂停状态下被取消")
             self.log.emit(f"取消暂停任务 {job.title}")
             self._persist(force=True)
             self.changed.emit()
@@ -595,15 +644,15 @@ class JobScheduler(QObject):
             try:
                 if hasattr(w, "cancel"):
                     w.cancel()
-            except Exception:
+            except Exception:  # noqa: swallow 退出流程：单个 worker 取消失败不能阻塞其余清理
                 pass
         for w in workers:
             try:
                 w.quit()
-            except Exception:
+            except Exception:  # noqa: swallow 退出流程：同上
                 pass
         for w in workers:
             try:
                 w.wait(3000)
-            except Exception:
+            except Exception:  # noqa: swallow 退出流程：同上
                 pass

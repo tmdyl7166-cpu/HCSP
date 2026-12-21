@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import struct
 import threading
 import time
@@ -29,17 +30,35 @@ _HEADER_SIZE = 80
 _SLOT_HEADER = 32          # FRAME_HEADER_SIZE
 _ALIGN = 32
 
-_k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-_k32.CreateFileMappingW.restype = wintypes.HANDLE
-_k32.CreateFileMappingW.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
-                                    wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR]
-_k32.MapViewOfFile.restype = ctypes.c_void_p
-_k32.MapViewOfFile.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
-                               wintypes.DWORD, ctypes.c_size_t]
-_k32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
-_k32.CloseHandle.argtypes = [wintypes.HANDLE]
-_k32.OpenFileMappingW.restype = wintypes.HANDLE
-_k32.OpenFileMappingW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+class _Kernel32Stub:
+    """非 Windows 平台占位：模块可正常导入，真正调用时给出明确错误。"""
+
+    class _Fn:
+        def __call__(self, *args, **kwargs):
+            raise OSError("内置虚拟摄像头只在 Windows 平台可用")
+
+    def __getattr__(self, name: str):
+        return self._Fn()
+
+
+def _load_kernel32():
+    if os.name != "nt" or not hasattr(ctypes, "WinDLL"):
+        return _Kernel32Stub()
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateFileMappingW.restype = wintypes.HANDLE
+    k32.CreateFileMappingW.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                                       wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR]
+    k32.MapViewOfFile.restype = ctypes.c_void_p
+    k32.MapViewOfFile.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD,
+                                  wintypes.DWORD, ctypes.c_size_t]
+    k32.UnmapViewOfFile.argtypes = [ctypes.c_void_p]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.OpenFileMappingW.restype = wintypes.HANDLE
+    k32.OpenFileMappingW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    return k32
+
+
+_k32 = _load_kernel32()
 
 _INVALID_HANDLE = wintypes.HANDLE(-1)
 _PAGE_READWRITE = 0x04

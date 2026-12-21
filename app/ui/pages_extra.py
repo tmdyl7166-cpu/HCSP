@@ -119,6 +119,10 @@ from .camera_page import CameraPage  # noqa: E402,F401
 
 
 class TasksPage(BasePage):
+    COLUMNS = ["任务", "类型", "优先级", "状态", "进度", "耗时", "排队 / 信息",
+               "错误详情", "输出位置", "开始时间"]
+    HISTORY_COLUMNS = ["任务", "类型", "状态", "耗时", "完成时间", "输出位置", "错误 / 说明"]
+
     def build(self) -> None:
         self.v.setContentsMargins(0, 0, 0, 0)
         head = QWidget()
@@ -130,9 +134,18 @@ class TasksPage(BasePage):
         tv = QVBoxLayout(t)
         tv.setSpacing(2)
         tv.addWidget(label("处理任务", "PageTitle"))
-        tv.addWidget(label("图片导出与视频导出任务队列；失败原因会保留在日志中", "PageSub"))
+        tv.addWidget(label("统一任务队列：优先级 · 暂停/恢复（仅排队中） · 取消 · 重试 · 历史记录", "PageSub"))
         row.addWidget(t)
         row.addStretch(1)
+        self.pause_btn = QPushButton("暂停排队")
+        self.pause_btn.setToolTip("只暂停排队中的任务；运行中的任务不支持抢占式暂停")
+        self.pause_btn.clicked.connect(self._pause)
+        self.resume_btn = QPushButton("恢复排队")
+        self.resume_btn.clicked.connect(self._resume)
+        self.up_btn = QPushButton("提高优先级")
+        self.up_btn.clicked.connect(lambda: self._prioritize(+1))
+        self.down_btn = QPushButton("降低优先级")
+        self.down_btn.clicked.connect(lambda: self._prioritize(-1))
         self.cancel_btn = QPushButton("取消选中")
         self.cancel_btn.clicked.connect(self._cancel)
         self.retry_btn = QPushButton("重试选中")
@@ -142,7 +155,8 @@ class TasksPage(BasePage):
         self.open_btn.clicked.connect(self._open)
         self.clear_btn = QPushButton("清空已完成")
         self.clear_btn.clicked.connect(self._clear)
-        for b in (self.cancel_btn, self.retry_btn, self.open_btn, self.clear_btn):
+        for b in (self.pause_btn, self.resume_btn, self.up_btn, self.down_btn,
+                  self.cancel_btn, self.retry_btn, self.open_btn, self.clear_btn):
             row.addWidget(b)
         hv.addLayout(row)
         self.v.addWidget(head)
@@ -151,45 +165,139 @@ class TasksPage(BasePage):
         bl = QVBoxLayout(body)
         bl.setContentsMargins(20, 0, 20, 12)
         bl.setSpacing(10)
-        self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels(["任务", "类型", "状态", "进度", "信息", "开始", "预计完成"])
+        self.tabs = QTabWidget()
+        # ---- 当前任务 ----
+        current = QWidget()
+        cl = QVBoxLayout(current)
+        cl.setContentsMargins(0, 8, 0, 0)
+        cl.setSpacing(8)
+        self.table = QTableWidget(0, len(self.COLUMNS))
+        self.table.setHorizontalHeaderLabels(self.COLUMNS)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.empty_hint = label("暂无任务：在“合成工作区”点击“生成预览”或“正式导出”后，任务会出现在这里。",
                                 "Muted2")
-        bl.addWidget(self.empty_hint)
-        bl.addWidget(self.table, 1)
+        cl.addWidget(self.empty_hint)
+        cl.addWidget(self.table, 1)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(160)
         self.log.setStyleSheet("background:#0B1017;border:1px solid #1A222B;"
                                "border-radius:8px;color:#8B99AC;font-family:Consolas;")
-        bl.addWidget(self.log)
+        cl.addWidget(self.log)
+        self.tabs.addTab(current, "当前任务")
+        # ---- 历史记录 ----
+        history = QWidget()
+        hl = QVBoxLayout(history)
+        hl.setContentsMargins(0, 8, 0, 0)
+        self.history_table = QTableWidget(0, len(self.HISTORY_COLUMNS))
+        self.history_table.setHorizontalHeaderLabels(self.HISTORY_COLUMNS)
+        self.history_table.verticalHeader().setVisible(False)
+        self.history_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.history_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.history_table.horizontalHeader().setStretchLastSection(True)
+        self.history_empty = label("暂无历史记录：完成、失败或取消的任务会保留在这里。", "Muted2")
+        hl.addWidget(self.history_empty)
+        hl.addWidget(self.history_table, 1)
+        self.tabs.addTab(history, "历史记录")
+        bl.addWidget(self.tabs, 1)
         self.v.addWidget(body, 1)
+        # 运行中的任务每秒刷新一次耗时显示
+        self._tick_timer = QTimer(self)
+        self._tick_timer.setInterval(1000)
+        self._tick_timer.timeout.connect(self._tick)
+        self._tick_timer.start()
+
+    # ------------------------------------------------------------------
+    # 选中项辅助
+    # ------------------------------------------------------------------
+    def _selected_job_id(self, table: QTableWidget | None = None) -> str:
+        table = table or self.table
+        rows = table.selectionModel().selectedRows()
+        if not rows:
+            return ""
+        item = table.item(rows[0].row(), 0)
+        return str(item.data(Qt.ItemDataRole.UserRole) or "") if item else ""
+
+    @staticmethod
+    def _fmt_seconds(value: float) -> str:
+        try:
+            sec = max(0.0, float(value or 0.0))
+        except (TypeError, ValueError):
+            return "—"
+        if sec <= 0:
+            return "—"
+        if sec < 60:
+            return f"{sec:.1f}s"
+        return f"{int(sec // 60)}m{int(sec % 60):02d}s"
+
+    # ------------------------------------------------------------------
+    # 操作
+    # ------------------------------------------------------------------
+    def _pause(self) -> None:
+        job_id = self._selected_job_id()
+        if not job_id:
+            return
+        jobs = self.mw.jobs
+        job = next((j for j in jobs.jobs if j.id == job_id), None)
+        if jobs.pause(job_id):
+            self.mw.status_message("任务已暂停（仅排队中的任务可暂停），可在任务页点击“恢复排队”")
+            self.refresh()
+            return
+        # 暂停失败：必须明确告知原因，绝不显示虚假的“暂停成功”
+        if job is not None and job.status in ("处理中", "重试中"):
+            QMessageBox.information(
+                self, "无法暂停运行中的任务",
+                "当前任务正在运行，运行中的任务不支持抢占式暂停。\n"
+                "可以点击“取消选中”中断任务（已完成的视频分段会保留，可续跑），"
+                "或等待任务执行结束后再重试。")
+        else:
+            QMessageBox.information(self, "无需暂停",
+                                    "只有排队中的任务可以暂停；已完成、已暂停或已取消的任务无需再次暂停。")
+
+    def _resume(self) -> None:
+        job_id = self._selected_job_id()
+        if not job_id:
+            return
+        if not self.mw.jobs.resume(job_id):
+            QMessageBox.information(self, "无法恢复",
+                                    "只有“已暂停”的任务可以恢复排队。")
+            return
+        self.mw.status_message("任务已恢复排队，轮到后按优先级执行")
+        self.refresh()
+
+    def _prioritize(self, delta: int) -> None:
+        job_id = self._selected_job_id()
+        if not job_id:
+            return
+        job = next((j for j in self.mw.jobs.jobs if j.id == job_id), None)
+        if job is None:
+            return
+        new_priority = int(getattr(job, "priority", 0) or 0) + int(delta)
+        if self.mw.jobs.prioritize(job_id, new_priority):
+            self.mw.status_message(f"任务优先级已调整为 {new_priority}"
+                                   + ("（运行中的任务只记录优先级，不改变执行顺序）"
+                                      if job.status in ("处理中", "重试中") else ""))
+            self.refresh()
 
     def _cancel(self) -> None:
-        rows = self.table.selectionModel().selectedRows()
-        if not rows:
-            return
-        job_id = self.table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
+        job_id = self._selected_job_id()
         if job_id:
             self.mw.jobs.cancel(job_id)
+            self.refresh()
 
     def _open(self) -> None:
-        rows = self.table.selectionModel().selectedRows()
-        if not rows:
+        job_id = self._selected_job_id()
+        if not job_id:
             return
-        path = self.table.item(rows[0].row(), 4).data(Qt.ItemDataRole.UserRole)
-        if path:
-            self.mw.open_path(path)
+        job = next((j for j in self.mw.jobs.jobs if j.id == job_id), None)
+        if job is not None and job.output:
+            self.mw.open_path(job.output)
 
     def _retry(self) -> None:
-        rows = self.table.selectionModel().selectedRows()
-        if not rows:
-            return
-        job_id = self.table.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole)
+        job_id = self._selected_job_id() or self._selected_job_id(self.history_table)
         if not job_id:
             return
         if not self.mw.jobs.retry(job_id):
@@ -201,32 +309,83 @@ class TasksPage(BasePage):
         self.refresh()
 
     def _clear(self) -> None:
-        self.mw.jobs.jobs = [j for j in self.mw.jobs.jobs if j.status in ("处理中", "排队中")]
+        terminal = ("已完成", "失败", "已取消", "已中断")
+        self.mw.jobs.jobs = [j for j in self.mw.jobs.jobs if j.status not in terminal]
         self.refresh()
 
+    # ------------------------------------------------------------------
+    # 刷新
+    # ------------------------------------------------------------------
+    def _tick(self) -> None:
+        jobs = getattr(self.mw, "jobs", None)
+        if jobs is None or not self.isVisible():
+            return
+        if any(j.status in ("处理中", "重试中") for j in jobs.jobs):
+            self.refresh()
+
+
     def refresh(self) -> None:
-        jobs = self.mw.jobs.jobs
+        jobs = list(self.mw.jobs.jobs)
+        selected = self._selected_job_id()      # 刷新后保持选中行，便于连续操作
         self.empty_hint.setVisible(not jobs)
         self.table.setRowCount(0)
         for j in jobs:
             r = self.table.rowCount()
             self.table.insertRow(r)
-            eta = self.mw.jobs.job_eta(j.id) if hasattr(self.mw.jobs, "job_eta") else 0
-            eta_text = f"{eta}s" if eta else "—"
-            vals = [j.title, {"image": "图片", "video": "视频", "camera": "摄像头"}.get(j.kind, j.kind),
-                    j.status, f"{j.progress}%", j.output or j.message, j.started, eta_text]
+            duration = (self.mw.jobs.job_duration(j.id)
+                        if hasattr(self.mw.jobs, "job_duration")
+                        else getattr(j, "duration", 0.0))
+            vals = [j.title, getattr(j, "kind_label", j.kind),
+                    str(int(getattr(j, "priority", 0) or 0)), j.status, f"{j.progress}%",
+                    self._fmt_seconds(duration), j.message, j.error or "—",
+                    j.output or "—", j.started or "—"]
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(str(v))
                 if c == 0:
                     it.setData(Qt.ItemDataRole.UserRole, j.id)
-                if c == 4 and j.output:
+                if c == 8 and j.output:
                     it.setData(Qt.ItemDataRole.UserRole, j.output)
+                    it.setToolTip(str(j.output))
+                if c == 7 and j.error:
+                    it.setToolTip(str(j.error))
                 self.table.setItem(r, c, it)
             self.table.setRowHeight(r, 30)
-        for i, w in enumerate([220, 80, 90, 70, 300, 80, 90]):
+        for i, w in enumerate([200, 70, 60, 80, 60, 70, 220, 220, 200, 90]):
             self.table.setColumnWidth(i, w)
+
+        # 历史记录：终态任务（最新在前）
+        terminal = ("已完成", "失败", "已取消", "已中断")
+        history = [j for j in jobs if j.status in terminal]
+        history.sort(key=lambda x: float(getattr(x, "finished_ts", 0.0) or 0.0), reverse=True)
+        self.history_empty.setVisible(not history)
+        self.history_table.setRowCount(0)
+        for j in history:
+            r = self.history_table.rowCount()
+            self.history_table.insertRow(r)
+            note = j.error or j.note or j.message
+            vals = [j.title, getattr(j, "kind_label", j.kind), j.status,
+                    self._fmt_seconds(getattr(j, "duration", 0.0)),
+                    j.finished or "—", j.output or "—", note or "—"]
+            for c, v in enumerate(vals):
+                it = QTableWidgetItem(str(v))
+                if c == 0:
+                    it.setData(Qt.ItemDataRole.UserRole, j.id)
+                if c == 5 and j.output:
+                    it.setToolTip(str(j.output))
+                self.history_table.setItem(r, c, it)
+            self.history_table.setRowHeight(r, 28)
+        for i, w in enumerate([200, 70, 80, 70, 100, 220, 300]):
+            self.history_table.setColumnWidth(i, w)
+        self.tabs.setTabText(1, f"历史记录（{len(history)}）" if history else "历史记录")
+
         logs = self.mw.job_logs[-80:]
         self.log.setPlainText("\n".join(logs) if logs else "（暂无任务日志）")
+        if selected:
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, 0)
+                if item is not None and item.data(Qt.ItemDataRole.UserRole) == selected:
+                    self.table.selectRow(row)
+                    break
 
 
 class OutputsPage(FitPage):

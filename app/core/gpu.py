@@ -37,6 +37,23 @@ def _run(cmd: list[str], timeout: int = 8) -> str:
         return ""
 
 
+def _smi_candidates() -> list[str]:
+    """nvidia-smi 的标准安装位置；由系统环境变量拼接，不写死盘符。"""
+    roots: list[str] = []
+    for key in ("SystemRoot", "windir"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            roots.append(value)
+    program_files = os.environ.get("ProgramFiles", "").strip()
+    out: list[str] = []
+    for root in roots:
+        out.append(os.path.join(root, "System32", "nvidia-smi.exe"))
+    if program_files:
+        out.append(os.path.join(program_files, "NVIDIA Corporation", "NVSMI",
+                                "nvidia-smi.exe"))
+    return out
+
+
 @lru_cache(maxsize=1)
 def probe() -> dict:
     info = {
@@ -47,8 +64,8 @@ def probe() -> dict:
 
     smi = shutil.which("nvidia-smi") or ""
     if not smi:
-        for cand in (r"C:\Windows\System32\nvidia-smi.exe",
-                     r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe"):
+        # v6.3.1：按系统环境变量定位，不写死盘符（兼容非 C 盘系统盘）
+        for cand in _smi_candidates():
             if os.path.exists(cand):
                 smi = cand
                 break

@@ -12,9 +12,18 @@ import base64
 import ctypes
 import ctypes.wintypes as wt
 import os
+import re
 from typing import Optional
 
 PREFIX = "dpapi:"
+
+#: 形似密钥的片段（用于日志/错误文本脱敏，不参与任何鉴权逻辑）
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}\b"), "sk-***"),
+    (re.compile(r"\bAIza[0-9A-Za-z_\-]{10,}\b"), "AIza***"),
+    (re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._\-]{8,}"), r"\1***"),
+    (re.compile(r"(?i)([?&](?:key|api_key|access_token)=)[^&\s]+"), r"\1***"),
+)
 
 
 class SecretError(RuntimeError):
@@ -102,3 +111,13 @@ def safe_unprotect(value: str) -> str:
 def clear() -> None:
     """仅用于测试/用户主动清除，不写任何东西。"""
     return None
+
+
+def redact_secrets(text: str) -> str:
+    """把日志/错误文本里的密钥片段替换成掩码（写日志、写任务历史前调用）。"""
+    value = str(text or "")
+    if not value:
+        return ""
+    for pattern, repl in _SECRET_PATTERNS:
+        value = pattern.sub(repl, value)
+    return value

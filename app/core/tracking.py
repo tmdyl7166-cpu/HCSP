@@ -1,4 +1,4 @@
-"""实时人脸跟踪状态机（v6.3.0）。
+"""实时人脸跟踪状态机（v6.3.0 引入，v6.3.1 增强恢复与可观测性）。
 
 背景与问题
 ----------
@@ -21,10 +21,32 @@ v6.1/v6.2 的实时链路把“检测—跟踪—短暂保持”塞在 ``faces.T
     RECOVERED ──平滑收敛若干帧──> TRACKING
     TEMPORARILY_LOST/REDETECTING ──超过最大丢失帧数──> FAILED（清空轨迹）
 
+v6.3.1 增强（对应“实时人脸合成稳定性升级”）：
+
+- **短暂丢失 / 遮挡 / 大幅动作恢复**：为每条轨迹维护速度估计，关联时用
+  “预测框”而非上一帧静态框做门限，快速移动也能命中；保持态使用更大的
+  搜索门限（``reidentify_search_scale``）；
+- **身份再确认**：优先用注入的相似度（ArcFace 余弦或外观直方图），缺失时
+  退化为“预测框 IoU”或“关键点归一化形状距离”，快速转头/侧脸时形状判据
+  比 IoU 更稳；连续拒绝超过 ``max_reidentify_rounds`` 次直接丢弃旧轨迹，
+  避免过期身份长期悬挂；
+- **低置信度帧策略**：低分观测只衰减置信度、不覆盖最后一次可信的
+  box/landmark（防止抖动污染轨迹），连续低分超过 ``low_conf_patience``
+  帧转入保持/重检；
+- **防止旧数据污染新轨迹**：确认恢复时只用**当前观测**覆盖 box/landmark，
+  清空速度与拒绝计数，并通过 ``fresh_ids`` 通知调用方清掉旧平滑器；
+- **轨迹清理**：``expired_ids`` 返回本帧被超时/身份不匹配丢弃的轨迹号，
+  ``cleanup(keep_ids)`` 主动清理；``release()`` 释放全部引用；
+- **结构化失败原因**：``reasons`` / ``reason_counts`` 记录
+  ``FailureReason`` 枚举码（低置信度、身份不匹配、几何漂移、超时、
+  场景切换、大幅运动、重检请求等），供日志与自检报告直接消费。
+
 设计边界（与项目既有约定一致）：
 - 本模块**不做模型推理**：检测/跟踪由 ``TrackedDetector`` 与引擎提供，
   身份相似度可通过 ``matcher`` 注入（有 ArcFace 时用余弦，没有时退化为
   几何 IoU 判定），保证没有模型也能跑通状态机与单元测试；
+- ``matcher`` 兼容旧签名 ``(prev_lm, new_lm, prev_box, new_box)``，也接受
+  可选关键字参数 ``track_id``（调用方据此取该轨迹最后一次可信的参考帧）；
 - 只使用标准库 + numpy，不引入新依赖；
 - 每次状态转换写入 ``transitions``（含帧号与原因），可直接落日志/自检报告；
 - ``release()`` 清空全部轨迹与引用，供实时线程退出时释放资源。
@@ -57,6 +79,41 @@ STATE_LABELS_CN: dict[str, str] = {
     "REIDENTIFYING": "身份再确认",
     "RECOVERED": "已恢复",
     "FAILED": "人脸丢失",
+}
+
+
+class FailureReason(str, Enum):
+    """结构化失败/事件原因码（写入 ``reasons`` 与 ``reason_counts``）。"""
+
+    LOW_CONFIDENCE = "low_confidence"            # 低置信度观测被安全跳过
+    LOW_CONFIDENCE_HOLD = "low_confidence_hold"  # 连续低置信度，转入保持/重检
+    IDENTITY_MISMATCH = "identity_mismatch"      # 身份再确认未通过
+    IDENTITY_DROPPED = "identity_dropped"        # 拒绝次数超限，丢弃旧轨迹
+    GEOMETRY_DRIFT = "geometry_drift"            # 几何漂移过大，拒绝复用旧身份
+    TRACK_TIMEOUT = "track_timeout"              # 丢失超时，清空轨迹
+    SCENE_CHANGE = "scene_change"                # 场景切换，清空轨迹
+    RAPID_MOTION = "rapid_motion"                # 大幅动作，用预测框命中
+    REDETECT_REQUIRED = "redetect_required"      # 丢失期间请求全图重检
+    RECOVERED = "recovered"                      # 身份确认恢复
+    NEW_TRACK = "new_track"                      # 新建轨迹
+    RELEASED = "released"                        # 状态机已释放
+    STALE_LANDMARK = "stale_landmark"            # 候选关键点形状异常，忽略
+
+
+REASON_LABELS_CN: dict[str, str] = {
+    FailureReason.LOW_CONFIDENCE.value: "低置信度跳过",
+    FailureReason.LOW_CONFIDENCE_HOLD.value: "连续低置信度转入保持",
+    FailureReason.IDENTITY_MISMATCH.value: "身份不匹配",
+    FailureReason.IDENTITY_DROPPED.value: "拒绝超限丢弃旧轨迹",
+    FailureReason.GEOMETRY_DRIFT.value: "几何漂移",
+    FailureReason.TRACK_TIMEOUT.value: "跟踪超时",
+    FailureReason.SCENE_CHANGE.value: "场景切换",
+    FailureReason.RAPID_MOTION.value: "大幅动作",
+    FailureReason.REDETECT_REQUIRED.value: "请求重新检测",
+    FailureReason.RECOVERED.value: "身份恢复",
+    FailureReason.NEW_TRACK.value: "新建轨迹",
+    FailureReason.RELEASED.value: "状态机已释放",
+    FailureReason.STALE_LANDMARK.value: "关键点过期",
 }
 
 
@@ -109,6 +166,15 @@ class TrackingConfig:
     recovered_smooth_frames: int = 4  # 恢复后仍按“强平滑”处理的帧数
     recovered_alpha: float = 0.55    # 恢复后的平滑系数（低于常态，快速收敛）
     max_tracks: int = 8              # 轨迹上限，防止异常检测结果撑爆内存
+    # ---- v6.3.1 稳定性增强（全部有安全默认值）----
+    low_conf_patience: int = 6       # 连续低置信度观测超过该帧数转入保持/重检
+    low_conf_decay: float = 0.85     # 低置信度观测的置信度衰减系数
+    reidentify_shape: float = 0.35   # 关键点归一化形状距离上限（眼距倍数）
+    reidentify_search_scale: float = 1.6   # 保持态搜索门限（相对人脸尺寸）
+    active_search_scale: float = 0.8       # 活跃态搜索门限（相对人脸尺寸）
+    max_reidentify_rounds: int = 5   # 连续拒绝超过该次数直接丢弃旧轨迹
+    velocity_damping: float = 0.6    # 速度估计阻尼（0=不用预测，1=完全外推）
+    max_velocity: float = 0.6        # 速度上限（人脸尺寸/帧），防止异常外推
 
     @classmethod
     def from_settings(cls) -> "TrackingConfig":
@@ -136,6 +202,10 @@ class TrackingConfig:
             "tracking_reidentify_similarity", cfg.reidentify_similarity)))
         cfg.recovered_smooth_frames = max(0, num("tracking_recovered_smooth_frames",
                                                  cfg.recovered_smooth_frames, int))
+        cfg.low_conf_patience = max(1, num("tracking_low_conf_patience",
+                                           cfg.low_conf_patience, int))
+        cfg.max_reidentify_rounds = max(1, num("tracking_max_reidentify_rounds",
+                                               cfg.max_reidentify_rounds, int))
         return cfg
 
 
@@ -155,6 +225,11 @@ class Track:
     smooth_left: int = 0             # 恢复后剩余强平滑帧数
     recoveries: int = 0
     last_seen_frame: int = 0
+    # v6.3.1：运动预测与拒绝计数（用于大幅动作恢复 / 过期身份清理）
+    velocity: tuple[float, float] = (0.0, 0.0)   # 人脸中心每帧位移（像素）
+    low_conf_streak: int = 0         # 连续低置信度观测帧数
+    reject_rounds: int = 0           # 身份再确认连续拒绝次数
+    last_score: float = 0.0          # 最后一次原始检测分（未平滑）
 
     @property
     def held(self) -> bool:
@@ -176,6 +251,10 @@ class TrackingUpdate:
     low_confidence_skipped: int = 0
     identity_rejected: int = 0
     transitions: list[dict] = field(default_factory=list)
+    # v6.3.1：被超时/身份不匹配丢弃的轨迹号（调用方据此清理平滑器与参考帧）
+    expired_ids: list[int] = field(default_factory=list)
+    # v6.3.1：本帧结构化原因（[{code, track, detail}]）
+    reasons: list[dict] = field(default_factory=list)
 
 
 def _iou(a: Iterable[float], b: Iterable[float]) -> float:
@@ -206,12 +285,50 @@ def _landmark(value: Any) -> np.ndarray:
     return arr
 
 
+def _shape_distance(a: np.ndarray, b: np.ndarray) -> float:
+    """关键点归一化形状距离（单位：眼距），与平移/缩放无关。
+
+    快速转头、侧脸时检测框 IoU 会明显下降，但五点之间的相对几何仍连续，
+    因此用“减眼中点 + 除以眼距”的方式比较形状，作为恢复判据的兜底。
+    """
+    try:
+        la = np.asarray(a, dtype=np.float32).reshape(5, 2)
+        lb = np.asarray(b, dtype=np.float32).reshape(5, 2)
+    except Exception:
+        return 9.9
+    if not np.isfinite(la).all() or not np.isfinite(lb).all():
+        return 9.9
+    eye_a = max(2.0, float(np.linalg.norm(la[1] - la[0])))
+    eye_b = max(2.0, float(np.linalg.norm(lb[1] - lb[0])))
+    na = (la - (la[0] + la[1]) / 2.0) / eye_a
+    nb = (lb - (lb[0] + lb[1]) / 2.0) / eye_b
+    return float(np.mean(np.linalg.norm(na - nb, axis=1)))
+
+
+def _box_center(box: Iterable[float]) -> tuple[float, float]:
+    x, y, w, h = [float(v) for v in list(box)[:4]]
+    return x + w / 2.0, y + h / 2.0
+
+
+def _predict_box(track: "Track", missed: int, max_velocity: float) -> tuple[float, float, float, float]:
+    """用轨迹速度外推当前位置：快速转头/大幅移动后仍能落在同一搜索门限内。"""
+    x, y, w, h = [float(v) for v in track.box[:4]]
+    vx, vy = track.velocity
+    scale = max(8.0, max(w, h))
+    limit = max(0.05, float(max_velocity)) * scale
+    steps = max(0, min(int(missed), 12))
+    dx = max(-limit, min(limit, vx * steps))
+    dy = max(-limit, min(limit, vy * steps))
+    return (x + dx, y + dy, w, h)
+
+
 class TrackingStateMachine:
     """多目标、带身份再确认与超时重置的实时跟踪状态机。
 
-    ``matcher(prev_landmark, new_landmark, prev_box, new_box) -> float | None``：
-    可选的身份相似度函数（例如 ArcFace 特征余弦）。返回 ``None`` 表示当前帧
-    无法给出身份判断，此时退化为几何 IoU 判定，避免“没有识别模型就永远无法恢复”。
+    ``matcher(prev_landmark, new_landmark, prev_box, new_box, track_id=...) -> float | None``：
+    可选的身份相似度函数（例如 ArcFace 特征余弦或外观直方图相似度）。
+    返回 ``None`` 表示当前帧无法给出身份判断，此时退化为几何判据
+    （预测框 IoU / 关键点归一化形状距离），避免“没有识别模型就永远无法恢复”。
     """
 
     def __init__(self, config: TrackingConfig | None = None,
@@ -229,8 +346,31 @@ class TrackingStateMachine:
             "identity_rejected": 0, "low_confidence_skipped": 0,
             "redetect_requests": 0, "timeouts": 0, "scene_resets": 0,
             "tracks_created": 0, "held_frames": 0,
+            "rapid_motion_hits": 0, "geometry_recoveries": 0,
+            "low_confidence_holds": 0, "identity_drops": 0,
+            "stale_landmarks": 0,
         }
         self.transitions: list[dict] = []
+        # v6.3.1：结构化原因计数与最近日志（有界，避免长时间运行无限增长）
+        self.reason_counts: dict[str, int] = {}
+        self.reason_log: list[dict] = []
+
+    # ------------------------------------------------------------------
+    # 结构化原因
+    # ------------------------------------------------------------------
+    def _note_reason(self, code: FailureReason | str, out: TrackingUpdate | None,
+                     track: Track | None = None, detail: str = "") -> None:
+        key = code.value if isinstance(code, FailureReason) else str(code)
+        self.reason_counts[key] = int(self.reason_counts.get(key, 0)) + 1
+        event = {"frame": self._frame, "code": key,
+                 "label": REASON_LABELS_CN.get(key, key),
+                 "track": track.id if track is not None else 0,
+                 "detail": str(detail or "")[:200]}
+        self.reason_log.append(event)
+        if len(self.reason_log) > 400:
+            del self.reason_log[:200]
+        if out is not None:
+            out.reasons.append(dict(event))
 
     # ------------------------------------------------------------------
     # 只读视图
@@ -274,7 +414,27 @@ class TrackingStateMachine:
             "max_confidence": round(max([t.confidence for t in tracks], default=0.0), 3),
             "transitions": len(self.transitions),
             "stats": dict(self.stats),
+            "reasons": dict(self.reason_counts),
         }
+
+    def track_ids(self) -> list[int]:
+        return sorted(self._tracks)
+
+    def cleanup(self, keep_ids: Iterable[int] | None = None) -> list[int]:
+        """主动清理轨迹：只保留 ``keep_ids``（默认清空全部），返回被移除的轨迹号。
+
+        供实时线程在停止/切场景/发现外部状态丢失时同步清理平滑器与参考帧。
+        """
+        if keep_ids is None:
+            keep = set()
+        else:
+            keep = {int(i) for i in keep_ids}
+        removed = [tid for tid in self._tracks if tid not in keep]
+        for tid in removed:
+            self._tracks.pop(tid, None)
+        if not self._tracks:
+            self._next_id = 1
+        return removed
 
     # ------------------------------------------------------------------
     # 生命周期
@@ -324,6 +484,7 @@ class TrackingStateMachine:
         self._released = True
         self.matcher = None
         self._state = TrackingState.DETECTING
+        self.reason_log.clear()
 
     # ------------------------------------------------------------------
     # 主更新
@@ -337,15 +498,18 @@ class TrackingStateMachine:
         else:
             self._frame += 1
         self.stats["frames"] += 1
+        self._frame_low_skipped = 0
         out = TrackingUpdate(state=self._state)
         if self._released:
             out.reason = "状态机已释放"
+            self._note_reason(FailureReason.RELEASED, out)
             self._state = TrackingState.FAILED
             out.state = self._state
             return out
         if scene_changed:
             self.reset("scene_change")
             out.reason = "场景切换，清空轨迹"
+            self._note_reason(FailureReason.SCENE_CHANGE, out, detail="scene_changed=True")
 
         observed = [f for f in (faces or []) if f is not None]
         out.identity_rejected = 0
@@ -363,7 +527,8 @@ class TrackingStateMachine:
         low = [t for t in active if t.confidence < cfg.min_confidence]
         for _track in low:
             self.stats["low_confidence_skipped"] += 1
-        out.low_confidence_skipped = len(low)
+        # 本帧因低置信度被安全跳过的轨迹数（含刚转入保持态的低分轨迹）
+        out.low_confidence_skipped = max(len(low), int(self._frame_low_skipped))
         ready = [t for t in active if t.confidence >= cfg.min_confidence]
         ready.sort(key=lambda t: -(t.box[2] * t.box[3]))
         out.active = [self._face(track) for track in ready[:cfg.max_tracks]]
@@ -401,6 +566,8 @@ class TrackingStateMachine:
             out.should_redetect = True
             self._last_full_scan = self._frame
             self.stats["redetect_requests"] += 1
+            self._note_reason(FailureReason.REDETECT_REQUIRED, out,
+                              detail=f"state={target.value}")
         return out
 
     # ------------------------------------------------------------------
@@ -415,16 +582,24 @@ class TrackingStateMachine:
                            confidence=float(track.confidence))
 
     def _new_track(self, face: Any, out: TrackingUpdate) -> Track:
+        score = min(0.99, max(0.0, float(getattr(face, "score", 0.0) or 0.0)))
         track = Track(
             id=self._next_id, state=TrackingState.DETECTING,
-            confidence=min(0.99, max(0.0, float(getattr(face, "score", 0.0) or 0.0))),
+            confidence=score,
             box=tuple(float(v) for v in face.box),
             landmark=_landmark(getattr(face, "landmark", None)),
-            last_seen_frame=self._frame)
+            last_seen_frame=self._frame, last_score=score)
         self._next_id += 1
         self._tracks[track.id] = track
         self.stats["tracks_created"] += 1
         self._set_state(track, TrackingState.TRACKING, "new_track", out.transitions)
+        self._note_reason(FailureReason.NEW_TRACK, out, track)
+        if score < self.config.min_confidence:
+            # 新出现的人脸本身就低于置信度门槛：建立轨迹用于后续恢复，
+            # 但本帧标记为低置信度跳过并记录结构化原因。
+            self._frame_low_skipped = int(getattr(self, "_frame_low_skipped", 0)) + 1
+            self._note_reason(FailureReason.LOW_CONFIDENCE, out, track,
+                              detail=f"新轨迹 score={score:.2f}")
         return track
 
     def _expire(self, out: TrackingUpdate) -> None:
@@ -434,20 +609,28 @@ class TrackingStateMachine:
             if track.missed >= cfg.max_lost_frames and track.held:
                 self.stats["timeouts"] += 1
                 self._tracks.pop(tid, None)
+                out.expired_ids.append(tid)
                 out.transitions.append({"frame": self._frame, "track": tid,
                                         "from": track.state.value,
                                         "to": TrackingState.FAILED.value,
                                         "reason": "timeout"})
+                self._note_reason(FailureReason.TRACK_TIMEOUT, out, track,
+                                  detail=f"missed={track.missed}")
         if not self._tracks:
             self._next_id = 1
 
     def _similarity(self, track: Track, face: Any) -> float | None:
         if self.matcher is None:
             return None
+        args = (np.array(track.landmark, copy=True),
+                _landmark(getattr(face, "landmark", None)),
+                tuple(track.box), tuple(float(v) for v in face.box))
         try:
-            value = self.matcher(np.array(track.landmark, copy=True),
-                                 _landmark(getattr(face, "landmark", None)),
-                                 tuple(track.box), tuple(float(v) for v in face.box))
+            try:
+                value = self.matcher(*args, track_id=track.id)
+            except TypeError:
+                # 兼容只接受 4 个位置参数的旧 matcher
+                value = self.matcher(*args)
         except Exception:
             return None
         if value is None:
@@ -457,21 +640,41 @@ class TrackingStateMachine:
         except (TypeError, ValueError):
             return None
 
+    def _drop_track(self, track: Track, out: TrackingUpdate, code: FailureReason,
+                    detail: str = "") -> None:
+        """丢弃一条轨迹（身份不匹配 / 过期），并通知调用方清理关联资源。"""
+        self._tracks.pop(track.id, None)
+        if track.id not in out.expired_ids:
+            out.expired_ids.append(track.id)
+        out.transitions.append({"frame": self._frame, "track": track.id,
+                                "from": track.state.value,
+                                "to": TrackingState.FAILED.value,
+                                "reason": f"{code.value}: {detail}"})
+        self._note_reason(code, out, track, detail)
+        if code is FailureReason.IDENTITY_DROPPED:
+            self.stats["identity_drops"] += 1
+        # 注意：这里不重置 _next_id —— 丢弃旧身份后必须换新轨迹号，
+        # 否则同一帧新建的轨迹会复用旧号，与调用方的平滑器/参考帧键冲突。
+
     def _associate(self, observed: list[Any], out: TrackingUpdate) -> None:
         cfg = self.config
-        candidates: list[tuple[float, float, int, int]] = []
+        # (iou, -dist, tid, fi, moved) —— 用运动预测框做门限，快速移动也能命中
+        candidates: list[tuple[float, float, int, int, bool]] = []
         for tid, track in self._tracks.items():
+            pred = _predict_box(track, track.missed, cfg.max_velocity)
+            gate = max(8.0, float(track.box[2]), float(track.box[3])) * (
+                cfg.reidentify_search_scale if track.held else cfg.active_search_scale)
+            moved = abs(pred[0] - track.box[0]) > 1.0 or abs(pred[1] - track.box[1]) > 1.0
             for fi, face in enumerate(observed):
-                iou = _iou(track.box, face.box)
-                dist = _center_dist(track.box, face.box)
-                size = max(8.0, float(track.box[2]), float(track.box[3]))
-                if iou <= 0.0 and dist > size * 0.8:
+                iou_next = _iou(pred, face.box)
+                dist = _center_dist(pred, face.box)
+                if iou_next <= 0.0 and dist > gate:
                     continue
-                candidates.append((iou, -dist, tid, fi))
+                candidates.append((iou_next, -dist, tid, fi, moved))
         candidates.sort(key=lambda item: (-item[0], -item[1]))
         used_tracks: set[int] = set()
         used_faces: set[int] = set()
-        for iou, _neg_dist, tid, fi in candidates:
+        for iou_value, _neg_dist, tid, fi, moved in candidates:
             if tid in used_tracks or fi in used_faces:
                 continue
             track = self._tracks.get(tid)
@@ -479,7 +682,7 @@ class TrackingStateMachine:
             if track is None:
                 continue
             if track.held:
-                # 身份再确认：优先用注入的相似度，没有则退化为几何 IoU
+                # 身份再确认：优先用注入的相似度，没有则退化为几何判据
                 sim = self._similarity(track, face)
                 self._set_state(track, TrackingState.REIDENTIFYING,
                                 "候选出现，开始身份再确认", out.transitions)
@@ -489,20 +692,38 @@ class TrackingStateMachine:
                     why = (f"身份相似度 {sim:.2f} {'≥' if accepted else '<'} "
                            f"{cfg.reidentify_similarity:.2f}")
                 else:
-                    accepted = iou >= cfg.reidentify_iou
-                    why = f"几何 IoU {iou:.2f} {'≥' if accepted else '<'} {cfg.reidentify_iou:.2f}"
+                    shape = _shape_distance(track.landmark,
+                                            _landmark(getattr(face, "landmark", None)))
+                    accepted = (iou_value >= cfg.reidentify_iou
+                                or shape <= cfg.reidentify_shape)
+                    why = (f"几何 IoU {iou_value:.2f} / 形状距离 {shape:.2f} "
+                           f"（IoU≥{cfg.reidentify_iou:.2f} 或 形状≤{cfg.reidentify_shape:.2f}）")
+                    if accepted:
+                        self.stats["geometry_recoveries"] += 1
+                if moved and accepted:
+                    self.stats["rapid_motion_hits"] += 1
+                    self._note_reason(FailureReason.RAPID_MOTION, out, track,
+                                      detail=f"预测框命中（missed={track.missed}）")
                 if not accepted:
                     # 拒绝把过期身份套到新目标上：旧轨迹继续等待，人脸另起新轨迹
                     self.stats["identity_rejected"] += 1
                     out.identity_rejected += 1
+                    track.reject_rounds += 1
                     out.transitions.append({"frame": self._frame, "track": tid,
                                             "from": track.state.value,
                                             "to": track.state.value,
                                             "reason": "reidentify_rejected: " + why})
+                    self._note_reason(FailureReason.IDENTITY_MISMATCH, out, track, why)
+                    if track.reject_rounds >= cfg.max_reidentify_rounds:
+                        # 多次确认都不是同一个人：丢弃旧轨迹，新目标另起轨迹
+                        self._drop_track(track, out, FailureReason.IDENTITY_DROPPED,
+                                         f"连续拒绝 {track.reject_rounds} 次")
                     continue
                 self._confirm(track, face, out, why)
             else:
-                self._observe(track, face)
+                if moved and iou_value > 0.0:
+                    self.stats["rapid_motion_hits"] += 1
+                self._observe(track, face, out)
             used_tracks.add(tid)
             used_faces.add(fi)
         # 本帧没被任何观测命中的轨迹：单独进入保持/重检（多目标互不影响）
@@ -516,19 +737,56 @@ class TrackingStateMachine:
                 break
             self._new_track(face, out)
 
-    def _observe(self, track: Track, face: Any) -> None:
+    def _observe(self, track: Track, face: Any, out: TrackingUpdate | None = None) -> None:
         cfg = self.config
         score = min(0.99, max(0.0, float(getattr(face, "score", 0.0) or 0.0)))
-        # 置信度动态管理：历史与当前按 EMA 融合，持续低分会平滑掉到阈值以下
-        track.confidence = round(
-            (1.0 - cfg.score_smoothing) * track.confidence
-            + cfg.score_smoothing * score, 4)
-        track.box = tuple(float(v) for v in face.box)
-        track.landmark = _landmark(getattr(face, "landmark", None))
         track.age += 1
         track.missed = 0
         track.lost_frames = 0
         track.last_seen_frame = self._frame
+        track.last_score = score
+        track.reject_rounds = 0
+        if score < cfg.min_confidence:
+            # 低置信度帧：只衰减置信度、不覆盖最后一次可信的 box/landmark，
+            # 避免抖动框污染轨迹；连续低分超过容忍帧数则按未观测处理。
+            track.confidence = round(max(0.0, track.confidence * cfg.low_conf_decay), 4)
+            track.low_conf_streak += 1
+            self._frame_low_skipped = int(getattr(self, "_frame_low_skipped", 0)) + 1
+            if track.low_conf_streak in (1, cfg.low_conf_patience):
+                self._note_reason(FailureReason.LOW_CONFIDENCE, out, track,
+                                  detail=f"score={score:.2f} 连续 {track.low_conf_streak} 帧")
+            if track.low_conf_streak > cfg.low_conf_patience:
+                self.stats["low_confidence_holds"] += 1
+                self._note_reason(FailureReason.LOW_CONFIDENCE_HOLD, out, track,
+                                  detail=f"连续低置信度 {track.low_conf_streak} 帧")
+                holder = out if out is not None else TrackingUpdate()
+                self._mark_unobserved([track], holder)
+                if out is None:
+                    out = holder
+                return
+        else:
+            track.low_conf_streak = 0
+            # 置信度动态管理：历史与当前按 EMA 融合
+            track.confidence = round(
+                (1.0 - cfg.score_smoothing) * track.confidence
+                + cfg.score_smoothing * score, 4)
+            old_cx, old_cy = _box_center(track.box)
+            new_box = tuple(float(v) for v in face.box)
+            new_cx, new_cy = _box_center(new_box)
+            size = max(8.0, float(track.box[2]), float(track.box[3]))
+            limit = max(0.05, float(cfg.max_velocity)) * size
+            vx = max(-limit, min(limit, new_cx - old_cx))
+            vy = max(-limit, min(limit, new_cy - old_cy))
+            damping = max(0.0, min(1.0, float(cfg.velocity_damping)))
+            if track.age <= 1:
+                track.velocity = (0.0, 0.0)
+            else:
+                track.velocity = (
+                    round(damping * vx + (1 - damping) * track.velocity[0], 3),
+                    round(damping * vy + (1 - damping) * track.velocity[1], 3))
+            # 只用当前观测覆盖（旧关键点不会残留到新画面）
+            track.box = new_box
+            track.landmark = _landmark(getattr(face, "landmark", None))
         if track.smooth_left > 0:
             track.smooth_left -= 1
         if track.state is TrackingState.RECOVERED and track.smooth_left <= 0:
@@ -540,18 +798,27 @@ class TrackingStateMachine:
         """身份/几何确认通过：用**当前观测**替换旧状态并进入 RECOVERED。"""
         cfg = self.config
         score = min(0.99, max(0.0, float(getattr(face, "score", 0.0) or 0.0)))
+        old_cx, old_cy = _box_center(track.box)
+        new_box = tuple(float(v) for v in face.box)
+        new_cx, new_cy = _box_center(new_box)
         track.confidence = round(max(0.45, score), 4)
-        track.box = tuple(float(v) for v in face.box)
+        track.box = new_box
         track.landmark = _landmark(getattr(face, "landmark", None))
         track.age += 1
         track.missed = 0
         track.lost_frames = 0
         track.last_seen_frame = self._frame
+        track.last_score = score
+        track.reject_rounds = 0
+        track.low_conf_streak = 0
+        track.velocity = (0.0, 0.0)
         track.recoveries += 1
         track.smooth_left = max(0, int(cfg.recovered_smooth_frames))
         self.stats["recoveries"] += 1
         self._set_state(track, TrackingState.RECOVERED, "reidentify_ok: " + why,
                         out.transitions)
+        self._note_reason(FailureReason.RECOVERED, out, track,
+                          detail=f"move=({new_cx - old_cx:.1f},{new_cy - old_cy:.1f}) {why}")
         out.fresh_ids.append(track.id)
 
     def _mark_unobserved(self, tracks: Iterable[Track], out: TrackingUpdate) -> None:

@@ -1,5 +1,11 @@
 # 安全与数据完整性审计（SECURITY_AUDIT）
 
+> **v6.3.1 更新**：本文件主体为 v6.3.0 基线审计。v6.3.1 的安全加固与复核
+> （模型 SHA256 严格校验、卸载路径越权拦截、`secret_store.redact_secrets` 日志脱敏、
+> 子进程参数列表、临时文件/用户素材边界）已写入 `FINAL_AUDIT_REPORT.md` §7，
+> 并由 `tools/tests/test_security.py`（11 用例）覆盖；静态检查文件数由 206 → 212，
+> `except: pass` 由 19 → 193（新增强制检测带类型 except），见 `reports/static_check.md`。
+
 **方式**：逐项核对源码 + `tools.static_check`（明文密钥 / `shell=True` / 硬编码路径）。
 **结论**：未发现明文密钥、命令注入或路径穿越型漏洞；数据破坏类操作都有边界或备份。
 本次对“卸载模型”新增了明确的安全边界。

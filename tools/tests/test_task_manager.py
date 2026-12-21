@@ -186,6 +186,33 @@ class SchedulerOrderTest(unittest.TestCase):
         rows = store.load()
         self.assertEqual(rows[0]["priority"], 3)
 
+    def test_state_store_persists_duration_and_history(self):
+        store = JobStateStore(self.tmp / "persist2.json")
+        job = Job(id="j", title="t", kind="video", status=TS.DONE, priority=1,
+                  duration=12.5, started_ts=100.0, finished_ts=112.5,
+                  history=[{"time": "10:00:00", "status": TS.QUEUED, "message": "入队"},
+                           {"time": "10:00:12", "status": TS.DONE, "message": "完成"}])
+        self.assertTrue(store.save([job], {job.id: JobOptions()}))
+        loaded, _opts = job_from_record(store.load()[0])
+        self.assertAlmostEqual(loaded.duration, 12.5)
+        self.assertAlmostEqual(loaded.finished_ts, 112.5)
+        self.assertEqual(len(loaded.history), 2)
+        self.assertEqual(loaded.history[1]["status"], TS.DONE)
+
+    def test_scheduler_records_duration_and_history(self):
+        order: list[str] = []
+        sch = self._scheduler(order, delay=40)
+        job = sch.submit("A", "image", {"target": "a"}, JobOptions())
+        self.assertTrue(wait(self.app, lambda: job.status == TS.DONE))
+        self.assertGreaterEqual(job.duration, 0.0)
+        self.assertGreater(job.finished_ts, 0.0)
+        statuses = [h["status"] for h in job.history]
+        self.assertIn(TS.QUEUED, statuses)
+        self.assertIn(TS.RUNNING, statuses)
+        self.assertIn(TS.DONE, statuses)
+        self.assertGreaterEqual(sch.job_duration(job.id), 0.0)
+        sch.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

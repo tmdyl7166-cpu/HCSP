@@ -1,15 +1,16 @@
-# 测试策略（v6.3.0）
+# 测试策略（v6.3.1）
 
 ## 一、测试金字塔（当前仓库的真实结构）
 
 | 层 | 工具 | 运行方式 | 典型耗时 |
 | --- | --- | --- | --- |
-| 单元测试（纯逻辑/模拟） | `tools/tests/*.py`（unittest，62 用例） | `python -m tools.test_runner --suite unit` | 单文件 1–10s |
+| 单元测试（纯逻辑/模拟） | `tools/tests/*.py`（unittest，v6.3.1 共 11 个文件、约 130 用例） | `python -m tools.test_runner --suite unit` | 单文件 1–10s |
 | 逻辑自测（脚本） | `tools/selftest_*.py` | 同上（作为 unit/pipeline/ai 套件成员） | 1–140s |
 | 流水线/集成 | `selftest_pipeline/resume/rework/micro/video_ai`、`selftest_serial_queue` | `--suite pipeline` | 视模型而定 |
-| UI 集成（离屏 Qt） | `smoke_test`、`selftest_ui_new`、`selftest_layout_fit`、`selftest_no_scroll`、`_verify_v601` | `--suite integration` | 20–120s |
+| UI 集成（离屏 Qt） | `smoke_test`、`selftest_ui_new`、`selftest_layout_fit`、`selftest_no_scroll`、`_verify_v601`、`test_task_ui` | `--suite integration` | 20–120s |
 | 回归（历史验收） | `selftest_v61/v621/v623/v625`、`_verify_ai_workbench` | `--suite regression` | 数十秒起 |
 | 静态检查 | `tools/static_check.py` | 单独执行 | < 3s |
+| 报告一致性门禁 | `tools/verify_reports.py` | `python -m tools.verify_reports [--strict-tests]` | < 1s |
 
 ## 二、统一入口
 
@@ -23,8 +24,20 @@ python -m tools.test_runner --suite regression
 python -m tools.test_runner --only test_tracking_fsm --only verify_v601
 python -m tools.test_runner --list
 python -m tools.test_runner --timeout 120      # 调试时覆盖超时
+python -m tools.test_runner --suite all --tier 1   # 只跑轻量（T1）用例
 python -m tools.static_check
+python -m tools.verify_reports                 # 报告事实与审计报告一致性（静态事实）
+python -m tools.verify_reports --strict-tests  # 交付前：同时校验测试数量
 ```
+
+### 分级与超时（v6.3.1）
+
+- `Entry.tier`：**T1** 轻量逻辑（模拟/临时文件/离屏 Qt），**T2** 重型（依赖
+  `models`/`gpu` 或清单超时 ≥ 420s 的自动归入 T2）；
+- 超时策略：T2 用例超时后按 `max(timeout, 60) × 2` 再跑一次（可重复执行），
+  仍超时记为 `not_run`、`timed_out=True`，并在报告总结单独统计“其中超时 N”；
+- 每条登记用例可填写 `objective / inputs / expected`，报告自动生成“测试项登记表”，
+  逐项列出**测试名称 / 目标 / 输入 / 执行路径（清单 target）/ 预期 / 是否执行 / 实际结果**。
 
 ## 三、结果分类与“不造假”规则
 
@@ -67,11 +80,15 @@ python -m tools.static_check
 ## 六、CI（`.github/workflows/ci.yml`）
 
 1. 安装 `requirements.txt`（不含 onnx 训练依赖之外的额外包）；
-2. `python -m tools.static_check`；
-3. 版本一致性检查（`APP_VERSION` 与三个 `version_*.txt` 对齐）；
-4. `python -m tools.test_runner --suite unit`；
-5. `python -m tools.test_runner --suite pipeline` 与 `--suite ai`（无模型环境下这些项会自动记 `not_run`）；
+2. `python -m tools.verify_versions`（版本一致性：APP_VERSION / 三个 `version_*.txt` / 功能说明书 / README / 发布说明）；
+3. `python -m tools.static_check`；
+4. `python -m tools.verify_reports`（静态检查事实与审计报告自动比对）；
+5. `python -m tools.test_runner --suite unit` / `--suite pipeline` / `--suite ai` / `--suite regression`（无模型环境下相关项自动记 `not_run`）；
 6. 归档 `reports/` 为构建产物。
+
+> 说明：`resources.available_mb()` 在 Windows 走 `GlobalMemoryStatusEx`，在 Linux 读取
+> `/proc/meminfo` 的 `MemAvailable`，因此 Linux 环境也能执行内存前置条件判断；
+> 其它平台返回 0（视为未知，不拦截）。
 
 ## 七、覆盖率说明
 

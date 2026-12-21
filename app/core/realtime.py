@@ -30,7 +30,12 @@ def _appearance_similarity(frame_a: np.ndarray | None, box_a,
     """两张脸的 HSV 直方图相似度（0~1），作为身份再确认的轻量判据。
 
     没有 ArcFace 也可以给出外观相似度；任一裁剪无效时返回 ``None``，
-    由状态机退化到几何 IoU 判定，绝不让“没有模型”变成“无法恢复”。
+    由状态机退化到几何判定，绝不让“没有模型”变成“无法恢复”。
+
+    v6.3.1：相关性系数对稀疏直方图不敏感（不同人常落在 0 附近，映射后约 0.5，
+    几乎贴着 0.55 阈值），因此再融合 Bhattacharyya 距离（交集度量）：
+    ``0.4 * 相关性映射 + 0.6 * (1 - Bhattacharyya)``。
+    同一张脸 ≈ 1.0，完全不同的人 ≈ 0.2，判别边界明显拉开。
     """
     if frame_a is None or frame_b is None:
         return None
@@ -53,7 +58,10 @@ def _appearance_similarity(frame_a: np.ndarray | None, box_a,
         cv2.normalize(ha, ha, 0, 1, cv2.NORM_MINMAX)
         cv2.normalize(hb, hb, 0, 1, cv2.NORM_MINMAX)
         corr = float(cv2.compareHist(ha, hb, cv2.HISTCMP_CORREL))
-        return max(0.0, min(1.0, (corr + 1.0) / 2.0))
+        corr_sim = max(0.0, min(1.0, (corr + 1.0) / 2.0))
+        bhatt = float(cv2.compareHist(ha, hb, cv2.HISTCMP_BHATTACHARYYA))
+        bhatt_sim = max(0.0, min(1.0, 1.0 - bhatt))
+        return max(0.0, min(1.0, 0.4 * corr_sim + 0.6 * bhatt_sim))
     except Exception:
         return None
 
@@ -236,8 +244,14 @@ class LiveSwapper(QThread):
             TrackingConfig.from_settings(), matcher=self._identity_matcher)
         self._match_frame: np.ndarray | None = None
         self._match_prev_frame: np.ndarray | None = None
+        # v6.3.1：每条轨迹最后一次可信观测所在的帧与框，身份再确认只与它比较，
+        # 彻底避免“保持多帧后再比对上一帧（此时人脸并不在框里）”的误判。
+        self._track_refs: dict[int, tuple[np.ndarray, tuple[float, float, float, float]]] = {}
         self._last_tracking: TrackingState = TrackingState.DETECTING
         self._tracking_info: dict = {}
+        self._error_count = 0
+        self._adaptive_errors = 0
+        self._adaptive_error_msg = ""
         self._scene = SceneChangeDetector(
             threshold=float(settings.get("scene_change_threshold", 28.0)))
         self._smoother = MultiFaceSmoother(
@@ -282,10 +296,21 @@ class LiveSwapper(QThread):
             device = "CPU"
         return 720 if device == "CUDA" else 480
 
-    def _identity_matcher(self, prev_lm, new_lm, prev_box, new_box) -> float | None:
-        """状态机回调：用上一帧与当前帧同一位置的人脸外观做身份再确认。"""
-        return _appearance_similarity(self._match_prev_frame, prev_box,
-                                      self._match_frame, new_box)
+    def _identity_matcher(self, prev_lm, new_lm, prev_box, new_box,
+                          track_id: int | None = None) -> float | None:
+        """状态机回调：用该轨迹**最后一次可信观测帧**与当前帧的人脸外观做身份再确认。
+
+        v6.3.1：保持多帧后 ``prev_box`` 是旧轨迹的框，但“上一帧”里可能根本没有脸
+        （正是丢失的那几帧），拿它裁剪只会得到背景，导致相似度随机。这里改为按
+        ``track_id`` 取参考帧（最后一次观测到该轨迹时的整帧 + 框），只有找不到参考
+        时才退回旧的上一帧逻辑。
+        """
+        ref = self._track_refs.get(int(track_id)) if track_id is not None else None
+        if ref is not None:
+            frame_a, box_a = ref
+        else:
+            frame_a, box_a = self._match_prev_frame, prev_box
+        return _appearance_similarity(frame_a, box_a, self._match_frame, new_box)
 
     @property
     def mode(self) -> ProcessingMode:
@@ -342,11 +367,11 @@ class LiveSwapper(QThread):
         except queue.Full:
             try:
                 self._in.get_nowait()
-            except queue.Empty:
+            except queue.Empty:  # noqa: swallow 队列已被消费者取空，属预期竞态
                 pass
             try:
                 self._in.put_nowait(item)
-            except queue.Full:
+            except queue.Full:  # noqa: swallow 实时丢帧策略：队列满时丢弃本帧
                 pass
 
     def poll(self) -> tuple[np.ndarray, int, float] | None:
@@ -379,6 +404,7 @@ class LiveSwapper(QThread):
         self._tracking.release()
         self._match_frame = None
         self._match_prev_frame = None
+        self._track_refs.clear()
 
     # ---- 线程体 ----
     def run(self) -> None:
@@ -393,106 +419,133 @@ class LiveSwapper(QThread):
         # 重新启动（例如停止后再次开始预览）时重建状态机，清除 released 标记
         self._tracking = TrackingStateMachine(
             TrackingConfig.from_settings(), matcher=self._identity_matcher)
+        self._track_refs.clear()
         self._fuser.reset()
         while self._running:
             try:
                 frame, enqueued = self._in.get(timeout=0.2)
             except queue.Empty:
                 continue
-            source = self._source
-            if source is None:
+            if self._source is None:
                 self._store(frame, 0, 0.0)
                 continue
             wait_ms = (time.perf_counter() - enqueued) * 1000.0
-            t0 = time.perf_counter()
             try:
-                h, w = frame.shape[:2]
-                scale = 1.0
-                if self._max_side > 0 and max(h, w) > self._max_side:
-                    scale = self._max_side / float(max(h, w))
-                    frame = _resize(frame, scale)
-                # 场景切换检测：切换时重置跟踪器与时域融合，避免旧场景数据污染
-                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                scene_changed, _ = self._scene.detect(gray)
-                if scene_changed:
-                    self.scene_change_count += 1
-                    self._tracker.reset()
-                    self._fuser.reset()
-                    self._smoother.reset()
-                prev_detect = float(self._tracker.stats.get("detect_ms", 0.0))
-                prev_track = float(self._tracker.stats.get("track_ms", 0.0))
-                faces = self._tracker.detect(frame, gray=gray)
-                # v6.3.0：检测结果先进入跟踪状态机（身份再确认 / 多目标隔离 /
-                # 保持与超时 / 低置信度闸门），再决定这一帧是否贴图。
-                observed = [f for f in faces if not getattr(f, "held", False)]
-                self._match_prev_frame = self._match_frame
-                self._match_frame = frame
-                update = self._tracking.update(observed, frame_index=self._frame_idx,
-                                               scene_changed=scene_changed)
-                self._last_tracking = update.state
-                self._tracking_info = {
-                    "state": update.state.value, "reason": update.reason,
-                    "redetect": bool(update.should_redetect),
-                    "identity_rejected": int(update.identity_rejected),
-                    "low_confidence_skipped": int(update.low_confidence_skipped),
-                    "fresh_ids": list(update.fresh_ids),
-                }
-                # 重新确认身份的轨迹：清掉旧平滑器，避免过期 box/关键点混进新观测
-                for tid in update.fresh_ids:
-                    self._smoother.remove(int(tid))
-                # M3.2 时域平滑：对每张人脸的 box 和 landmark 做 EMA 平滑，消除帧间抖动
-                smoothed_faces = []
-                for f in update.active:
-                    track_id = int(getattr(f, "track_id", 0))
-                    alpha = self._tracking.recovery_alpha(track_id)
-                    s_box, s_lm = self._smoother.update(
-                        track_id, f.box, f.landmark,
-                        float(getattr(f, "score", 0.0)), alpha=alpha)
-                    # 创建平滑后的副本，不修改原始 TrackedFace 对象
-                    smoothed_faces.append(type(f)(
-                        box=s_box, landmark=s_lm,
-                        score=float(getattr(f, "score", 0.0)),
-                        track_id=track_id,
-                        track_state=str(getattr(f, "track_state", "") or "TRACKING"),
-                        confidence=float(getattr(f, "confidence", 0.0) or 0.0)))
-                stats = self._tracker.stats
-                # 保持态人脸只用于状态/叠框展示，不用于贴图
-                active_faces = smoothed_faces
-                display_faces = smoothed_faces + list(update.held)
-                # v6.2.1：实时也按素材条件触发解析与光照匹配（每 4 帧探测一次）
-                parse_arg, illum_arg = self._adaptive_modules(
-                    frame, active_faces, scene_changed=scene_changed)
-                # 实时模式按关键帧抽检身份（每 8 帧或场景切换），避免每帧多跑一次 ArcFace
-                guard_this = (self._frame_idx % 8 == 0) or scene_changed
-                out, n = self.engine.swap(
-                    frame, source, None, restore=self._restore,
-                    color=self._color, feather=self._feather,
-                    only_largest=self._only_largest, faces=active_faces,
-                    mode=self._mode, queue_wait_ms=wait_ms,
-                    frame_index=self._frame_idx,
-                    detect_ms=float(stats.get("detect_ms", 0.0)) - prev_detect,
-                    track_ms=float(stats.get("track_ms", 0.0)) - prev_track,
-                    restore_strength=self._restore_strength,
-                    face_parsing=parse_arg,
-                    illumination_strength=illum_arg,
-                    identity_guard=guard_this)
-                self._frame_idx += 1
-                if self._temporal and n > 0:
-                    out = self._fuser.apply(out, active_faces, gray=gray)
-                if scale != 1.0:
-                    out = _resize(out, 1.0 / scale)
-            except Exception as exc:  # 单帧失败不终止整条链路，保留上一帧避免虚拟摄像头蓝屏
+                out, n, dt, display_faces = self._process_frame(frame, wait_ms)
+            except Exception as exc:
+                # 单帧失败不终止整条链路：记录结构化错误并继续暴露上一帧，
+                # 避免消费端（虚拟摄像头）长时间无新帧。
                 self._error = f"实时换脸出错：{exc}"
+                self._error_count += 1
                 self._frame_idx += 1
-                if self._latest is not None:
-                    # 继续暴露最后一帧有效结果，避免消费端（虚拟摄像头）长时间无新帧
-                    pass
                 continue
-            dt = time.perf_counter() - t0
             self.last_ms = dt * 1000.0
             self._fps.tick()
             self._update_preview(display_faces, n, dt)
             self._store(out, n, dt)
+
+    def _process_frame(self, frame: np.ndarray, wait_ms: float = 0.0):
+        """处理单帧并返回 ``(输出帧, 换脸数, 耗时秒, 展示人脸)``。
+
+        从 QThread 循环里拆出来后，单元测试可以直接喂模拟帧验证 LiveSwapper 的
+        真实接入逻辑（跟踪状态机、身份参考帧、平滑器清理、错误计数），
+        不需要启动线程或真实摄像头。
+        """
+        source = self._source
+        t0 = time.perf_counter()
+        h, w = frame.shape[:2]
+        scale = 1.0
+        if self._max_side > 0 and max(h, w) > self._max_side:
+            scale = self._max_side / float(max(h, w))
+            frame = _resize(frame, scale)
+        # 场景切换检测：切换时重置跟踪器与时域融合，避免旧场景数据污染
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        scene_changed, _ = self._scene.detect(gray)
+        if scene_changed:
+            self.scene_change_count += 1
+            self._tracker.reset()
+            self._fuser.reset()
+            self._smoother.reset()
+            self._track_refs.clear()
+        prev_detect = float(self._tracker.stats.get("detect_ms", 0.0))
+        prev_track = float(self._tracker.stats.get("track_ms", 0.0))
+        faces = self._tracker.detect(frame, gray=gray)
+        # v6.3.0：检测结果先进入跟踪状态机（身份再确认 / 多目标隔离 /
+        # 保持与超时 / 低置信度闸门），再决定这一帧是否贴图。
+        observed = [f for f in faces if not getattr(f, "held", False)]
+        self._match_prev_frame = self._match_frame
+        self._match_frame = frame
+        update = self._tracking.update(observed, frame_index=self._frame_idx,
+                                       scene_changed=scene_changed)
+        self._last_tracking = update.state
+        self._tracking_info = {
+            "state": update.state.value, "reason": update.reason,
+            "redetect": bool(update.should_redetect),
+            "identity_rejected": int(update.identity_rejected),
+            "low_confidence_skipped": int(update.low_confidence_skipped),
+            "fresh_ids": list(update.fresh_ids),
+            "expired_ids": list(update.expired_ids),
+            "reasons": list(update.reasons),
+        }
+        # 被超时/身份不匹配丢弃的轨迹：清掉平滑器与参考帧，防止旧身份残留
+        for tid in update.expired_ids:
+            self._smoother.remove(int(tid))
+            self._track_refs.pop(int(tid), None)
+        # 重新确认身份的轨迹：清掉旧平滑器，避免过期 box/关键点混进新观测
+        for tid in update.fresh_ids:
+            self._smoother.remove(int(tid))
+        # M3.2 时域平滑：对每张人脸的 box 和 landmark 做 EMA 平滑，消除帧间抖动
+        smoothed_faces = []
+        for f in update.active:
+            track_id = int(getattr(f, "track_id", 0))
+            # v6.3.1：记录该轨迹最后一次可信观测（未平滑的检测框），
+            # 下次身份再确认只与参考帧里的这张脸比较
+            self._track_refs[track_id] = (frame, tuple(float(v) for v in f.box))
+            alpha = self._tracking.recovery_alpha(track_id)
+            s_box, s_lm = self._smoother.update(
+                track_id, f.box, f.landmark,
+                float(getattr(f, "score", 0.0)), alpha=alpha)
+            # 创建平滑后的副本，不修改原始 TrackedFace 对象
+            smoothed_faces.append(type(f)(
+                box=s_box, landmark=s_lm,
+                score=float(getattr(f, "score", 0.0)),
+                track_id=track_id,
+                track_state=str(getattr(f, "track_state", "") or "TRACKING"),
+                confidence=float(getattr(f, "confidence", 0.0) or 0.0)))
+        # 状态机里已经不存在的轨迹：同步移除平滑器与参考帧（长会话不泄漏整帧图像）
+        alive_ids = set(self._tracking.track_ids())
+        for tid in list(self._track_refs):
+            if tid not in alive_ids:
+                self._track_refs.pop(tid, None)
+                self._smoother.remove(tid)
+        stats = self._tracker.stats
+        # 保持态人脸只用于状态/叠框展示，不用于贴图
+        active_faces = smoothed_faces
+        display_faces = smoothed_faces + list(update.held)
+        # v6.2.1：实时也按素材条件触发解析与光照匹配（每 4 帧探测一次）
+        parse_arg, illum_arg = self._adaptive_modules(
+            frame, active_faces, scene_changed=scene_changed)
+        # 实时模式按关键帧抽检身份（每 8 帧或场景切换），避免每帧多跑一次 ArcFace
+        guard_this = (self._frame_idx % 8 == 0) or scene_changed
+        out, n = self.engine.swap(
+            frame, source, None, restore=self._restore,
+            color=self._color, feather=self._feather,
+            only_largest=self._only_largest, faces=active_faces,
+            mode=self._mode, queue_wait_ms=wait_ms,
+            frame_index=self._frame_idx,
+            detect_ms=float(stats.get("detect_ms", 0.0)) - prev_detect,
+            track_ms=float(stats.get("track_ms", 0.0)) - prev_track,
+            restore_strength=self._restore_strength,
+            face_parsing=parse_arg,
+            illumination_strength=illum_arg,
+            identity_guard=guard_this)
+        self._frame_idx += 1
+        if self._temporal and n > 0:
+            out = self._fuser.apply(out, active_faces, gray=gray)
+        if scale != 1.0:
+            out = _resize(out, 1.0 / scale)
+        dt = time.perf_counter() - t0
+        return out, n, dt, display_faces
 
     def _adaptive_modules(self, frame: np.ndarray, faces: list,
                           scene_changed: bool = False) -> tuple[bool | None, float | None]:
@@ -527,8 +580,10 @@ class LiveSwapper(QThread):
                                          float(getattr(main, "score", 0.0)))
             occ_ratio = float(occ.get("ratio") or 0.0)
             occ_score = float(occ.get("score") or 0.0)
-        except Exception:
-            pass
+        except Exception as exc:
+            # 轻量分析失败不能拖垮实时链路，但必须留下可追踪记录
+            self._adaptive_errors += 1
+            self._adaptive_error_msg = f"解析/遮挡分析失败：{exc}"
         from . import scheduler
 
         parse_on, parse_why, _cost = scheduler.parsing_needed(
@@ -541,8 +596,9 @@ class LiveSwapper(QThread):
             color = quality_assessment.color_consistency(frame, box)
             if color.get("available"):
                 color_de = float(color.get("delta_e") or 0.0)
-        except Exception:
-            pass
+        except Exception as exc:
+            self._adaptive_errors += 1
+            self._adaptive_error_msg = f"光照一致性分析失败：{exc}"
         illum_on, illum_strength, illum_why = scheduler.illumination_decision(
             color_de, faces=len(faces),
             enabled=bool(settings.get("illumination_match_enabled", True)))
@@ -604,6 +660,13 @@ class LiveSwapper(QThread):
                 self._tracking_info.get("low_confidence_skipped", 0)),
             "redetect_requested": bool(self._tracking_info.get("redetect", False)),
             "tracking_reason": str(self._tracking_info.get("reason", "")),
+            # v6.3.1：结构化失败原因 / 轨迹清理 / 单帧错误计数
+            "tracking_reasons": list(self._tracking_info.get("reasons") or []),
+            "tracking_reason_counts": dict(snap.get("reasons") or {}),
+            "tracking_expired": int(len(self._tracking_info.get("expired_ids") or [])),
+            "frame_errors": int(self._error_count),
+            "adaptive_errors": int(self._adaptive_errors),
+            "adaptive_error": str(self._adaptive_error_msg or ""),
             "model": model, "fps": round(float(self._fps.fps), 1),
             "latency_ms": round(float(dt) * 1000.0, 1),
             "frame": int(self._frame_idx),
@@ -699,7 +762,7 @@ class VirtualCamera:
                     import os
                     import PySide6
                     os.add_dll_directory(os.path.dirname(PySide6.__file__))
-                except Exception:
+                except Exception:  # noqa: swallow 非 Windows 或已有该目录，重试本身失败时按原错误返回
                     pass
         if module is not None and _obs_installed():
             return True, "内置模块未注册，但检测到 OBS Studio，可用 OBS 后端输出。"
@@ -783,24 +846,44 @@ class VirtualCamera:
         if shared is not None:
             try:
                 shared.close()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: swallow 设备已断开时 close 会抛错，不能阻止停止流程
+                self.error = f"关闭内置虚拟摄像头失败：{exc}"
         cam, self._cam = self._cam, None
         if cam is not None:
             try:
                 cam.close()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: swallow 同上：OBS 后端关闭失败只记录
+                self.error = f"关闭虚拟摄像头失败：{exc}"
         self.backend = ""
 
 
 def _obs_installed() -> bool:
+    """检测本机是否装了 OBS Studio。
+
+    v6.3.1：不再写死 ``C:\\Program Files`` 盘符，改为按系统环境变量
+    （ProgramFiles / ProgramFiles(x86) / ProgramW6432）拼接标准安装路径，
+    既消除硬编码盘符警告，也兼容系统盘不是 C 盘的机器。
+    """
+    import os
     from pathlib import Path
-    for p in (r"C:\Program Files\obs-studio\bin\64bit\obs64.exe",
-              r"C:\Program Files (x86)\obs-studio\bin\32bit\obs32.exe",
-              r"C:\Program Files\obs-studio\data\obs-plugins\win-dshow\virtualcam-install.bat"):
-        if Path(p).exists():
-            return True
+
+    roots: list[Path] = []
+    for key in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        value = os.environ.get(key, "").strip()
+        if value:
+            roots.append(Path(value) / "obs-studio")
+    if not roots:
+        roots.append(Path("obs-studio"))   # 非 Windows 或变量缺失时不探测
+    relatives = (("bin", "64bit", "obs64.exe"),
+                 ("bin", "32bit", "obs32.exe"),
+                 ("data", "obs-plugins", "win-dshow", "virtualcam-install.bat"))
+    for root in roots:
+        for rel in relatives:
+            try:
+                if root.joinpath(*rel).exists():
+                    return True
+            except OSError:
+                continue
     return False
 
 

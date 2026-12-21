@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import ctypes
+import sys
 import time
 from collections import Counter
 from contextlib import contextmanager
@@ -399,9 +400,21 @@ def _adapt_threshold(base: float, facts: MaterialFacts) -> tuple[float, str]:
 
 
 def _peak_mb() -> float:
-    """当前进程峰值工作集（MB）；拿不到时返回 0，不影响报告生成。"""
+    """当前进程峰值工作集（MB）；拿不到时返回 0，不影响报告生成。
+
+    v6.3.1：非 Windows 用 ``resource.getrusage`` 读取（Linux 单位 KB，macOS 字节），
+    便于在 Linux 环境跑报告相关自测；Windows 仍走 psapi。
+    """
     if os.name != "nt":
-        return 0.0
+        try:
+            import resource
+
+            usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            if sys.platform == "darwin":
+                return round(float(usage) / 1048576, 0)
+            return round(float(usage) / 1024.0, 0)
+        except Exception:
+            return 0.0
     try:
         from ctypes import wintypes
 
@@ -464,7 +477,7 @@ def _codeformer_installed() -> bool:
         spec = model_specs.active_restore_spec()
         if spec is not None and spec.family == "codeformer":
             return True
-    except Exception:
+    except Exception:  # noqa: swallow 能力探测：任一探测失败都按“未安装”处理，不影响主流程
         pass
     try:
         from ..core.model_manager import manager as mm
@@ -473,13 +486,13 @@ def _codeformer_installed() -> bool:
             if "codeformer" in str(v.get("family") or "").lower() \
                     or "codeformer" in str(v.get("path") or "").lower():
                 return True
-    except Exception:
+    except Exception:  # noqa: swallow 同上：模型清单读取失败按未安装处理
         pass
     try:
         for p in MODELS_DIR.glob("*codeformer*"):
             if p.is_file() and p.stat().st_size > 1024 * 1024:
                 return True
-    except Exception:
+    except Exception:  # noqa: swallow 同上：目录扫描失败按未安装处理
         pass
     return False
 
@@ -533,7 +546,7 @@ def _restore_model_for(eng, model_name: str):
     finally:
         try:
             eng.set_restore_version(old)
-        except Exception:
+        except Exception:  # noqa: swallow 任务收尾恢复旧修复模型失败不应覆盖任务结果
             pass
 
 
@@ -1459,6 +1472,8 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                                      "frame_quality_map": len(state.get("frame_quality_map") or []),
                                      "micro_segments": state.get("micro_history") or [],
                                      "blocked_micro": state.get("blocked_micro") or [],
+                                     "shots": state.get("shots") or [],
+                                     "shots_stats": state.get("shots_stats") or {},
                                      "detection": res.get("detection"),
                                      "selective_restores": res["selective_restores"],
                                      "retries": retries, "compare": compare,
@@ -1565,6 +1580,8 @@ def resume_video(out_dir: str, stamp: str, progress: Progress = _noop) -> dict:
                             "frame_quality_map": len(state.get("frame_quality_map") or []),
                             "micro_segments": state.get("micro_history") or [],
                             "blocked_micro": state.get("blocked_micro") or [],
+                            "shots": state.get("shots") or [],
+                            "shots_stats": state.get("shots_stats") or {},
                             "retries": [], "compare": compare,
                             "repaired_segments": state.get("repaired_segments", 0),
                             "repaired_frames": state.get("repaired_frames", 0),
@@ -1984,18 +2001,32 @@ def _repair_state(state: dict) -> dict:
 
 
 def _sync_shots(state: dict, meta: dict, target_path: str = "") -> None:
-    """把分段表同步成镜头表（v6.3.0 多镜头任务管理）；失败不影响主流程。"""
+    """把分段表同步成镜头表（v6.3.1：保留已有镜头质量/返工/独立参数）。"""
     try:
         from ..pipeline.shot_plan import ShotPlan
 
+        previous = None
+        if state.get("shots"):
+            previous = ShotPlan.from_dict({
+                "shots": state.get("shots") or [],
+                "fps": float(meta.get("fps") or 25.0),
+                "total_frames": int(state.get("total_frames") or 0)})
+        params = {"threshold": state.get("threshold"),
+                  "restore": bool(state.get("restore")),
+                  "quality_mode": state.get("quality_mode"),
+                  "segment_frames": state.get("segment_frames")}
         plan = ShotPlan.from_segments(
             state.get("segments") or [], fps=float(meta.get("fps") or 25.0),
             source=str(target_path or ""), requirement=str(state.get("request") or ""),
-            tool="swap_faces", total_frames=int(state.get("total_frames") or 0))
+            tool="swap_faces", total_frames=int(state.get("total_frames") or 0),
+            params=params)
+        plan.preserve_from(previous)
         state["shots"] = plan.to_dict()["shots"]
         state["shots_stats"] = plan.stats()
-    except Exception:
-        pass
+        state.pop("shots_error", None)
+    except Exception as exc:
+        # 镜头同步失败不能影响主流程，但原因必须留痕（不静默吞掉）
+        state["shots_error"] = f"{type(exc).__name__}: {exc}"
 
 
 def _record_shot_rework(state: dict, *, indexes=None, frames=None,
@@ -2022,8 +2053,9 @@ def _record_shot_rework(state: dict, *, indexes=None, frames=None,
             plan.record_rework(sid, reason or "质量返工")
         state["shots"] = plan.to_dict()["shots"]
         state["shots_stats"] = plan.stats()
-    except Exception:
-        pass
+        state.pop("shots_error", None)
+    except Exception as exc:
+        state["shots_error"] = f"{type(exc).__name__}: {exc}"
 
 
 def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,

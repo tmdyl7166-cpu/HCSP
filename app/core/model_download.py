@@ -172,12 +172,16 @@ def _sync_flag(key: str, installed: bool) -> None:
         if bool(flags.get(key)) != bool(installed):
             flags[key] = bool(installed)
             settings.set("image_ai_local_model_installed", flags)
-    except Exception:
+    except Exception:  # noqa: swallow 设置写入失败不影响模型校验结论（由 settings 自身日志记录）
         pass
 
 
-def verify(key: str) -> tuple[bool, str]:
-    """校验本地模型是否完整：所有登记文件存在，且 SHA256 / 体积与清单一致。"""
+def verify(key: str, *, require_hash: bool = False) -> tuple[bool, str]:
+    """校验本地模型是否完整：所有登记文件存在，且 SHA256 / 体积与清单一致。
+
+    ``require_hash=True``（v6.3.1，供 ``model_service.verify`` 使用）时，
+    清单里缺少 SHA256 记录也会判为未通过，避免“没记录就当通过”。
+    """
     item = get(key)
     if not item:
         return False, f"未知的本地模型：{key}"
@@ -197,6 +201,9 @@ def verify(key: str) -> tuple[bool, str]:
             if got.lower() != expected.lower():
                 bad.append(f"{rel}（SHA256 不一致）")
                 continue
+        elif require_hash:
+            bad.append(f"{rel}（缺少 SHA256 校验记录）")
+            continue
         size = int(info.get("size") or 0)
         if size and size != target.stat().st_size:
             bad.append(f"{rel}（体积不一致）")
@@ -265,7 +272,12 @@ def download(key: str, progress=None, cancel=None) -> tuple[bool, str]:
         if dest.is_file():
             info = files_meta.get(rel) or {}
             expected = str(info.get("sha256") or "")
-            if not expected or _sha256_file(dest).lower() == expected.lower():
+            got = _sha256_file(dest)
+            if not expected:
+                # v6.3.1：清单缺少哈希记录时补算并写入，后续 verify 才能真正校验
+                files_meta[rel] = {"sha256": got, "size": dest.stat().st_size}
+                expected = got
+            if got.lower() == expected.lower():
                 if progress:
                     progress(f"[{index}/{total_files}] 已存在 {rel}",
                              100.0 * index / total_files, 0.0, 0.0)

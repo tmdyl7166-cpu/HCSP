@@ -1,14 +1,15 @@
 {
-  "generated": "2026-12-21 08:16:06",
+  "generated": "2026-12-21 01:34:51",
   "suite": "all",
   "summary": {
-    "total": 61,
-    "passed": 33,
-    "failed": 0,
+    "total": 65,
+    "passed": 26,
+    "failed": 2,
     "error": 0,
-    "not_run": 28,
-    "tests": 811,
-    "seconds": 821.35
+    "not_run": 37,
+    "timeout": 0,
+    "tests": 741,
+    "seconds": 45.36
   },
   "results": [
     {
@@ -20,12 +21,40 @@
         "pipeline"
       ],
       "requires": [],
+      "tier": 1,
       "note": "实时跟踪状态机",
+      "objective": "验证跟踪状态机 7 状态流转、身份再确认、低置信度策略、超时清理与结构化原因",
+      "inputs": "构造的关键点/检测框序列、假身份相似度 matcher",
+      "expected": "所有断言通过（23 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 1.72,
+      "seconds": 0.25,
       "returncode": 0,
-      "tests": 13
+      "tests": 23,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_realtime_liveswapper",
+      "target": "tools.tests.test_realtime_liveswapper",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "LiveSwapper 实时接入",
+      "objective": "验证 LiveSwapper 真实接入跟踪状态机（参考帧、平滑器清理、多脸、场景切换、错误计数）",
+      "inputs": "合成 160×120 模拟帧 + 脚本化检测器 + 假引擎",
+      "expected": "所有场景断言通过（10 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.79,
+      "returncode": 0,
+      "tests": 10,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "test_video_task",
@@ -36,12 +65,18 @@
         "pipeline"
       ],
       "requires": [],
-      "note": "视频分段/续跑/输出校验",
+      "tier": 1,
+      "note": "视频分段/续跑/镜头级状态",
+      "objective": "验证视频任务分段、断点校验、镜头级质量/返工、音画一致性、失败保留恢复数据与清理",
+      "inputs": "临时目录合成的 64×64 小视频与断点文件",
+      "expected": "所有断言通过（16 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 7.49,
+      "seconds": 2.05,
       "returncode": 0,
-      "tests": 9
+      "tests": 16,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "test_quality_loop",
@@ -53,12 +88,18 @@
         "pipeline"
       ],
       "requires": [],
+      "tier": 1,
       "note": "质量闭环与 Agent 规则优化",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 2.48,
+      "seconds": 0.39,
       "returncode": 0,
-      "tests": 9
+      "tests": 9,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "test_model_service",
@@ -68,12 +109,18 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "统一模型服务",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 1.67,
+      "seconds": 0.17,
       "returncode": 0,
-      "tests": 9
+      "tests": 9,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "test_generative",
@@ -84,12 +131,18 @@
         "ai"
       ],
       "requires": [],
+      "tier": 1,
       "note": "生成式服务接口（不伪造成功）",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 2.64,
+      "seconds": 0.47,
       "returncode": 0,
-      "tests": 6
+      "tests": 6,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "test_shot_plan",
@@ -101,12 +154,18 @@
         "pipeline"
       ],
       "requires": [],
+      "tier": 1,
       "note": "多镜头任务管理",
+      "objective": "验证镜头表重建/保真、镜头级独立需求与参数、返工历史、评分统计与拆分",
+      "inputs": "内存构造的分段表与镜头表 JSON",
+      "expected": "所有断言通过（12 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 1.71,
+      "seconds": 0.33,
       "returncode": 0,
-      "tests": 7
+      "tests": 12,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "test_task_manager",
@@ -116,12 +175,84 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "统一任务状态与队列",
+      "objective": "验证统一状态、优先级、暂停/恢复/取消、耗时与历史记录持久化",
+      "inputs": "临时状态文件 + 假 worker（QTimer 延迟完成）",
+      "expected": "所有断言通过（11 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 4.89,
+      "seconds": 0.89,
       "returncode": 0,
-      "tests": 9
+      "tests": 11,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_task_ui",
+      "target": "tools.tests.test_task_ui",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "integration"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "任务管理界面（离屏 Qt）",
+      "objective": "验证任务页列表/暂停/恢复/优先级/取消/重试/历史记录与运行中任务暂停提示",
+      "inputs": "离屏 QApplication + 假主窗口 + 假 worker",
+      "expected": "所有断言通过（5 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.17,
+      "returncode": 0,
+      "tests": 5,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_ai_workbench",
+      "target": "tools.tests.test_ai_workbench",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "AI 工作台全流程",
+      "objective": "验证多参考照片/混合素材/多镜头/确认门禁/生成式边界/失败重规划/自动返工/保存续跑/报告",
+      "inputs": "假分析器、假执行器、假生成式服务",
+      "expected": "所有断言通过（8 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.09,
+      "returncode": 0,
+      "tests": 8,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_security",
+      "target": "tools.tests.test_security",
+      "kind": "unittest",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "安全与数据完整性",
+      "objective": "验证密钥日志脱敏、模型 SHA256 严格校验、卸载路径越权拦截、子进程无 shell、静态检查 0 error",
+      "inputs": "临时模型文件 + 假模型管理器",
+      "expected": "所有断言通过（11 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.54,
+      "returncode": 0,
+      "tests": 11,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_policy",
@@ -131,13 +262,21 @@
         "unit",
         "ai"
       ],
-      "requires": [],
+      "requires": [
+        "models"
+      ],
+      "tier": 2,
       "note": "",
-      "status": "passed",
-      "reason": "",
-      "seconds": 2.49,
-      "returncode": 0,
-      "tests": 14
+      "objective": "验证策略层拦截命令/路径字段、夹紧越界参数、纠正类型（需要换脸引擎可用）",
+      "inputs": "构造的恶意/越界计划 JSON",
+      "expected": "14 项检查全部通过",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_scene_change",
@@ -147,12 +286,18 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 1.05,
+      "seconds": 0.27,
       "returncode": 0,
-      "tests": 6
+      "tests": 6,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_ai_presets",
@@ -163,12 +308,18 @@
         "ai"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.39,
+      "seconds": 0.06,
       "returncode": 0,
-      "tests": 15
+      "tests": 15,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_report",
@@ -182,12 +333,18 @@
         "demo",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_diagnose",
@@ -197,12 +354,18 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.97,
+      "seconds": 0.13,
       "returncode": 0,
-      "tests": 4
+      "tests": 4,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_hardware",
@@ -212,12 +375,18 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 4.98,
+      "seconds": 0.37,
       "returncode": 0,
-      "tests": 18
+      "tests": 18,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_quality",
@@ -227,14 +396,21 @@
         "unit"
       ],
       "requires": [
+        "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "验证质量评估（需要真实模型与素材）",
+      "inputs": "演示素材 + 随包模型",
+      "expected": "质量评估各项指标与结论符合基线",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_identity",
@@ -244,12 +420,18 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 1.1,
+      "seconds": 0.17,
       "returncode": 0,
-      "tests": 7
+      "tests": 7,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_temporal",
@@ -259,12 +441,18 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 1.9,
+      "seconds": 0.16,
       "returncode": 0,
-      "tests": 7
+      "tests": 7,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_occlusion_gate",
@@ -274,12 +462,18 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 1.81,
+      "seconds": 0.39,
       "returncode": 0,
-      "tests": 9
+      "tests": 9,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_opt",
@@ -290,12 +484,18 @@
         "pipeline"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "验证优化路径（嵌入复用、质评、分片策略、峰值内存可读等）",
+      "inputs": "构造的统计/分段/素材参数",
+      "expected": "28 项检查全部通过",
       "status": "passed",
       "reason": "",
-      "seconds": 2.69,
+      "seconds": 0.38,
       "returncode": 0,
-      "tests": 28
+      "tests": 28,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_backend",
@@ -304,13 +504,21 @@
       "suites": [
         "unit"
       ],
-      "requires": [],
+      "requires": [
+        "models"
+      ],
+      "tier": 2,
       "note": "",
-      "status": "passed",
-      "reason": "",
-      "seconds": 4.37,
-      "returncode": 0,
-      "tests": 0
+      "objective": "验证推理后端可用性（需要 arcface 等随包模型）",
+      "inputs": "随包模型目录",
+      "expected": "后端检查全部通过；缺模型时记为未执行",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_ai",
@@ -325,12 +533,18 @@
         "demo",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_audio",
@@ -341,15 +555,22 @@
         "pipeline"
       ],
       "requires": [
+        "models",
         "demo",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "验证视频换脸 + 音轨合并（需要真实模型与演示素材）",
+      "inputs": "演示视频 + 随包模型",
+      "expected": "音轨保留且成片校验通过",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_performance_monitor",
@@ -359,12 +580,18 @@
         "unit"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 7.74,
+      "seconds": 4.98,
       "returncode": 0,
-      "tests": 8
+      "tests": 8,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_model_hotswap",
@@ -374,14 +601,21 @@
         "unit"
       ],
       "requires": [
+        "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "验证模型热更换/回滚（需要随包模型）",
+      "inputs": "Models/ 下的模型版本",
+      "expected": "热更换与回滚流程通过",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_degradation",
@@ -394,12 +628,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_session_lifecycle",
@@ -412,12 +652,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_pipeline",
@@ -431,12 +677,18 @@
         "demo",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_resume",
@@ -450,12 +702,18 @@
         "demo",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_rework",
@@ -469,12 +727,18 @@
         "demo",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_micro",
@@ -487,12 +751,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_cancel",
@@ -502,12 +772,18 @@
         "pipeline"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 4.06,
+      "seconds": 0.96,
       "returncode": 0,
-      "tests": 10
+      "tests": 10,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_queue",
@@ -517,12 +793,18 @@
         "pipeline"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 3.76,
+      "seconds": 1.7,
       "returncode": 0,
-      "tests": 17
+      "tests": 17,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_serial_queue",
@@ -533,12 +815,18 @@
         "integration"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 2.56,
+      "seconds": 1.2,
       "returncode": 0,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_video_ai",
@@ -551,12 +839,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_replan",
@@ -569,12 +863,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_retry_auto",
@@ -588,12 +888,18 @@
         "demo",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_fallback",
@@ -606,12 +912,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_ai_page",
@@ -621,13 +933,22 @@
         "ai",
         "integration"
       ],
-      "requires": [],
+      "requires": [
+        "models",
+        "demo"
+      ],
+      "tier": 2,
       "note": "",
+      "objective": "AI 一键处理页端到端自检（真实界面/线程/引擎：预览方案→改参→确认执行）",
+      "inputs": "assets/demo 演示素材 + 随包模型",
+      "expected": "页面流程、确认门禁与执行结果检查全部通过",
       "status": "not_run",
-      "reason": "执行超时（>150s），需要更充裕的运行环境",
-      "seconds": 146.67,
-      "returncode": -9,
-      "tests": 0
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_analysis",
@@ -640,12 +961,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "smoke_test",
@@ -654,13 +981,22 @@
       "suites": [
         "integration"
       ],
-      "requires": [],
+      "requires": [
+        "models",
+        "project"
+      ],
+      "tier": 2,
       "note": "",
+      "objective": "端到端冒烟：项目加载 → 场景切换 → 人物选择 → 预览 → 视频/图片导出",
+      "inputs": "本地已保存的 5 人合影/视频项目 + 随包模型",
+      "expected": "冒烟检查全部通过；缺项目或模型时记为未执行",
       "status": "not_run",
-      "reason": "执行超时（>150s），需要更充裕的运行环境",
-      "seconds": 99.97,
-      "returncode": -9,
-      "tests": 0
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_ui_new",
@@ -670,12 +1006,18 @@
         "integration"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 8.03,
+      "seconds": 2.05,
       "returncode": 0,
-      "tests": 72
+      "tests": 72,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_layout_fit",
@@ -685,12 +1027,18 @@
         "integration"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 22.77,
+      "seconds": 2.61,
       "returncode": 0,
-      "tests": 181
+      "tests": 181,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_no_scroll",
@@ -700,12 +1048,18 @@
         "integration"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
-      "status": "passed",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "failed",
       "reason": "",
-      "seconds": 26.02,
-      "returncode": 0,
-      "tests": 142
+      "seconds": 15.47,
+      "returncode": 1,
+      "tests": 142,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "selftest_ui_layout_v2",
@@ -715,12 +1069,18 @@
         "integration"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
-      "status": "passed",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "failed",
       "reason": "",
-      "seconds": 7.6,
-      "returncode": 0,
-      "tests": 57
+      "seconds": 2.26,
+      "returncode": 1,
+      "tests": 57,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "verify_v601",
@@ -730,13 +1090,21 @@
         "regression",
         "integration"
       ],
-      "requires": [],
+      "requires": [
+        "models"
+      ],
+      "tier": 2,
       "note": "v6.0.1 验收 29 项",
-      "status": "passed",
-      "reason": "",
-      "seconds": 6.61,
-      "returncode": 0,
-      "tests": 29
+      "objective": "v6.0.1 界面/交互验收 29 项（含确认合成按钮需换脸引擎就绪）",
+      "inputs": "离屏主窗口 + 随包模型",
+      "expected": "29/29 通过",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_v61",
@@ -749,12 +1117,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
-      "status": "passed",
-      "reason": "",
-      "seconds": 167.21,
-      "returncode": 0,
-      "tests": 17
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_v621",
@@ -767,12 +1141,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
-      "status": "passed",
-      "reason": "",
-      "seconds": 12.6,
-      "returncode": 0,
-      "tests": 16
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_v623",
@@ -781,13 +1161,21 @@
       "suites": [
         "regression"
       ],
-      "requires": [],
+      "requires": [
+        "win"
+      ],
+      "tier": 1,
       "note": "",
-      "status": "passed",
-      "reason": "",
-      "seconds": 2.61,
-      "returncode": 0,
-      "tests": 24
+      "objective": "验证 Alibaba MaaS（YL4API）激活与生成（密钥走 Windows DPAPI）",
+      "inputs": "离屏界面 + 模拟 API 响应（需要 Windows 平台）",
+      "expected": "24/24 通过",
+      "status": "not_run",
+      "reason": "需要 Windows 平台（DPAPI 密钥加密等仅 Windows 可用）",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_v625",
@@ -797,12 +1185,18 @@
         "regression"
       ],
       "requires": [],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 7.67,
+      "seconds": 4.06,
       "returncode": 0,
-      "tests": 40
+      "tests": 40,
+      "timed_out": false,
+      "attempts": 1
     },
     {
       "name": "verify_ai_workbench",
@@ -815,12 +1209,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
-      "status": "passed",
-      "reason": "",
-      "seconds": 71.61,
-      "returncode": 0,
-      "tests": 16
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_vcam",
@@ -832,12 +1232,18 @@
       "requires": [
         "vcam"
       ],
+      "tier": 1,
       "note": "需要注册虚拟摄像头驱动",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
       "reason": "未注册虚拟摄像头驱动，需要真实环境验证",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_vcam_app",
@@ -849,12 +1255,18 @@
       "requires": [
         "vcam"
       ],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
       "reason": "未注册虚拟摄像头驱动，需要真实环境验证",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_realtime",
@@ -867,12 +1279,18 @@
         "models",
         "camera"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "未检测到可用摄像头，需要真实环境验证",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_realtime_tracking",
@@ -885,12 +1303,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
-      "status": "passed",
-      "reason": "",
-      "seconds": 12.29,
-      "returncode": 0,
-      "tests": 12
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_ort_perf",
@@ -903,12 +1327,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
-      "status": "passed",
-      "reason": "",
-      "seconds": 167.22,
-      "returncode": 0,
-      "tests": 0
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_perf_p0",
@@ -921,12 +1351,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_vram",
@@ -939,12 +1375,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_tracking",
@@ -957,12 +1399,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_swap",
@@ -975,12 +1423,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_person",
@@ -993,12 +1447,18 @@
         "models",
         "memory"
       ],
+      "tier": 2,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
-      "reason": "可用内存低于 2500 MB，真实推理测试需在内存充足时执行",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_api_activation",
@@ -1010,12 +1470,18 @@
       "requires": [
         "network"
       ],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
       "reason": "需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     },
     {
       "name": "selftest_chrome_vcam",
@@ -1028,12 +1494,18 @@
         "network",
         "vcam"
       ],
+      "tier": 1,
       "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
       "status": "not_run",
       "reason": "需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）",
       "seconds": 0.0,
       "returncode": null,
-      "tests": 0
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     }
   ]
 }

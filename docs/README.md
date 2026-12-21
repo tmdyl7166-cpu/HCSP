@@ -1,6 +1,6 @@
 # 文档索引
 
-产品版本：**v6.2.3**（源码版本 6.2.3 / Windows 文件版本 6.2.3.0；v6.2.3 新增作图 AI 接口 **YL4API = alibaba（Alibaba MaaS，`https://maas-api.antdigital.com/v1`）** 并修复“API 密钥填进去以后无法激活”；专项自检 `tools.selftest_v623` 24/24、`selftest_api_activation` 31/31、`selftest_v621` 16/16、`selftest_v61` 17/17、`selftest_ui_new` 71/71、`selftest_layout_fit` 181/181、`selftest_no_scroll` 142/142。当前安装包为 **v6.2.3 / M51**：`dist/夜灵 AI Face Studio 安装程序.exe` **1,190,861,984 B（1135.7 MB，2026-12-21 01:28:39）** / SHA256 `a9143299e3d727f4fdf34a873e959d872d08a43a229156204e995252819d47f0`（`_verify_w3_release` 5/5，文件版本 6.2.3.0；冻结主程序 `--shot` exit 0、1152×626、83,420 B）。详见 [v6/v6.2.3_optimization_record.md](v6/v6.2.3_optimization_record.md)、[v6/v6.2.2_optimization_record.md](v6/v6.2.2_optimization_record.md) 与 [v6/v6.2.1_optimization_record.md](v6/v6.2.1_optimization_record.md)。）
+产品版本：**v6.3.1**（源码版本 6.3.1 / Windows 文件版本 6.3.1.0）。v6.3.1 在 v6.3.0 的架构与可靠性升级之上，完成实时人脸跟踪恢复增强、视频镜头级状态与独立返工、统一任务管理界面（暂停/恢复/优先级/耗时/历史）、AI 工作台多素材多镜头流程（`app/ai/workbench.py`）、安全与数据完整性加固、测试分级与报告一致性门禁；详见 [development/V6.3.1_CHANGELOG.md](development/V6.3.1_CHANGELOG.md)、[audit/FINAL_AUDIT_REPORT.md](audit/FINAL_AUDIT_REPORT.md)（第一部分为 v6.3.1）。**`dist/` 中的安装器仍是 v6.2.5 构建**，v6.3.1 未重新构建安装包，重建前不得把旧安装包当作 v6.3.1 交付。
 
 > **内置化口径（v6.0.0 起）**：除 **基础分析 AI（Qwen3-VL-2B）与本地生成型大模型（本地 YL 模型 1/2/3）**外，人脸模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 等运行工具全部随安装包内置，运行时不下载。历史文档中“下载模型 / 一键安装换脸模型”的表述属于旧行为，以 [内置化与离线交付.md](内置化与离线交付.md) 为准。
 
@@ -9,6 +9,11 @@
 | 文档 | 用途 |
 | --- | --- |
 | [../README.md](../README.md) | 产品概览、能力边界、快速开始 |
+| [development/V6.3.1_CHANGELOG.md](development/V6.3.1_CHANGELOG.md) | **v6.3.1 变更记录**：实时跟踪稳定性、视频镜头级工作台、任务管理界面、AI 工作台、安全加固、测试与报告门禁 |
+| [development/V6.3.0_CHANGELOG.md](development/V6.3.0_CHANGELOG.md) | v6.3.0 变更记录（架构与可靠性升级基线） |
+| [development/KNOWN_LIMITATIONS.md](development/KNOWN_LIMITATIONS.md) | 当前版本已知限制（外部环境验证、功能边界、测试限制） |
+| [development/TESTING_STRATEGY.md](development/TESTING_STRATEGY.md) | 测试金字塔、统一入口、分级/超时策略、结果分类与 CI |
+| [audit/FINAL_AUDIT_REPORT.md](audit/FINAL_AUDIT_REPORT.md) | 最终审计报告（第一部分 v6.3.1，第二部分 v6.3.0 历史） |
 | [v6/v6.0.0_final_state.md](v6/v6.0.0_final_state.md) | **v6.0.0 需求基线** + §12 实现与验证状态 + §13 v6.0.1 变更注记 |
 | [v6/v6.1_optimization_record.md](v6/v6.1_optimization_record.md) | **v6.1.0 优化提升落地记录**：关键点/人脸解析/LAB 光照匹配/多维质量报告/智能调度/超分与分割降级/实时跟踪状态机 |
 | [v6/v6.2.3_optimization_record.md](v6/v6.2.3_optimization_record.md) | **v6.2.3 增量记录**：新增作图 AI 接口 YL4API（Alibaba MaaS）、修复“API 密钥填进去以后无法激活”、7 选项与 2×2 网格、迁移与重打包 |

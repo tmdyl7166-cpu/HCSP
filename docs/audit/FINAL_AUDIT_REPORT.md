@@ -1,5 +1,177 @@
 # 最终审计报告（FINAL_AUDIT_REPORT）
 
+> 本文件包含两份报告：**v6.3.1（当前交付）** 与 **v6.3.0（历史，保留在下方）**。
+
+---
+
+# 第一部分：v6.3.1 核心稳定性与 AI 工作台升级 · 最终审计报告
+
+**基准**：v6.3.0 → **交付目标**：v6.3.1
+**日期**：2026-12-21
+**执行模式**：检查并修复（B）+ 第二轮独立复查（D）；真实摄像头 / 虚拟摄像头 / 真实 GPU /
+外部生成 API / Windows 安装器实机验证不在本环境范围（Mock、Fake Engine、模拟帧、本地合成素材完成代码级验证）。
+
+## 0. 报告事实（机器校验，禁止手抄）
+
+<!-- REPORT_FACTS_BEGIN -->
+- static_check_files: 212
+- static_check_errors: 0
+- static_check_warnings: 193
+- test_items: 65
+- test_passed: 26
+- test_failed: 2
+- test_error: 0
+- test_not_run: 37
+- test_cases: 741
+<!-- REPORT_FACTS_END -->
+
+> 以上数字由 `python -m tools.verify_reports` 与 `reports/static_check.json`、
+> `reports/test_results.json` 自动比对（不一致即失败）。v6.3.0 曾出现“报告写 19 条警告、
+> 实际生成 7 条”的人工抄写漂移，v6.3.1 通过机器可读事实区块 + 门禁彻底消除。
+> 测试数量受运行环境影响，CI 只校验静态检查事实；交付前本机执行
+> `python -m tools.verify_reports --strict-tests`。
+
+## 1. 第一阶段：v6.3.0 复核结论
+
+逐个读取并核对调用关系、异常处理、状态传递、数据持久化与资源释放：
+
+| 模块 | v6.3.0 复核结论 | v6.3.1 处理 |
+| --- | --- | --- |
+| `app/core/tracking.py` | 状态机可运行，但关联只用上一帧静态框，快速移动易丢；身份再确认无参考帧概念；低置信度帧仍覆盖 box/landmark；拒绝永不放弃；无结构化原因 | 运动预测、形状距离判据、低置信度保护、拒绝上限丢弃、`expired_ids/cleanup`、`FailureReason` |
+| `app/core/realtime.py` | `_identity_matcher` 用“上一帧 + 旧轨迹框”裁剪，人脸保持期间上一帧是背景 → 相似度随机（**真实缺陷**）；`except Exception: pass` 与死分支 `pass`；单帧逻辑埋在 QThread 内不可测；`_obs_installed` 硬编码盘符 | 按 track_id 存参考帧；`_process_frame()` 拆出；错误计数/自适应错误记录；环境变量定位 OBS 路径；相似度相关性+Bhattacharyya 融合 |
+| `app/core/faces.py` | `TrackedFace` 字段兼容，无需改 | 未改 |
+| `app/core/temporal_smoothing.py` | v6.3.0 已修复 `alpha=0` 直通；`MultiFaceSmoother` 清理接口可用 | 未改（LiveSwapper 在轨迹过期/恢复时调用 `remove`） |
+| `app/pipeline/video_task.py` | 断点损坏被 `load()` 静默当作“无断点”；续跑不校验素材是否被替换；无镜头级质量/返工；无音画时长检查 | `load_checked()` 明确报错、输入素材指纹、镜头级质量/评分/返工、`validate_audio_video`、`cleanup_segments` |
+| `app/pipeline/shot_plan.py` | 重建镜头表会丢质量/返工/需求参数 | `preserve_from`、镜头级 `params/score/rework_history`、`split` |
+| `app/pipeline/quality_loop.py` | 闭环约束完整 | 未改 |
+| `app/core/model_service.py` | 统一视图/动作完整；生成式模型缺哈希记录时 `verify` 视为通过（偏松） | 严格哈希模式 + 已有文件补算哈希 |
+| `app/core/job_scheduler.py` | 优先级/暂停/恢复存在，但无耗时/历史；完成清理失败静默；错误消息未脱敏 | 耗时/历史记录与持久化、清理失败可追踪、错误与历史脱敏 |
+| `app/core/task_status.py` | 状态常量与判定完整 | 未改 |
+| `app/ai/generative.py` | 能力边界清晰，不伪造 | 未改（Workbench 复用其 `status/generate`） |
+| `app/ai/assistant.py` | `_sync_shots/_record_shot_rework` 用 `except: pass` 静默；重建镜头丢数据；报告无 `shots` | `preserve_from` + `shots_error` + 报告 `shots/shots_stats` |
+
+## 2. 第二阶段：工程与测试报告问题（已修复）
+
+| 编号 | 问题 | 根因 | 修复 | 验证 |
+| --- | --- | --- | --- | --- |
+| E-1 | 静态检查警告数量与审计报告不一致（v6.3.0：报告写 19，实际 7） | 人工抄写数字 + 无校验 | 审计报告加入机器可读事实区块；新增 `tools/verify_reports.py`；CI 增加门禁步骤 | `python -m tools.verify_reports` 通过 |
+| E-2 | 硬编码盘符路径警告（`gpu.py` / `resources.py` / `realtime.py`，7 条） | 写死 `C:\Windows` / `C:\Program Files` | 改为 `SystemRoot/ProgramFiles` 环境变量拼接 `_smi_candidates()` 与 OBS 路径探测 | 静态检查 drive_path = 0 |
+| E-3 | 关键 `except: pass` 静默吞异常 | 缺少统一检测与记录 | 静态检查新增任意 `except ...: pass` 检测按类别汇总；关键链路（realtime 帧处理/自适应、jobs 视频任务、scheduler 完成与清理、assistant 镜头同步、workbench）改为记录或结构化原因；确认无害的清理路径以 `# noqa: swallow + 原因` 标注 | 静态检查 0 error；关键文件复核 |
+| E-4 | 测试超时/跳过/失败分类粗糙，重型用例超时不可重试 | 单次子进程 + 全部 not_run | 新增 `tier`（T1/T2，模型/GPU/≥420s 自动 T2）、超时后更长超时重试一次、`timed_out` 独立统计、`--tier` 过滤 | `test_runner.py` 自检 + 全量运行 |
+| E-5 | 测试报告缺少“测试目标/输入/执行路径/预期结果/是否执行” | 报告只有名称/耗时 | 测试清单登记 `objective/inputs/expected`，报告生成登记表（未执行项明确“否”+原因） | `reports/test_summary.md` |
+| E-6 | 版本/文档不一致 | 文档手写 | `APP_VERSION=6.3.1`、`packaging/version_*.txt → (6,3,1,0)/6.3.1.0`、功能说明书/README/发布说明同步；`verify_versions` 增加 README/发布说明校验 | `python -m tools.verify_versions` 通过 |
+
+## 3. 第三阶段：实时人脸合成稳定性（已实现 + 测试）
+
+| 要求 | 实现 | 验证 |
+| --- | --- | --- |
+| 检测与跟踪数据交互优化 | 观测统一进入状态机；`_track_refs` 按 track_id 保存参考帧；`expired_ids/fresh_ids` 双向同步 | `test_realtime_liveswapper` |
+| 短暂丢失 / 遮挡 / 大幅动作恢复 | 速度预测框做门限（`velocity_damping/max_velocity`）、保持态更大搜索门限 `reidentify_search_scale` | 10 用例覆盖 |
+| 重新检测后身份一致性校验 | 参考帧外观相似度（相关性+Bhattacharyya 融合）；缺失时退化预测框 IoU / 关键点归一化形状距离 | `test_identity_*`、`test_side_profile_*` |
+| 旧关键点/旧身份不污染新轨迹 | 确认恢复只用当前观测覆盖；`fresh_ids` 清平滑器；`expired_ids` 清平滑器与参考帧；`cleanup()` 主动清理 | `test_track_timeout_cleans_*`、`test_identity_reject_*` |
+| 多脸独立跟踪 | 每轨迹独立 `Track`（状态/速度/置信度/拒绝次数） | `test_multi_target_isolation`、`test_multiple_faces_alternating_occlusion` |
+| 低置信度帧策略 | 低分观测只衰减置信度、不覆盖可信 box/landmark；连续低分超 `low_conf_patience` 转保持/重检 | `test_low_confidence_*`（状态机 + LiveSwapper） |
+| 快速转头/侧脸恢复 | 形状距离判据（与缩放/平移无关） | `test_side_profile_geometry_shape_fallback` |
+| 恢复后平滑降跳变 | `recovery_alpha()` + 恢复时清旧平滑器 | `test_identity_accept_*`、`test_continuous_*` |
+| 超时/清理/资源释放 | `expired_ids`、`cleanup()`、`release()`、参考帧释放、`stop()` 释放 | `test_timeout_resets_tracks`、`test_frame_error_*` |
+| 结构化失败原因 | `FailureReason` 枚举 + `reasons/reason_counts/reason_log`，预览字段暴露 | `test_snapshot_exposes_structured_reasons` |
+
+## 4. 第四阶段：视频工作台（已实现 + 测试）
+
+镜头级状态 / 质量评分 / 失败原因 / 独立返工 / 已完成镜头不重复处理 / 断点恢复校验输入素材与参数 /
+断点损坏明确错误 / 输出完整性 / 音画时长一致性 / 成功后清理临时文件 / 失败保留恢复数据 /
+任务报告记录每镜头 —— 均落在 `video_task.SegmentState/VideoTaskState`、`jobs._run_video/_encode_segment`
+与 `shot_plan.ShotPlan`，由 `test_video_task`（16 用例）与 `test_shot_plan`（12 用例）覆盖。
+**已验证**：模拟 64×64 视频 + Mock 编码失败触发单段独立返工；素材指纹变化作废旧断点；合并失败保留断点与分段。
+**未验证**：真实大视频耗时、ffmpeg 音轨合并后的真机音画漂移（本地无音轨素材走无音轨分支）。
+
+## 5. 第五阶段：统一任务管理界面（已实现 + 测试）
+
+`app/ui/pages_extra.py::TasksPage` 重写为 10 列任务表 + 历史记录页签 + 控制按钮；
+`JobScheduler` 新增耗时/历史与 `job_duration`；`Job.kind_label` 补齐（修复 `to_row()` 隐患）。
+**运行中任务暂停**：调度器返回 False 并写提示，界面弹出“无法暂停运行中的任务…不支持抢占式暂停”，
+测试断言“不出现虚假的暂停成功文案”。覆盖：`test_task_ui`（5 用例，离屏 Qt）。
+
+## 6. 第六阶段：AI 工作台（新增 + 测试）
+
+新增 `app/ai/workbench.py`：多参考照片（含参考视频记录）、图片+视频混合目标、多镜头（`shot_seconds`）、
+每镜头独立需求/参数/能力、确认门禁（未确认执行抛错）、生成式与传统换脸严格区分
+（生成式不可用 → `blocked` + 明确原因 + 不伪造输出 + 不回退换脸执行器）、失败后 `replan`、
+自动返工（质量 verdict=retry/fail，次数上限）、项目 `save/load/resume`、完整 `report()`。
+覆盖：`test_ai_workbench`（8 用例）。
+**限制（如实说明）**：AI 页面尚未整体切换到 Workbench UI（见 `KNOWN_LIMITATIONS.md`）。
+
+
+## 7. 第八阶段：安全与数据完整性
+
+| 检查项 | 结论 | 证据 |
+| --- | --- | --- |
+| 模型下载与 SHA256 校验 | 下载后写清单并校验；统一模型服务显式校验启用严格模式（缺哈希判失败）；已有文件缺哈希补算 | `test_security.test_verify_*` |
+| 安装/升级/回滚/卸载边界 | 卸载当前版本拒绝、必须先备份、路径必须位于 `Models/`；`upgrade/rollback` 复用 `ModelManager` | `test_security.test_uninstall_*`、`test_model_service` |
+| API 密钥存储与日志脱敏 | 仍为 DPAPI 加密（非 Windows 明确拒绝）；新增 `redact_secrets()` 并在任务历史/失败消息写入前脱敏 | `test_security.SecretRedactionTest` |
+| 文件路径越权 | 模型卸载路径守卫已测；分段清理只删任务自己的 `*_segments` 目录（用户素材保留） | `test_inside_models_guard`、`test_cleanup_segments_keeps_user_files` |
+| 外部插件加载 | 未新增插件加载路径（既有外部引擎由 `engines/external.py` 管理，本版未改动） | 代码复核 |
+| 子进程执行 | `subprocess_win` 统一参数列表调用；静态检查对 `shell=True` 判 error（0 error） | `test_subprocess_uses_argument_list`、`test_static_check_has_no_errors` |
+| 任务恢复数据完整性 | 输入素材指纹 + 参数比对 + 断点损坏明确报错；失败/取消保留分段与断点 | `test_video_task` 新增用例 |
+| 临时文件清理 | 成功后清理分段目录与断点；清理失败记录 `task.errors`；后台产物清理失败记录 `_cleanup_errors` | `test_video_task`、代码复核 |
+| 用户素材保护 | 视频任务只写输出目录与 `*_segments`；`cleanup_segments` 测试确认不触碰其它文件 | 同上 |
+| 失败回滚/异常恢复 | 成片失败不留半成品；分段校验失败不拼接；模型下载 `.part` 支持续传 | 代码复核 + 测试 |
+
+## 8. 第七阶段：测试系统结果
+
+- 入口：`python -m tools.test_runner --suite all`（子进程隔离、离屏 Qt、四分类 + 超时单列）。
+- 新增 4 个测试文件（34 个用例）并扩充 4 个既有文件（24 个新用例）。
+- 详细逐项结果（含 PASS/FAIL/ERROR/NOT_RUN、耗时、未执行原因、目标/输入/预期登记）见
+  `reports/test_summary.md` 与 `reports/test_results.json`（由运行器生成，数字与第 0 节事实区块一致）。
+- 本环境未执行项的真实原因：缺少随包模型、未注册虚拟摄像头、无摄像头、需要外部网络/API、可用内存不足、
+  需要 Windows 平台 / 已保存项目；**未把任何未执行项改成通过，未删除失败断言**。
+- 本环境（Linux 无显示）实测失败项说明（2 项，均为环境差异，未在本轮改动范围内）：
+  `selftest_no_scroll`（142 项中 AI 页 1024×640 纵向滚动 1 项）与 `selftest_ui_layout_v2`
+  （1024×680 左栏宽度/主画框高度 6 项）因 Linux 字体度量和屏幕 DPI 与 Windows 不同而布局断言失败；
+  涉及页面均未在本轮修改。均记录在 `KNOWN_LIMITATIONS.md` §四.6，需在 Windows 目标平台复验；
+  本轮不将其记为通过。`selftest_ai_page` 为“真实界面/线程/引擎”端到端自检，已登记
+  `requires=("models","demo")`，在本环境按客观前提记为未执行（不再以超时方式占用 300s）。
+
+## 9. 第九阶段：交付文档与版本
+
+- 已更新：`README.md`、`发布说明.md`、`app/resources/功能说明书.html`、
+  `docs/development/V6.3.1_CHANGELOG.md`（新增）、`docs/development/KNOWN_LIMITATIONS.md`、
+  `docs/audit/FINAL_AUDIT_REPORT.md`（本文件）、`reports/*`（生成）。
+- 版本一致性：`APP_VERSION = 6.3.1` → 文件版本 `6.3.1.0` / `v6.3.1`（`python -m tools.verify_versions` 通过）。
+- **安装包未重新构建**：`dist/` 仍为 v6.2.5 构建，未把旧安装包标成新版本。
+
+## 10. 第二轮独立复查（v6.3.1）
+
+以第三方视角重新检查本轮改动后，发现并处理：
+
+| 编号 | 发现 | 处理 |
+| --- | --- | --- |
+| R2-1 | `_observe()` 连续低置信度转入保持后，`out.low_confidence_skipped` 可能为 0（原测试会退化） | 用 `_frame_low_skipped` 记录本帧被跳过的低分轨迹，`max()` 合并；测试覆盖 |
+| R2-2 | 丢弃轨迹时重置 `_next_id` 会让新轨迹复用旧号，与调用方平滑器/参考帧键冲突 | `_drop_track` 不再重置 `_next_id`；测试断言新旧轨迹号不同 |
+| R2-3 | `_appearance_similarity` 相关性映射对稀疏直方图不敏感（异人≈0.5 贴近 0.55 阈值） | 融合 Bhattacharyya：同脸≈1.0、异人≈0.2；集成测试验证“换人必拒绝” |
+| R2-4 | 合成测试帧人脸突然消失会被 `SceneChangeDetector` 判成场景切换，掩盖恢复逻辑测试 | 测试改用低对比度小脸区域；新增断言“人脸消失不应被当成场景切换” |
+| R2-5 | `TasksPage.refresh()` 刷新后丢失选中行，连续点击“提高优先级”只生效一次 | `refresh()` 保存并恢复选中行 |
+| R2-6 | `Job.to_row()` 引用不存在的 `kind_label` 属性（潜在 AttributeError） | 补齐 `Job.kind_label` 属性（含 ai_image / ai_video） |
+| R2-7 | `vcam.py` 在非 Windows 导入即崩（`ctypes.WinDLL` 缺失），影响跨平台测试与 UI 导入 | 延迟加载 kernel32 桩；非 Windows 调用时给出明确 OSError |
+| R2-8 | `verify_reports` 在 CI 中早于测试运行会因缺少 `test_results.json` 失败 | 默认只校验静态事实，`--strict-tests` 才校验测试数量 |
+| R2-9 | `ShotPlan.from_segments` 重建会丢已记录质量/返工，`assistant._sync_shots` 每次落盘都会重建 | `preserve_from()` 回填；测试覆盖 |
+| R2-10 | `SegmentState` 新增字段若用位置参数构造旧调用会错位 | 新增参数全部为关键字可选，位置参数保持原签名 |
+
+## 11. 最终风险评估（v6.3.1）
+
+| 项目 | 结论 |
+| --- | --- |
+| 是否可进入下一阶段 | ✅ 可以（源码级） |
+| 是否可直接部署生产 | ⚠️ 需先按 `docs/打包与发布.md` 重新构建安装包，并在目标 Windows 机器做真实设备/GPU/API/安装器验证 |
+| 未解决 P0 | 0 |
+| 未解决 P1 | 0（源码级可验证范围内） |
+| 主要遗留 | 安装包重建；AI 页面未接入 Workbench UI；本地生成模型无推理后端；静态检查 193 条 `except: pass` 警告（全部为带理由的兜底/清理路径，已按类别列出） |
+| 需人工确认 | 真实摄像头/虚拟摄像头/GPU 行为、外部生成 API 计费与密钥、安装器/卸载器实机流程、代码签名 |
+
+---
+
+# 第二部分：v6.3.0 最终审计报告（历史）
+
 **基准**：v6.2.5（本地工作区）→ **交付目标**：v6.3.0
 **日期**：2026-12-21
 **说明**：所有结论均来自实际读取源码与在本环境运行的测试；未做真实硬件/外部 API 验证的部分单列。

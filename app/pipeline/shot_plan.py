@@ -36,7 +36,7 @@ def _now() -> str:
 
 @dataclass
 class Shot:
-    """一个镜头（视频分段）的全部追踪信息。"""
+    """一个镜头（视频分段）的全部追踪信息（v6.3.1 补充镜头级参数/评分/返工历史）。"""
 
     id: str
     index: int
@@ -48,10 +48,14 @@ class Shot:
     tool: str = ""
     status: str = "pending"
     quality: dict = field(default_factory=dict)
+    score: float = 0.0
     rework_count: int = 0
     attempts: int = 0
     output: str = ""
     error: str = ""
+    # v6.3.1：每个镜头独立保存参数与返工历史（不互相覆盖）
+    params: dict = field(default_factory=dict)
+    rework_history: list[dict] = field(default_factory=list)
     updated: str = field(default_factory=_now)
 
     @property
@@ -102,8 +106,13 @@ class ShotPlan:
     @classmethod
     def from_segments(cls, segments: list[dict], *, fps: float = 25.0,
                       source: str = "", requirement: str = "",
-                      tool: str = "", total_frames: int = 0) -> "ShotPlan":
-        """把流水线分段表转成镜头表（缺失字段按安全默认值处理）。"""
+                      tool: str = "", total_frames: int = 0,
+                      params: dict | None = None) -> "ShotPlan":
+        """把流水线分段表转成镜头表（缺失字段按安全默认值处理）。
+
+        v6.3.1：分段里带的镜头级字段（质量/评分/失败原因/返工次数/独立参数）
+        会被保留下来，而不是在重建镜头表时被丢掉。
+        """
         shots: list[Shot] = []
         for i, seg in enumerate(segments or [], start=1):
             if not isinstance(seg, dict):
@@ -112,15 +121,55 @@ class ShotPlan:
             start = int(seg.get("start") or 0)
             end = int(seg.get("end") or (start + int(seg.get("frames") or 0)))
             path = str(seg.get("path") or "")
+            status = "done" if path else "pending"
+            if str(seg.get("status") or "") in ("failed", "pending", "running"):
+                status = str(seg.get("status"))
             shots.append(Shot(
                 id=f"shot_{index:04d}", index=index, start_frame=start,
-                end_frame=end, fps=fps, source=source, requirement=requirement,
-                tool=tool, status="done" if path else "pending", output=path))
+                end_frame=end, fps=fps,
+                source=str(seg.get("source") or source),
+                requirement=str(seg.get("requirement") or requirement),
+                tool=str(seg.get("tool") or tool), status=status, output=path,
+                quality=dict(seg.get("quality") or {}),
+                score=float(seg.get("score") or 0.0),
+                rework_count=int(seg.get("rework_count") or 0),
+                attempts=int(seg.get("attempts") or 0),
+                error=str(seg.get("error") or ""),
+                params=dict(seg.get("params") or (params or {}))))
         plan = cls(shots, fps=fps, total_frames=total_frames, source=source,
                    requirement=requirement, tool=tool)
         if plan.total_frames <= 0 and shots:
             plan.total_frames = max(s.end_frame for s in shots)
         return plan
+
+    def preserve_from(self, previous: "ShotPlan | None") -> int:
+        """把上一版镜头表里的质量/返工/参数按 index 回填到当前表。
+
+        用于“分段表重建镜头表”时不丢失已有的返工记录与质量结论；
+        返回被回填的镜头数。
+        """
+        if previous is None:
+            return 0
+        by_index = {int(s.index): s for s in previous.shots}
+        merged = 0
+        for shot in self.shots:
+            old = by_index.get(int(shot.index))
+            if old is None:
+                continue
+            if old.quality and not shot.quality:
+                shot.quality = dict(old.quality)
+            if old.score and not shot.score:
+                shot.score = float(old.score)
+            if old.rework_count:
+                shot.rework_count = max(int(shot.rework_count), int(old.rework_count))
+            if old.rework_history and not shot.rework_history:
+                shot.rework_history = [dict(x) for x in old.rework_history]
+            if old.params and not shot.params:
+                shot.params = dict(old.params)
+            if old.requirement and not shot.requirement:
+                shot.requirement = old.requirement
+            merged += 1
+        return merged
 
     def add(self, start_frame: int, end_frame: int, **kwargs) -> Shot:
         index = (max((s.index for s in self.shots), default=0)) + 1
@@ -155,6 +204,7 @@ class ShotPlan:
         return None
 
     def stats(self) -> dict:
+        ok_shots = [s for s in self.shots if s.ok]
         return {
             "total": len(self.shots),
             "done": sum(1 for s in self.shots if s.status == "done"),
@@ -163,6 +213,8 @@ class ShotPlan:
             "pending": sum(1 for s in self.shots if s.status in ("pending", "running")),
             "frames": sum(s.frames for s in self.shots),
             "rework_total": sum(s.rework_count for s in self.shots),
+            "avg_score": round(sum(float(s.score) for s in ok_shots)
+                               / max(1, len(ok_shots)), 4),
             "fps": self.fps,
             "total_frames": self.total_frames,
         }
@@ -185,28 +237,84 @@ class ShotPlan:
             shot.output = str(output)
         if error:
             shot.error = str(error)[:500]
+        elif status in ("done", "reworked"):
+            shot.error = ""
         self._touch(shot)
         return True
 
-    def record_quality(self, shot_id: str, quality: dict) -> bool:
+    def record_quality(self, shot_id: str, quality: dict,
+                       score: float | None = None) -> bool:
         shot = self.get(shot_id)
         if shot is None:
             return False
         shot.quality = dict(quality or {})
+        if score is not None:
+            shot.score = round(max(0.0, min(1.0, float(score))), 4)
         self._touch(shot)
         return True
 
     def record_rework(self, shot_id: str, reason: str) -> bool:
-        """记录一次返工：次数 +1，状态标为已返工。"""
+        """记录一次返工：次数 +1，状态标为已返工，并写入返工历史。"""
         shot = self.get(shot_id)
         if shot is None:
             return False
         shot.rework_count += 1
         shot.status = "reworked"
         shot.error = ""
+        shot.rework_history.append({"time": _now(), "attempt": int(shot.rework_count),
+                                    "reason": str(reason)[:300]})
+        if len(shot.rework_history) > 50:
+            del shot.rework_history[:25]
         shot.quality = {**(shot.quality or {}), "last_rework_reason": str(reason)[:300]}
         self._touch(shot)
         return True
+
+    def set_requirement(self, shot_id: str, requirement: str = "",
+                        params: dict | None = None) -> bool:
+        """给单个镜头单独保存需求与参数（不覆盖其它镜头）。"""
+        shot = self.get(shot_id)
+        if shot is None:
+            return False
+        if requirement:
+            shot.requirement = str(requirement)[:500]
+        if params is not None:
+            shot.params = dict(params or {})
+        self._touch(shot)
+        return True
+
+    def split(self, index: int, frame: int) -> list[Shot]:
+        """把一个镜头在第 frame 帧处拆成两个镜头（多镜头任务最小编辑能力）。
+
+        两个新镜头保留原镜头的需求/参数/来源；原镜头被替换，index 顺延重排。
+        """
+        shot = self.by_index(index)
+        if shot is None or not (int(shot.start_frame) < int(frame) < int(shot.end_frame)):
+            return []
+        left = Shot(id=shot.id, index=shot.index, start_frame=shot.start_frame,
+                    end_frame=int(frame), fps=shot.fps, source=shot.source,
+                    requirement=shot.requirement, tool=shot.tool,
+                    params=dict(shot.params), status="pending")
+        right = Shot(id="", index=shot.index + 1, start_frame=int(frame),
+                     end_frame=shot.end_frame, fps=shot.fps, source=shot.source,
+                     requirement=shot.requirement, tool=shot.tool,
+                     params=dict(shot.params), status="pending")
+        rebuilt: list[Shot] = []
+        for s in self.shots:
+            if s.index == shot.index:
+                rebuilt.extend([left, right])
+            elif s.index > shot.index:
+                s.index += 1
+                rebuilt.append(s)
+            else:
+                rebuilt.append(s)
+        rebuilt.sort(key=lambda s: s.index)
+        for i, s in enumerate(rebuilt, start=1):
+            s.index = i
+            s.id = f"shot_{i:04d}"
+        self.shots = rebuilt
+        self.updated = _now()
+        return [s for s in self.shots if s.start_frame == left.start_frame
+                or s.start_frame == right.start_frame]
 
     # ------------------------------------------------------------------
     # 落盘
