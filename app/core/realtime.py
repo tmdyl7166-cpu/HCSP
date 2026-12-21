@@ -519,7 +519,6 @@ class LiveSwapper(QThread):
             if tid not in alive_ids:
                 self._track_refs.pop(tid, None)
                 self._smoother.remove(tid)
-        stats = self._tracker.stats
         # 保持态人脸只用于状态/叠框展示，不用于贴图
         active_faces = smoothed_faces
         display_faces = smoothed_faces + list(update.held)
