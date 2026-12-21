@@ -170,7 +170,7 @@ class TrackingConfig:
     low_conf_patience: int = 6       # 连续低置信度观测超过该帧数转入保持/重检
     low_conf_decay: float = 0.85     # 低置信度观测的置信度衰减系数
     reidentify_shape: float = 0.35   # 关键点归一化形状距离上限（眼距倍数）
-    reidentify_search_scale: float = 1.6   # 保持态搜索门限（相对人脸尺寸）
+    reidentify_search_scale: float = 2.0   # 保持态搜索门限（相对人脸尺寸），增大以适应大幅动作后的重新检测
     active_search_scale: float = 0.8       # 活跃态搜索门限（相对人脸尺寸）
     max_reidentify_rounds: int = 5   # 连续拒绝超过该次数直接丢弃旧轨迹
     velocity_damping: float = 0.6    # 速度估计阻尼（0=不用预测，1=完全外推）
