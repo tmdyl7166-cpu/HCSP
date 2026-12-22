@@ -1,0 +1,411 @@
+{
+  "stamp": "20261223_072832",
+  "kind": "video",
+  "status": "done",
+  "source": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg",
+  "target": "C:\\Users\\Y\\Desktop\\sp\\1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+  "request": "自然真实地把来源照片里的脸换到目标画面",
+  "use_ai": false,
+  "max_frames": 15,
+  "threshold": 0.38,
+  "segment_frames": 15,
+  "quality_mode": "sample",
+  "total_frames": 15,
+  "done_frames": 15,
+  "segments": [
+    {
+      "index": 1,
+      "path": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\segments\\seg_0001.mp4",
+      "start": 0,
+      "frames": 15,
+      "end": 15
+    }
+  ],
+  "samples": [
+    {
+      "path": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\sample_1.jpg",
+      "frame": 1
+    },
+    {
+      "path": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\sample_2.jpg",
+      "frame": 7
+    },
+    {
+      "path": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\sample_3.jpg",
+      "frame": 11
+    },
+    {
+      "path": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\sample_event_4.jpg",
+      "frame": 4
+    },
+    {
+      "path": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\sample_event_5.jpg",
+      "frame": 8
+    },
+    {
+      "path": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\sample_event_6.jpg",
+      "frame": 12
+    }
+  ],
+  "frame_quality_map": [
+    {
+      "frame": 1,
+      "verdict": "retry",
+      "defect": "sharpness",
+      "reason": "画面偏软，建议开启画质修复",
+      "actions": [
+        "restore"
+      ],
+      "identity": 0.596,
+      "sharpness": 5.0
+    },
+    {
+      "frame": 4,
+      "verdict": "retry",
+      "defect": "sharpness",
+      "reason": "画面偏软，建议开启画质修复",
+      "actions": [
+        "restore"
+      ],
+      "identity": 0.567,
+      "sharpness": 6.6
+    },
+    {
+      "frame": 7,
+      "verdict": "retry",
+      "defect": "sharpness",
+      "reason": "画面偏软，建议开启画质修复",
+      "actions": [
+        "restore"
+      ],
+      "identity": 0.58,
+      "sharpness": 6.6
+    },
+    {
+      "frame": 8,
+      "verdict": "retry",
+      "defect": "sharpness",
+      "reason": "画面偏软，建议开启画质修复",
+      "actions": [
+        "restore"
+      ],
+      "identity": 0.558,
+      "sharpness": 7.0
+    },
+    {
+      "frame": 11,
+      "verdict": "retry",
+      "defect": "sharpness",
+      "reason": "画面偏软，建议开启画质修复",
+      "actions": [
+        "restore"
+      ],
+      "identity": 0.56,
+      "sharpness": 7.1
+    },
+    {
+      "frame": 12,
+      "verdict": "retry",
+      "defect": "sharpness",
+      "reason": "画面偏软，建议开启画质修复",
+      "actions": [
+        "restore"
+      ],
+      "identity": 0.568,
+      "sharpness": 7.4
+    }
+  ],
+  "micro_attempts": {},
+  "micro_history": [],
+  "blocked_micro": [],
+  "facts": {
+    "kind": "video",
+    "width": 720,
+    "height": 888,
+    "duration": 3.2666666666666666,
+    "fps": 30.0,
+    "faces": 1,
+    "people": 1,
+    "source_suitable": true,
+    "source_tips": [],
+    "sharpness": 6.425603355404736,
+    "min_face": 237.6463623046875,
+    "size_mb": 0.21,
+    "motion": 1.0004455919067066,
+    "face_ratio": 0.3301,
+    "face_frames": 12,
+    "side_ratio": 0.083,
+    "blur_ratio": 1.0,
+    "occlusion_ratio": 0.0,
+    "occlusion_types": [],
+    "occluded_frames": [],
+    "motion_blur_type": "global",
+    "blur_frames": [
+      4,
+      8,
+      12,
+      20,
+      24,
+      28,
+      36,
+      40,
+      44,
+      57,
+      73,
+      89
+    ],
+    "expression_consistency": 1.0,
+    "occlusion_report": [],
+    "target_notes": [
+      "人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材",
+      "检测到相机抖动/整体失焦（12 个样帧）"
+    ],
+    "tracks": [
+      {
+        "id": null,
+        "from_frame": 4,
+        "to_frame": 89,
+        "samples": 12
+      }
+    ]
+  },
+  "plan": {
+    "summary": "按标准流程处理：分析 → 换脸 → 质评",
+    "source": "规则",
+    "policy": {},
+    "restore": true,
+    "swap_all": true,
+    "threshold": 0.38,
+    "note": "本次使用内置规则计划（AI 模型不可用）。",
+    "target_person_ids": [],
+    "understanding": "把来源照片里的脸，按你的要求换到目标画面里，并逐帧保持同一个人；优先自然过渡、色彩匹配，避免明显的贴脸感",
+    "analysis": "类型=视频；分辨率=720×888；时长=3.3s；帧率=30fps；统计到的人数=1；运动量=1；有人脸样帧=12；侧脸占比=8%；人脸糊帧=100%；遮挡样帧=0%；模糊类型=全局/相机抖动；表情一致性=100%；目标人脸数=1；人脸最小边=238px；最小脸占比=33.0%；画面清晰度=6；来源照片可用=是；目标提示=人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材、检测到相机抖动/整体失焦（12 个样帧）",
+    "expected": "输出一段换脸后的视频，原音轨尽量保留",
+    "risks": [
+      "人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材",
+      "检测到相机抖动/整体失焦（12 个样帧）"
+    ],
+    "questions": [
+      "画面有较强运动/相机抖动，换脸边缘可能不稳；仍继续吗？"
+    ],
+    "steps": [
+      {
+        "engine": "detect_faces",
+        "why": "先确认目标画面里的人脸位置与大小",
+        "params": {}
+      },
+      {
+        "engine": "swap_faces",
+        "why": "把来源脸替换到目标人脸",
+        "params": {
+          "color": true,
+          "feather": 0.22,
+          "only_largest": false
+        }
+      },
+      {
+        "engine": "restore_faces",
+        "why": "画面偏软或来源质量一般，补一次清晰度",
+        "params": {}
+      },
+      {
+        "engine": "evaluate_quality",
+        "why": "检查身份相似度与清晰度",
+        "params": {}
+      }
+    ]
+  },
+  "restore": true,
+  "updated": "2026-12-23T07:30:28",
+  "persons": {},
+  "scheduler": {
+    "mode": "offline",
+    "decisions": [
+      {
+        "name": "quality_check",
+        "run": true,
+        "reason": "记录输入/输出质量评分",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "指标缺失时跳过该维度，不影响主流程",
+        "cost": "low"
+      },
+      {
+        "name": "landmarker",
+        "run": true,
+        "reason": "正脸素材，使用关键点做姿态匹配与质量评估",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "MediaPipe 不可用时回退五点几何姿态估计",
+        "cost": "low"
+      },
+      {
+        "name": "face_parsing",
+        "run": true,
+        "reason": "离线合成默认启用分割遮罩，保护头发与边界",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "解析失败时回退椭圆羽化遮罩",
+        "cost": "medium"
+      },
+      {
+        "name": "illumination_match",
+        "run": true,
+        "reason": "肤色略有差异（ΔE 3.7），做肤色与阴影匹配（强度 0.75）",
+        "strength": 0.75,
+        "params": {
+          "space": "lab",
+          "shadow_aware": true
+        },
+        "fallback": "匹配异常时回退旧的 RGB 均值/方差匹配",
+        "cost": "low"
+      },
+      {
+        "name": "restore",
+        "run": true,
+        "reason": "目标人脸明显模糊（清晰度 6），启用适度修复",
+        "strength": 0.75,
+        "params": {
+          "avoid_identity_change": true
+        },
+        "fallback": "修复失败时保留换脸结果并降级 USM 锐化",
+        "cost": "high"
+      },
+      {
+        "name": "restore_model",
+        "run": true,
+        "reason": "自动选择：人脸清晰度 6 < 35，优先 CodeFormer（保真度 0.7 兼顾身份）",
+        "strength": 0.75,
+        "params": {
+          "model": "codeformer",
+          "fidelity": 0.7,
+          "strength": 0.75
+        },
+        "fallback": "模型加载失败时回退 GFPGAN/USM，不中断主流程",
+        "cost": "low"
+      },
+      {
+        "name": "codeformer_compare",
+        "run": true,
+        "reason": "人脸细节不足，建议对比 CodeFormer 与 GFPGAN 效果后择优",
+        "strength": 0.0,
+        "params": {
+          "models": [
+            "codeformer",
+            "gfpgan_1.4"
+          ],
+          "fidelity": 0.7
+        },
+        "fallback": "对比失败时保留当前修复结果",
+        "cost": "high"
+      },
+      {
+        "name": "sam2",
+        "run": false,
+        "reason": "SAM 2 模型未安装",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "回退 GrabCut 人像分割（背景处理仍可用）",
+        "cost": "low"
+      },
+      {
+        "name": "upscaler",
+        "run": false,
+        "reason": "输出分辨率已足够，跳过超分辨率",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "",
+        "cost": "low"
+      },
+      {
+        "name": "realtime_tracking",
+        "run": false,
+        "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "",
+        "cost": "low"
+      }
+    ],
+    "notes": [
+      "像素增强（Pixel Boost）只提高处理分辨率，不等同于 Real-ESRGAN 超分辨率"
+    ],
+    "resources": {
+      "device": "CPU"
+    },
+    "summary": "landmarker=执行（正脸素材，使用关键点做姿态匹配与质量评估）；face_parsing=执行（离线合成默认启用分割遮罩，保护头发与边界）；illumination_match=执行（肤色略有差异（ΔE 3.7），做肤色与阴影匹配（强度 0.75））；restore=执行（目标人脸明显模糊（清晰度 6），启用适度修复）；restore_model=执行（自动选择：人脸清晰度 6 < 35，优先 CodeFormer（保真度 0.7 兼顾身份））；codeformer_compare=执行（人脸细节不足，建议对比 CodeFormer 与 GFPGAN 效果后择优）；sam2=跳过（SAM 2 模型未安装）；upscaler=跳过（输出分辨率已足够，跳过超分辨率）；realtime_tracking=跳过（离线任务逐帧处理，不需要实时跟踪状态机）"
+  },
+  "sched_args": {
+    "face_parsing": true,
+    "illumination_strength": 0.75,
+    "restore_model": "codeformer"
+  },
+  "micro_frames": 15,
+  "shots": [
+    {
+      "id": "shot_0001",
+      "index": 1,
+      "start_frame": 0,
+      "end_frame": 15,
+      "fps": 30.0,
+      "source": "C:\\Users\\Y\\Desktop\\sp\\1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+      "requirement": "自然真实地把来源照片里的脸换到目标画面",
+      "tool": "swap_faces",
+      "status": "done",
+      "quality": {},
+      "score": 0.0,
+      "rework_count": 0,
+      "attempts": 0,
+      "output": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\segments\\seg_0001.mp4",
+      "error": "",
+      "params": {
+        "threshold": 0.38,
+        "restore": true,
+        "quality_mode": "sample",
+        "segment_frames": 15
+      },
+      "rework_history": [],
+      "updated": "2026-12-23 07:30:24",
+      "frames": 15,
+      "start_s": 0.0,
+      "end_s": 0.5,
+      "ok": true,
+      "status_label": "已完成"
+    }
+  ],
+  "shots_stats": {
+    "total": 1,
+    "done": 1,
+    "reworked": 0,
+    "failed": 0,
+    "pending": 0,
+    "frames": 15,
+    "rework_total": 0,
+    "avg_score": 0.0,
+    "fps": 30.0,
+    "total_frames": 15
+  },
+  "detection": {
+    "frames": 15,
+    "full_detections": 2,
+    "tracked_frames": 14,
+    "recoveries": 1,
+    "fallbacks": 0,
+    "detect_ms": 140.36090000001877,
+    "track_ms": 39.92210000006935,
+    "held_frames": 0,
+    "hold_events": 0,
+    "lost_events": 0,
+    "recover_events": 0,
+    "full_ratio": 0.133,
+    "detect_reduction": 0.867,
+    "avg_ms": 12.02
+  },
+  "quality_events": [
+    4,
+    8,
+    12
+  ],
+  "output": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\result_20261223_072832.mp4",
+  "report": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\report_20261223_072832.md"
+}

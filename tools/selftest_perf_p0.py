@@ -324,6 +324,9 @@ def test_vcam_cache() -> None:
     buf = (ctypes.c_ubyte * cam._size)()
     cam._buf = buf
     cam._base = ctypes.addressof(buf)
+    # _write 有运行门禁（_run=False 直接早退）；这里不 start() 写线程，
+    # 只打开门禁验证写入/缓存逻辑本身。
+    cam._run = True
 
     calls = {"n": 0}
     orig = vcam.bgr_to_nv12

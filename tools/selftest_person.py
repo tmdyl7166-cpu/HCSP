@@ -59,25 +59,60 @@ def cos(a, b) -> float:
     return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-6))
 
 
+def _fixture_projects() -> str:
+    return os.path.join(CACHE, "fixture_projects")
+
+
+def _ensure_fixture_project() -> None:
+    """既有项目没有 5 人素材时，在 Cache 下自建隔离示例项目（不动用户项目/设置）。"""
+    if glob.glob(os.path.join(_fixture_projects(), "*", "project.json")):
+        return
+    from pathlib import Path
+
+    from app.core.faces import FaceDetector
+    from app.core.project import create_project
+    from tools import make_demo
+
+    make_demo.ensure_demo_assets()
+    os.makedirs(_fixture_projects(), exist_ok=True)
+    prj = create_project("人物自测示例", Path(_fixture_projects()))
+    det = FaceDetector()
+    make_demo.import_source(prj, make_demo.DEMO / "source_face.jpg", det)
+    make_demo.import_target(prj, make_demo.DEMO / "target_group.jpg", det)
+    make_demo.import_target(prj, make_demo.DEMO / "target_video.mp4", det)
+    prj.save()
+
+
+def _project_jsons():
+    yield from glob.glob(os.path.join(ROOT, "Projects", "*", "project.json"))
+    yield from glob.glob(os.path.join(_fixture_projects(), "*", "project.json"))
+
+
 def pick_project_image() -> tuple[str, dict, list[dict]]:
-    for pj in glob.glob(os.path.join(ROOT, "Projects", "*", "project.json")):
-        prj = json.load(open(pj, encoding="utf-8"))
-        for t in prj.get("targets", []):
-            if t.get("kind") == "image" and len(t.get("persons") or []) >= 5:
-                thumbs = [p.get("thumb") for p in t["persons"]]
-                if all(x and os.path.exists(x) for x in thumbs):
-                    return t["path"], t, t["persons"]
+    for attempt in range(2):
+        for pj in _project_jsons():
+            prj = json.load(open(pj, encoding="utf-8"))
+            for t in prj.get("targets", []):
+                if t.get("kind") == "image" and len(t.get("persons") or []) >= 5:
+                    thumbs = [p.get("thumb") for p in t["persons"]]
+                    if all(x and os.path.exists(x) for x in thumbs):
+                        return t["path"], t, t["persons"]
+        if attempt == 0:
+            _ensure_fixture_project()
     raise RuntimeError("项目里没有含 5 人且带缩略图的图片目标")
 
 
 def pick_project_video() -> tuple[str, list[dict]]:
-    for pj in glob.glob(os.path.join(ROOT, "Projects", "*", "project.json")):
-        prj = json.load(open(pj, encoding="utf-8"))
-        for t in prj.get("targets", []):
-            if t.get("kind") == "video" and len(t.get("persons") or []) >= 5:
-                thumbs = [p.get("thumb") for p in t["persons"]]
-                if all(x and os.path.exists(x) for x in thumbs):
-                    return t["path"], t["persons"]
+    for attempt in range(2):
+        for pj in _project_jsons():
+            prj = json.load(open(pj, encoding="utf-8"))
+            for t in prj.get("targets", []):
+                if t.get("kind") == "video" and len(t.get("persons") or []) >= 5:
+                    thumbs = [p.get("thumb") for p in t["persons"]]
+                    if all(x and os.path.exists(x) for x in thumbs):
+                        return t["path"], t["persons"]
+        if attempt == 0:
+            _ensure_fixture_project()
     raise RuntimeError("项目里没有含 5 人且带缩略图的视频目标")
 
 

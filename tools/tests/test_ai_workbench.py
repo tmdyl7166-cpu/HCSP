@@ -33,6 +33,30 @@ from app.ai.workbench import (  # noqa: E402
 )
 
 
+def _materialize(path_str: str, *, frames: int = 12, fps: float = 10.0) -> str:
+    """输出校验收紧后，替身必须产出真实可解码文件（与 flow 测试同口径）。
+
+    /tmp/... 在 Windows 上解析为当前盘符根下的 tmp 目录（仓库既有测试约定）。
+    """
+    import cv2
+    import numpy as np
+
+    from app.core import video_write
+
+    p = Path(path_str)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.suffix.lower() in (".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"):
+        writer = video_write.open_writer(str(p), fps, (64, 64))
+        for i in range(max(1, int(frames))):
+            img = np.full((64, 64, 3), ((i * 7) % 255, 90, 150), np.uint8)
+            writer.write(img)
+        writer.release()
+    else:
+        img = np.full((64, 64, 3), (60, 140, 200), np.uint8)
+        cv2.imwrite(str(p), img)
+    return path_str
+
+
 def ref_analyzer(path: str) -> dict:
     if str(path).lower().endswith(".mp4"):
         return {"ok": True, "kind": "video", "faces": 0, "suitable": False,
@@ -70,8 +94,11 @@ class FakeGenerative:
         if not self.available:
             return GenerativeResult(ok=False, capability=request.capability,
                                     message=self.reason, available=False)
+        out = ("/tmp/gen_out.mp4" if request.capability == "video_generation"
+               else "/tmp/gen_out.png")
+        _materialize(out, frames=12)
         return GenerativeResult(ok=True, capability=request.capability,
-                                provider="fake", output="/tmp/gen_out.png",
+                                provider="fake", output=out,
                                 message="生成完成")
 
 
@@ -92,8 +119,14 @@ class RecordingExecutor:
             self.index += 1
             if callable(item):
                 return item(shot, project)
-            return dict(item)
-        return {"ok": True, "output": f"/tmp/{shot.id}.mp4", "report": "",
+            res = dict(item)
+            if res.get("ok") and res.get("output"):
+                _materialize(str(res["output"]), frames=max(1, int(shot.frames or 1)))
+            return res
+        ext = ".mp4" if shot.kind == "video" else ".png"
+        out = f"/tmp/{shot.id}{ext}"
+        _materialize(out, frames=max(1, int(shot.frames or 1)))
+        return {"ok": True, "output": out, "report": "",
                 "quality": {"verdict": "pass"}, "score": 0.9,
                 "message": "完成"}
 
@@ -199,7 +232,7 @@ class WorkbenchTest(unittest.TestCase):
         wb.execute()
         self.assertGreaterEqual(gen.calls, 1)
         self.assertTrue(any(s.status == "done" for s in wb.shots))
-        self.assertIn("/tmp/gen_out.png", wb.outputs)
+        self.assertIn("/tmp/gen_out.mp4", wb.outputs)
 
     # ---- 4. 失败 → 重新规划 → 已完成镜头不重复执行 ----
     def test_failure_then_replan_and_skip_done_shots(self):
@@ -207,7 +240,7 @@ class WorkbenchTest(unittest.TestCase):
             {"ok": True, "output": "/tmp/shot_0001.mp4", "quality": {"verdict": "pass"},
              "score": 0.9},
             {"ok": False, "message": "模拟执行失败"},
-            {"ok": True, "output": "/tmp/shot_0002.mp4", "quality": {"verdict": "pass"},
+            {"ok": True, "output": "/tmp/shot_0002.png", "quality": {"verdict": "pass"},
              "score": 0.88},
         ]
         executor = RecordingExecutor(results)

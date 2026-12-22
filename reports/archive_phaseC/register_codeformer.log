@@ -1,0 +1,2 @@
+﻿codeformer.onnx size= 376951650 sha256= 21710e7ab61c82683576c428e9c1b6fe1ed419586b7b39e394c3449c294b550f
+registered: {"version": "v_codeformer", "path": "codeformer.onnx", "sha256": "21710e7ab61c82683576c428e9c1b6fe1ed419586b7b39e394c3449c294b550f", "size": 376951650, "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/codeformer.onnx", "opset": 0, "compatible_engines": [], "family": "codeformer", "notes": "CodeFormer 人脸修复（结构/纹理更强，CPU 推理约 2.6~2.9s/脸，峰值内存约 1.9GB）；保真度由 restore_fidelity 控制"}

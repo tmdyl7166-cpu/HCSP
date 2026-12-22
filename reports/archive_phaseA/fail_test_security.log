@@ -1,0 +1,31 @@
+test_download_restarts_when_server_ignores_range_request (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_download_restarts_when_server_ignores_range_request) ... ok
+test_generation_model_remove_preserves_unrelated_files (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_generation_model_remove_preserves_unrelated_files) ... ok
+test_generation_model_target_rejects_path_traversal (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_generation_model_target_rejects_path_traversal) ... ok
+test_generation_model_target_rejects_symlink_component (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_generation_model_target_rejects_symlink_component) ... skipped "当前 Windows 环境不允许创建测试符号链接：[WinError 1314] 客户端没有所需的特权。: 'C:\\\\Users\\\\Y\\\\AppData\\\\Local\\\\Temp\\\\hcsp_sec_ow856kdc\\\\outside\\\\weights.bin' -> 'C:\\\\Users\\\\Y\\\\AppData\\\\Local\\\\Temp\\\\hcsp_sec_ow856kdc\\\\symlink-root\\\\weights.bin'"
+test_inside_models_guard (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_inside_models_guard) ... ok
+test_uninstall_refuses_current_version (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_uninstall_refuses_current_version) ... ok
+test_uninstall_rejects_path_outside_models (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_uninstall_rejects_path_outside_models) ... ok
+test_verify_detects_hash_mismatch (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_verify_detects_hash_mismatch) ... ok
+test_verify_passes_with_matching_hash (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_verify_passes_with_matching_hash) ... ok
+test_verify_rejects_local_download_hash_as_trusted (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_verify_rejects_local_download_hash_as_trusted) ... FAIL
+test_verify_requires_hash_in_strict_mode (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_verify_requires_hash_in_strict_mode) ... ok
+test_masked_display (tools.tests.test_security.SecretRedactionTest.test_masked_display) ... ok
+test_redact_keeps_plain_text (tools.tests.test_security.SecretRedactionTest.test_redact_keeps_plain_text) ... ok
+test_redact_masks_common_secret_shapes (tools.tests.test_security.SecretRedactionTest.test_redact_masks_common_secret_shapes) ... ok
+test_support_error_text_redacts_nonstandard_key_assignment (tools.tests.test_security.SecretRedactionTest.test_support_error_text_redacts_nonstandard_key_assignment) ... ok
+test_swallowed_errors_are_redacted_in_memory_and_file (tools.tests.test_security.SecretRedactionTest.test_swallowed_errors_are_redacted_in_memory_and_file) ... ok
+test_static_check_has_no_errors (tools.tests.test_security.SubprocessAndStaticCheckTest.test_static_check_has_no_errors) ... ok
+test_subprocess_uses_argument_list (tools.tests.test_security.SubprocessAndStaticCheckTest.test_subprocess_uses_argument_list) ... ok
+
+======================================================================
+FAIL: test_verify_rejects_local_download_hash_as_trusted (tools.tests.test_security.ModelVerifyAndPathGuardTest.test_verify_rejects_local_download_hash_as_trusted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_security.py", line 130, in test_verify_rejects_local_download_hash_as_trusted
+    self.assertFalse(ok, "本地计算哈希不得当作可信发布哈希")
+AssertionError: True is not false : 本地计算哈希不得当作可信发布哈希
+
+----------------------------------------------------------------------
+Ran 18 tests in 2.405s
+
+FAILED (failures=1, skipped=1)

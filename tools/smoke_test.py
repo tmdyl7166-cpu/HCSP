@@ -12,6 +12,22 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# 冒烟会切换场景 / 导出 / 保存项目：必须在隔离 HCSP_HOME 沙箱里跑，
+# 绝不读写用户真实 Settings / Projects。模型与演示素材仍走随包只读目录。
+import tempfile  # noqa: E402
+
+import subprocess  # noqa: E402
+
+HOME_DIR = tempfile.mkdtemp(prefix="hcsp_smoke_home_")
+os.environ["HCSP_HOME"] = HOME_DIR
+# 模型随包只读放在真实 Models/（约 2GB，不能复制）；HCSP_HOME 会改变 APP_ROOT，
+# 因此用目录联接把真实 Models 映射进沙箱，保证 DNN 检测与换脸模型在隔离环境可见。
+_REAL_MODELS = Path(__file__).resolve().parents[1] / "Models"
+if _REAL_MODELS.is_dir():
+    subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(Path(HOME_DIR) / "Models"), str(_REAL_MODELS)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtCore import QTimer
@@ -43,6 +59,11 @@ def app_process() -> None:
 
 
 def main() -> int:
+    # 沙箱内先造示例项目（5 人合影 + 视频），并写入沙箱 last_project，
+    # 主窗口随后自动加载的就是这个隔离项目，而不是用户真实项目。
+    from tools import make_demo
+
+    make_demo.main()
     app = QApplication(sys.argv)
     apply_theme(app)
     win = MainWindow()

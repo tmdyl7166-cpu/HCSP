@@ -334,7 +334,9 @@ def make_plan(request: str, facts: MaterialFacts, model: str = ollama_client.DEF
     request = (request or "").strip() or "自然真实地把来源照片里的脸换到目标画面里的人脸上"
     if use_ai:
         ok, _ = ollama_client.available(model)
-        if ok:
+        from . import cloud_llm
+
+        if ok or cloud_llm.llm_available():
             prompt = f"""可用工具：
 {_catalog()}
 
@@ -344,9 +346,9 @@ def make_plan(request: str, facts: MaterialFacts, model: str = ollama_client.DEF
 {SCHEMA_HINT}"""
             try:
                 timeout = float(settings.get("ai_plan_timeout", 30.0) or 30.0)
-                raw = ollama_client.generate_json(
+                raw = cloud_llm.generate_json_with_fallback(
                     prompt, SYSTEM_PROMPT, model=model,
-                    timeout=max(5.0, min(180.0, timeout)))
+                    timeout=max(5.0, min(180.0, timeout)), num_predict=600)
                 plan = _validate(raw, facts)
             except Exception as exc:
                 plan = _rule_plan(request, facts)

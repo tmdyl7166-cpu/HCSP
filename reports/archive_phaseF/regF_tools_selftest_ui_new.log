@@ -1,0 +1,77 @@
+﻿v6.0.0 界面控件自测
+--------------------------------------------------------
+PASS 侧边栏为 6 个主入口  · NAV=['overview', 'ai', 'ar', 'outputs', 'camera', 'settings'] stack=6
+PASS 主入口标题与顺序符合 v6  · ['项目概览', 'AI 自动合成工作台', 'AR 自动合成', '成果内容', '虚拟摄像头', '系统设置']
+PASS 状态栏显示当前版本  · v6.3.2.1
+PASS AI 工作台是独立主页面且可见  · AiPage
+PASS AI 页 5 个功能区齐全  · ok
+PASS AI 页有 5 个 API 选项（v6.3.2.2 起含 YL5API）  · ['YL1API', 'YL2API', 'YL3API', 'YL4API', 'YL5API']
+PASS AI 页 API 选项显示厂商品牌名  · Vidu / Gemini / GPT / 阿里云 MaaS (AntDigital) / 阿里云百炼 (Model Studio)
+PASS AI 页有 3 个本地模型选项  · ['本地YL模型1', '本地YL模型2', '本地YL模型3']
+PASS AI 页每个本地模型都有下载按钮
+PASS AI 页无手动人物勾选框
+PASS AI 页主按钮为「生成方案」  · 生成方案
+PASS AI 页有安全取消入口  · 取消当前任务
+PASS AI 页有方案反馈与追问区
+PASS AI 页有最终效果与结果摘要
+PASS AI 页有可读方案卡  · 还没有方案
+PASS AI 页插件状态带版本/许可  · 找出画面里的人脸和五个关键点｜版本 YuNet 2023mar｜模型 v1｜SH
+PASS AR 页 3 个功能区齐全  · ok
+PASS AR 页已移除手动识别/AI优化控件
+PASS AR 页有「确认合成」按钮（v6.0.1）  · 确认合成
+PASS AR 页保留进度与时间标签  · 输出时长：— …理进度：待开始
+PASS AR 页有自动流程入口
+PASS 成果内容显示文件所在位置  · 文件所在位置：D:\A\HCSP\Outputs
+PASS 成果内容有缓存清理  · 缓存占用统计中…
+PASS 设置页显示缓存体积  · 临时文件 569 个，共 28.1 MB；超过 30 天的会在启动时自动清理（示例素材不会删）
+PASS 设置页有清理按钮
+PASS 设置页显示严格单任务  · 严格单任务串行
+PASS 调度器固定单任务串行  · 1
+PASS 设置页无 Ollama 卡片
+PASS 设置页有基础分析 AI（llama.cpp）卡片
+PASS 设置页有作图 AI 配置卡片
+PASS 设置页作图 AI 配置含 8 行（5 API + 3 本地，v6.3.2.2 起）  · 8
+PASS 设置页可打开模型中心调整方案  · 调整 AI 方案
+PASS 设置页有运行健康度卡  · 8
+PASS 设置页有性能与运行卡
+PASS 性能开关默认开启且可回退  · monitor=True mem=False
+PASS 模型中心 3 个页签  · ['基础分析 AI（llama.cpp）', '作图 AI', '图像模型（换脸/修复）']
+PASS 模型中心 API/本地行齐全  · API 5 / 本地 3
+PASS 模型中心密钥默认脱敏
+PASS 模型中心显示这台电脑的硬件画像  · 9.8 GB 内存 · 6 核 CPU · VirtualBox Graphic
+PASS 模型中心状态说明可见  · 正在检测 llama.cpp 运行时、主模型、视觉投影与本地推理服务…
+PASS 模型中心基础分析预设为 Qwen3-VL-2B  · Qwen3-VL-2B · 基础款 · 约 1.1–1.2 GB
+PASS 安装进度条默认隐藏
+PASS 实时摄像头文案面向海外软件  · 实时换脸并推送到 Telegram / Chrome / Zoom / Teams 虚拟摄像头
+PASS 摄像头页有应用可见性检查与权限设置  · 应用可见性 / 权限设置
+PASS 虚拟摄像头页有四象限  · mode=2
+PASS 项目概览有四个指定内容块  · 项目自检内容 / 模型工具管理 / 当前配置 / AI 模型选择
+PASS 项目概览没有快速开始
+PASS overview 页面不横向裁切（1120×720）  · hscroll=0
+PASS overview 卡片没有被压缩（1120×720）  · []
+PASS ai 页面不横向裁切（1120×720）  · hscroll=0
+PASS ai 卡片没有被压缩（1120×720）  · []
+PASS ar 页面不横向裁切（1120×720）  · hscroll=0
+PASS ar 卡片没有被压缩（1120×720）  · []
+PASS outputs 页面不横向裁切（1120×720）  · hscroll=0
+PASS outputs 卡片没有被压缩（1120×720）  · []
+PASS camera 页面不横向裁切（1120×720）  · hscroll=0
+PASS camera 卡片没有被压缩（1120×720）  · []
+PASS settings 页面不横向裁切（1120×720）  · hscroll=0
+PASS settings 卡片没有被压缩（1120×720）  · []
+PASS overview 页面不横向裁切（1294×771）  · hscroll=0
+PASS overview 卡片没有被压缩（1294×771）  · []
+PASS ai 页面不横向裁切（1294×771）  · hscroll=0
+PASS ai 卡片没有被压缩（1294×771）  · []
+PASS ar 页面不横向裁切（1294×771）  · hscroll=0
+PASS ar 卡片没有被压缩（1294×771）  · []
+PASS outputs 页面不横向裁切（1294×771）  · hscroll=0
+PASS outputs 卡片没有被压缩（1294×771）  · []
+PASS camera 页面不横向裁切（1294×771）  · hscroll=0
+PASS camera 卡片没有被压缩（1294×771）  · []
+PASS settings 页面不横向裁切（1294×771）  · hscroll=0
+PASS settings 卡片没有被压缩（1294×771）  · []
+PASS AR 输出时间标签不被挤压  · 287x15
+--------------------------------------------------------
+结果：72/72 通过
+

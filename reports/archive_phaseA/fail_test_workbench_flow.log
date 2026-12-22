@@ -1,0 +1,94 @@
+test_cancel_before_execute_runs_nothing (tools.tests.test_workbench_flow.CancelAndResumeTest.test_cancel_before_execute_runs_nothing) ... ok
+test_cancel_between_shots_keeps_done_and_resume_skips_done (tools.tests.test_workbench_flow.CancelAndResumeTest.test_cancel_between_shots_keeps_done_and_resume_skips_done) ... ok
+test_resume_after_interrupt_checks_materials (tools.tests.test_workbench_flow.CancelAndResumeTest.test_resume_after_interrupt_checks_materials) ... ok
+test_note_swallowed_optional_file_logging (tools.tests.test_workbench_flow.ErrorGovernanceTest.test_note_swallowed_optional_file_logging) ... ok
+test_note_swallowed_records_counts_and_never_raises (tools.tests.test_workbench_flow.ErrorGovernanceTest.test_note_swallowed_records_counts_and_never_raises) ... ok
+test_auto_rework_does_not_cancel_remaining_shots (tools.tests.test_workbench_flow.ExecutorCancelContractTest.test_auto_rework_does_not_cancel_remaining_shots) ... FAIL
+test_cancel_in_engine_marks_pending_not_failed (tools.tests.test_workbench_flow.ExecutorCancelContractTest.test_cancel_in_engine_marks_pending_not_failed) ... ok
+test_default_executor_honours_cancel_before_engine (tools.tests.test_workbench_flow.ExecutorCancelContractTest.test_default_executor_honours_cancel_before_engine) ... ok
+test_manual_rework_clears_stale_flag_and_runs (tools.tests.test_workbench_flow.ExecutorCancelContractTest.test_manual_rework_clears_stale_flag_and_runs) ... ok
+test_three_arg_executor_receives_readonly_predicate (tools.tests.test_workbench_flow.ExecutorCancelContractTest.test_three_arg_executor_receives_readonly_predicate) ... FAIL
+test_two_arg_executor_is_not_broken_by_cancel_param (tools.tests.test_workbench_flow.ExecutorCancelContractTest.test_two_arg_executor_is_not_broken_by_cancel_param) ... ok
+test_generative_image_blocked_and_success (tools.tests.test_workbench_flow.GenerativeSeparationTest.test_generative_image_blocked_and_success) ... ok
+test_generative_video_blocked_never_falls_back_to_swap (tools.tests.test_workbench_flow.GenerativeSeparationTest.test_generative_video_blocked_never_falls_back_to_swap) ... ok
+test_invalid_materials_rejected_with_reason (tools.tests.test_workbench_flow.MaterialGovernanceTest.test_invalid_materials_rejected_with_reason) ... ok
+test_material_change_marks_related_done_shots_pending (tools.tests.test_workbench_flow.MaterialGovernanceTest.test_material_change_marks_related_done_shots_pending) ... ok
+test_remove_material_marks_but_keeps_shots (tools.tests.test_workbench_flow.MaterialGovernanceTest.test_remove_material_marks_but_keeps_shots) ... ok
+test_consistency_report_records_identity_and_style (tools.tests.test_workbench_flow.MultiShotAndDeliveryTest.test_consistency_report_records_identity_and_style) ... ok
+test_deliver_multi_shot_concat_and_audio_check (tools.tests.test_workbench_flow.MultiShotAndDeliveryTest.test_deliver_multi_shot_concat_and_audio_check) ... ok
+test_deliver_relative_out_path_stays_in_out_dir (tools.tests.test_workbench_flow.MultiShotAndDeliveryTest.test_deliver_relative_out_path_stays_in_out_dir) ... ok
+test_deliver_without_done_shots_raises (tools.tests.test_workbench_flow.MultiShotAndDeliveryTest.test_deliver_without_done_shots_raises) ... ok
+test_image_and_video_mixed_project (tools.tests.test_workbench_flow.MultiShotAndDeliveryTest.test_image_and_video_mixed_project) ... ok
+test_reevaluate_failure_marks_score_down (tools.tests.test_workbench_flow.MultiShotAndDeliveryTest.test_reevaluate_failure_marks_score_down) ... ok
+test_single_shot_reexecute_reevaluate_rework (tools.tests.test_workbench_flow.MultiShotAndDeliveryTest.test_single_shot_reexecute_reevaluate_rework) ... ok
+test_split_merge_move_remove_keep_ids_stable (tools.tests.test_workbench_flow.MultiShotAndDeliveryTest.test_split_merge_move_remove_keep_ids_stable) ... ok
+test_concurrent_saves_do_not_corrupt_project (tools.tests.test_workbench_flow.ProjectManagementTest.test_concurrent_saves_do_not_corrupt_project) ... ok
+test_corrupt_and_missing_project_errors (tools.tests.test_workbench_flow.ProjectManagementTest.test_corrupt_and_missing_project_errors) ... ok
+test_save_failure_keeps_old_file_and_cleans_tmp (tools.tests.test_workbench_flow.ProjectManagementTest.test_save_failure_keeps_old_file_and_cleans_tmp) ... ok
+test_save_load_roundtrip_project_id_and_backup (tools.tests.test_workbench_flow.ProjectManagementTest.test_save_load_roundtrip_project_id_and_backup) ... ok
+test_cancel_running_job_then_resume_skips_done (tools.tests.test_workbench_flow.SchedulerIntegrationTest.test_cancel_running_job_then_resume_skips_done) ... FAIL
+test_failed_job_reports_error_and_retry_increments (tools.tests.test_workbench_flow.SchedulerIntegrationTest.test_failed_job_reports_error_and_retry_increments) ... FAIL
+test_submit_runs_delivers_and_persists_linkage (tools.tests.test_workbench_flow.SchedulerIntegrationTest.test_submit_runs_delivers_and_persists_linkage) ... FAIL
+
+======================================================================
+FAIL: test_auto_rework_does_not_cancel_remaining_shots (tools.tests.test_workbench_flow.ExecutorCancelContractTest.test_auto_rework_does_not_cancel_remaining_shots)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_flow.py", line 697, in test_auto_rework_does_not_cancel_remaining_shots
+    self.assertEqual([s.status for s in wb.shots], ["done", "done"])
+AssertionError: Lists differ: ['failed', 'done'] != ['done', 'done']
+
+First differing element 0:
+'failed'
+'done'
+
+- ['failed', 'done']
+?   ^^^^ -
+
++ ['done', 'done']
+?   ^^^
+
+
+======================================================================
+FAIL: test_three_arg_executor_receives_readonly_predicate (tools.tests.test_workbench_flow.ExecutorCancelContractTest.test_three_arg_executor_receives_readonly_predicate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_flow.py", line 671, in test_three_arg_executor_receives_readonly_predicate
+    self.assertEqual([s.status for s in wb.shots], ["done", "done"])
+AssertionError: Lists differ: ['failed', 'failed'] != ['done', 'done']
+
+First differing element 0:
+'failed'
+'done'
+
+- ['failed', 'failed']
++ ['done', 'done']
+
+======================================================================
+FAIL: test_cancel_running_job_then_resume_skips_done (tools.tests.test_workbench_flow.SchedulerIntegrationTest.test_cancel_running_job_then_resume_skips_done)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_flow.py", line 591, in test_cancel_running_job_then_resume_skips_done
+    self.assertTrue(self._wait(lambda: job2.status == TS.DONE, timeout=15),
+AssertionError: False is not true : 工作台任务拒绝标记完成：报告读取/解析失败：NameError: name 'json' is not defined
+
+======================================================================
+FAIL: test_failed_job_reports_error_and_retry_increments (tools.tests.test_workbench_flow.SchedulerIntegrationTest.test_failed_job_reports_error_and_retry_increments)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_flow.py", line 560, in test_failed_job_reports_error_and_retry_increments
+    self.assertIn("模拟失败", job.error)
+AssertionError: '模拟失败' not found in '没有可交付的镜头结果：请先完成至少一个镜头并通过输出校验'
+
+======================================================================
+FAIL: test_submit_runs_delivers_and_persists_linkage (tools.tests.test_workbench_flow.SchedulerIntegrationTest.test_submit_runs_delivers_and_persists_linkage)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_flow.py", line 535, in test_submit_runs_delivers_and_persists_linkage
+    self.assertTrue(self._wait(lambda: job.status == TS.DONE), job.error)
+AssertionError: False is not true : 工作台任务拒绝标记完成：报告读取/解析失败：NameError: name 'json' is not defined
+
+----------------------------------------------------------------------
+Ran 31 tests in 45.230s
+
+FAILED (failures=5)

@@ -244,8 +244,13 @@ class ModelService:
             try:
                 path, digest = self._mm.verify_file(model_id, version,
                                                     force_hash=force_hash)
+                if digest:
+                    message = f"{model_id} 校验通过（SHA256 已核对）"
+                else:
+                    # 清单没有登记哈希时不得宣称“校验通过”：如实标注未做完整性核对
+                    message = f"{model_id} 文件存在，但清单未记录 SHA256，未做哈希核对"
                 return {"ok": True, "id": model_id, "path": str(path),
-                        "sha256": digest, "message": f"{model_id} 校验通过"}
+                        "sha256": digest, "message": message}
             except Exception as exc:
                 return {"ok": False, "id": model_id, "path": "", "sha256": "",
                         "message": str(exc)}

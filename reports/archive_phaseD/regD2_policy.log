@@ -1,0 +1,16 @@
+﻿PASS  未知工具被丢弃  -> ['swap_faces', 'restore_faces', 'evaluate_quality']
+PASS  命令字段被拦截  -> {"blocked": ["swap_faces.cmd", "swap_faces.path"], "adjusted": ["swap_faces.feather:99→0.6", "swap_faces.color:'true'→布尔", "swap_faces.only_largest:1→True", "restore_faces.strength:-1→0.0", "evaluate_quality.threshold:5→0.9"], "dropped": ["swap_faces.source_path"], "unknown_plan_keys": ["run", "callback_url"]}
+PASS  路径字段被拦截  -> {"blocked": ["swap_faces.cmd", "swap_faces.path"], "adjusted": ["swap_faces.feather:99→0.6", "swap_faces.color:'true'→布尔", "swap_faces.only_largest:1→True", "restore_faces.strength:-1→0.0", "evaluate_quality.threshold:5→0.9"], "dropped": ["swap_faces.source_path"], "unknown_plan_keys": ["run", "callback_url"]}
+PASS  越界 feather 被夹紧  -> {'feather': 0.6, 'color': True, 'only_largest': True}
+PASS  字符串布尔被纠正  -> {'feather': 0.6, 'color': True, 'only_largest': True}
+PASS  数值布尔被纠正  -> {'feather': 0.6, 'color': True, 'only_largest': True}
+PASS  strength 负值被夹紧  -> {'strength': 0.0}
+PASS  threshold 超界被夹紧  -> 0.45
+PASS  多余顶层字段被记账  -> {"blocked": ["swap_faces.cmd", "swap_faces.path"], "adjusted": ["swap_faces.feather:99→0.6", "swap_faces.color:'true'→布尔", "swap_faces.only_largest:1→True", "restore_faces.strength:-1→0.0", "evaluate_quality.threshold:5→0.9"], "dropped": ["swap_faces.source_path"], "unknown_plan_keys": ["run", "callback_url"]}
+PASS  仍然保留必要步骤  -> ['swap_faces', 'restore_faces', 'evaluate_quality']
+PASS  类型不符参数被丢弃  -> [{}, {"blocked": [], "adjusted": [], "dropped": ["swap_faces.feather=类型不符", "swap_faces.color=类型不符"], "unknown_plan_keys": []}]
+PASS  执行前拒绝未知插件
+PASS  AI 层全部文件没有命令执行入口  -> 已扫描 13 个 app/ai/*.py 文件
+PASS  每个插件都有参数模板  -> []
+
+策略层自测全部通过（AI 只有建议权，没有执行权）

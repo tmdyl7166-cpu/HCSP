@@ -1,0 +1,30 @@
+﻿python.exe : test_01_submit_poll_download_success (__main__.CloudVideoFlowTests.test_01_submit_poll_download_success) .
+.. ok
+所在位置 行:1 字符: 127
++ ... lyContinue; & .\.venv\Scripts\python.exe -m tools.tests.test_phase_e_ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_01_submit_...success) ... ok:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+test_02_transient_poll_errors_retried_then_success (__main__.CloudVideoFlowTests.test_02_transient_poll_errors_retried_
+then_success) ... ok
+test_03_persistent_poll_error_fails_after_three_retries (__main__.CloudVideoFlowTests.test_03_persistent_poll_error_fai
+ls_after_three_retries) ... ok
+test_04_task_failed_state (__main__.CloudVideoFlowTests.test_04_task_failed_state) ... ok
+test_05_timeout (__main__.CloudVideoFlowTests.test_05_timeout) ... ok
+test_06_submit_auth_error_and_download_error (__main__.CloudVideoFlowTests.test_06_submit_auth_error_and_download_error
+) ... ok
+test_07_generate_api_records_usage_for_video (__main__.CloudVideoFlowTests.test_07_generate_api_records_usage_for_video
+) ... ok
+test_10_local_generative_never_fakes_available (__main__.GenerativeBoundaryTests.test_10_local_generative_never_fakes_a
+vailable) ... ok
+test_11_generate_without_service_returns_explicit_failure (__main__.GenerativeBoundaryTests.test_11_generate_without_se
+rvice_returns_explicit_failure) ... ok
+test_12_unknown_capability (__main__.GenerativeBoundaryTests.test_12_unknown_capability) ... ok
+test_13_describe_lists_both_capabilities_unavailable (__main__.GenerativeBoundaryTests.test_13_describe_lists_both_capa
+bilities_unavailable) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.286s
+
+OK

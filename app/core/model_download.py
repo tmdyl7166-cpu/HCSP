@@ -209,6 +209,10 @@ def verify(key: str, *, require_hash: bool = False) -> tuple[bool, str]:
             if got.lower() != expected.lower():
                 bad.append(f"{rel}（SHA256 不一致）")
                 continue
+            # 严格模式：哈希匹配还不够，必须来自可信发布清单。
+            # 下载后本地计算的哈希（download_observed）只能证明“和下载时一致”，
+            # 不能证明“和发布方一致”，不得当作可信校验放行。
+            if require_hash and str(info.get("hash_source") or "") != "trusted_catalog":
                 bad.append(f"{rel}（只有下载后本地计算的哈希，缺少可信发布清单）")
                 continue
         elif require_hash:

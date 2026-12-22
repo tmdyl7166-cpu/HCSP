@@ -1,0 +1,146 @@
+﻿v6.2 无滚动单屏自检
+--------------------------------------------------------
+PASS 默认窗口完全落屏且居中 1280×680  · (64, 27, 1152, 626)
+PASS 默认窗口完全落屏且居中 1093×582  · (54, 11, 984, 560)
+PASS 默认窗口完全落屏且居中 1536×824  · (76, 32, 1383, 759)
+PASS 默认窗口完全落屏且居中 1920×1032  · (160, 41, 1600, 950)
+PASS overview 1024×640 不横向裁切
+PASS overview 1024×640 页面/控制栏无纵向滚动
+PASS overview 1024×640 卡片未被压缩
+PASS ai 1024×640 不横向裁切  · [0]
+PASS ai 1024×640 页面/控制栏无纵向滚动  · [0]
+PASS ai 1024×640 卡片未被压缩
+PASS ar 1024×640 不横向裁切  · [0]
+PASS ar 1024×640 页面/控制栏无纵向滚动  · [0]
+PASS ar 1024×640 卡片未被压缩
+PASS outputs 1024×640 不横向裁切
+PASS outputs 1024×640 页面/控制栏无纵向滚动
+PASS outputs 1024×640 卡片未被压缩
+PASS camera 1024×640 不横向裁切  · [0]
+PASS camera 1024×640 页面/控制栏无纵向滚动  · [0]
+PASS camera 1024×640 卡片未被压缩
+PASS settings 1024×640 不横向裁切  · [0]
+PASS settings 1024×640 设置页保留纵向滚动  · [274]
+PASS settings 1024×640 卡片未被压缩
+PASS ai 1024×640 主画框高度 ≥ 180  · 654×258
+PASS ar 1024×640 主画框高度 ≥ 220  · 648×360
+PASS camera 1024×640 主画框高度 ≥ 260  · 648×397
+PASS overview 1024×640 同行卡片等高  · 252 vs 252
+PASS overview 1024×640 同行卡片等高  · 251 vs 251
+PASS overview 1280×680 不横向裁切
+PASS overview 1280×680 页面/控制栏无纵向滚动
+PASS overview 1280×680 卡片未被压缩
+PASS ai 1280×680 不横向裁切  · [0]
+PASS ai 1280×680 页面/控制栏无纵向滚动  · [0]
+PASS ai 1280×680 卡片未被压缩
+PASS ar 1280×680 不横向裁切  · [0]
+PASS ar 1280×680 页面/控制栏无纵向滚动  · [0]
+PASS ar 1280×680 卡片未被压缩
+PASS outputs 1280×680 不横向裁切
+PASS outputs 1280×680 页面/控制栏无纵向滚动
+PASS outputs 1280×680 卡片未被压缩
+PASS camera 1280×680 不横向裁切  · [0]
+PASS camera 1280×680 页面/控制栏无纵向滚动  · [0]
+PASS camera 1280×680 卡片未被压缩
+PASS settings 1280×680 不横向裁切  · [0]
+PASS settings 1280×680 设置页保留纵向滚动  · [234]
+PASS settings 1280×680 卡片未被压缩
+PASS ai 1280×680 主画框高度 ≥ 200  · 742×290
+PASS ar 1280×680 主画框高度 ≥ 260  · 736×388
+PASS camera 1280×680 主画框高度 ≥ 300  · 736×427
+PASS overview 1280×680 同行卡片等高  · 268 vs 268
+PASS overview 1280×680 同行卡片等高  · 267 vs 267
+PASS overview 1366×728 不横向裁切
+PASS overview 1366×728 页面/控制栏无纵向滚动
+PASS overview 1366×728 卡片未被压缩
+PASS ai 1366×728 不横向裁切  · [0]
+PASS ai 1366×728 页面/控制栏无纵向滚动  · [0]
+PASS ai 1366×728 卡片未被压缩
+PASS ar 1366×728 不横向裁切  · [0]
+PASS ar 1366×728 页面/控制栏无纵向滚动  · [0]
+PASS ar 1366×728 卡片未被压缩
+PASS outputs 1366×728 不横向裁切
+PASS outputs 1366×728 页面/控制栏无纵向滚动
+PASS outputs 1366×728 卡片未被压缩
+PASS camera 1366×728 不横向裁切  · [0]
+PASS camera 1366×728 页面/控制栏无纵向滚动  · [0]
+PASS camera 1366×728 卡片未被压缩
+PASS settings 1366×728 不横向裁切  · [0]
+PASS settings 1366×728 设置页保留纵向滚动  · [186]
+PASS settings 1366×728 卡片未被压缩
+PASS ai 1366×728 主画框高度 ≥ 248  · 804×338
+PASS ar 1366×728 主画框高度 ≥ 308  · 798×436
+PASS camera 1366×728 主画框高度 ≥ 348  · 798×475
+PASS overview 1366×728 同行卡片等高  · 292 vs 292
+PASS overview 1366×728 同行卡片等高  · 291 vs 291
+PASS overview 1440×900 不横向裁切
+PASS overview 1440×900 页面/控制栏无纵向滚动
+PASS overview 1440×900 卡片未被压缩
+PASS ai 1440×900 不横向裁切  · [0]
+PASS ai 1440×900 页面/控制栏无纵向滚动  · [0]
+PASS ai 1440×900 卡片未被压缩
+PASS ar 1440×900 不横向裁切  · [0]
+PASS ar 1440×900 页面/控制栏无纵向滚动  · [0]
+PASS ar 1440×900 卡片未被压缩
+PASS outputs 1440×900 不横向裁切
+PASS outputs 1440×900 页面/控制栏无纵向滚动
+PASS outputs 1440×900 卡片未被压缩
+PASS camera 1440×900 不横向裁切  · [0]
+PASS camera 1440×900 页面/控制栏无纵向滚动  · [0]
+PASS camera 1440×900 卡片未被压缩
+PASS settings 1440×900 不横向裁切  · [0]
+PASS settings 1440×900 设置页保留纵向滚动  · [0]
+PASS settings 1440×900 卡片未被压缩
+PASS ai 1440×900 主画框高度 ≥ 420  · 862×502
+PASS ar 1440×900 主画框高度 ≥ 480  · 852×580
+PASS camera 1440×900 主画框高度 ≥ 520  · 852×633
+PASS overview 1440×900 同行卡片等高  · 374 vs 374
+PASS overview 1440×900 同行卡片等高  · 373 vs 373
+PASS overview 1536×824 不横向裁切
+PASS overview 1536×824 页面/控制栏无纵向滚动
+PASS overview 1536×824 卡片未被压缩
+PASS ai 1536×824 不横向裁切  · [0, 0]
+PASS ai 1536×824 页面/控制栏无纵向滚动  · [0, 0]
+PASS ai 1536×824 卡片未被压缩
+PASS ar 1536×824 不横向裁切  · [0]
+PASS ar 1536×824 页面/控制栏无纵向滚动  · [0]
+PASS ar 1536×824 卡片未被压缩
+PASS outputs 1536×824 不横向裁切
+PASS outputs 1536×824 页面/控制栏无纵向滚动
+PASS outputs 1536×824 卡片未被压缩
+PASS camera 1536×824 不横向裁切  · [0]
+PASS camera 1536×824 页面/控制栏无纵向滚动  · [0]
+PASS camera 1536×824 卡片未被压缩
+PASS settings 1536×824 不横向裁切  · [0]
+PASS settings 1536×824 设置页保留纵向滚动  · [76]
+PASS settings 1536×824 卡片未被压缩
+PASS ai 1536×824 主画框高度 ≥ 344  · 646×426
+PASS ar 1536×824 主画框高度 ≥ 404  · 948×504
+PASS camera 1536×824 主画框高度 ≥ 444  · 948×557
+PASS overview 1536×824 同行卡片等高  · 336 vs 336
+PASS overview 1536×824 同行卡片等高  · 335 vs 335
+PASS overview 1920×1032 不横向裁切
+PASS overview 1920×1032 页面/控制栏无纵向滚动
+PASS overview 1920×1032 卡片未被压缩
+PASS ai 1920×1032 不横向裁切  · [0, 0]
+PASS ai 1920×1032 页面/控制栏无纵向滚动  · [0, 0]
+PASS ai 1920×1032 卡片未被压缩
+PASS ar 1920×1032 不横向裁切  · [0]
+PASS ar 1920×1032 页面/控制栏无纵向滚动  · [0]
+PASS ar 1920×1032 卡片未被压缩
+PASS outputs 1920×1032 不横向裁切
+PASS outputs 1920×1032 页面/控制栏无纵向滚动
+PASS outputs 1920×1032 卡片未被压缩
+PASS camera 1920×1032 不横向裁切  · [0]
+PASS camera 1920×1032 页面/控制栏无纵向滚动  · [0]
+PASS camera 1920×1032 卡片未被压缩
+PASS settings 1920×1032 不横向裁切  · [0]
+PASS settings 1920×1032 设置页保留纵向滚动  · [0]
+PASS settings 1920×1032 卡片未被压缩
+PASS ai 1920×1032 主画框高度 ≥ 552  · 1030×634
+PASS ar 1920×1032 主画框高度 ≥ 612  · 1332×712
+PASS camera 1920×1032 主画框高度 ≥ 652  · 1332×765
+PASS overview 1920×1032 同行卡片等高  · 440 vs 440
+PASS overview 1920×1032 同行卡片等高  · 439 vs 439
+--------------------------------------------------------
+结果：142/142 通过

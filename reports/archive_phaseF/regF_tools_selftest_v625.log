@@ -1,0 +1,55 @@
+﻿v6.2.5 自检：拖拽上传 + 滑动对比 + SVG 图标 + 页签 + 授权窗
+------------------------------------------------------------
+PASS APP_VERSION = 6.3.2.1（> 6.2.5）  · 6.3.2.1
+PASS version_app.txt 版本为 6.3.2.1
+PASS version_installer.txt 版本为 6.3.2.1
+PASS version_uninstaller.txt 版本为 6.3.2.1
+PASS 功能说明书版本 v6.3.2.1
+PASS 6 个导航 SVG 图标齐全  · ['overview', 'ai', 'ar', 'outputs', 'camera', 'settings']
+PASS SVG 使用 currentColor 单色描边  · ['overview', 'ai', 'ar', 'outputs', 'camera', 'settings']
+PASS theme.nav_icon 能渲染全部导航图标  · 6/6
+PASS 安装器为双栏向导（品牌栏 + 步骤页）
+PASS 安装器文案不再提 Ollama
+PASS 安装器文案说明基础分析 AI 与本地大模型按需下载
+PASS 侧栏导航项已套用 SVG 图标  · 6 项
+PASS 设置页 5 个分类页签  · ['运行与健康', '模型与 AI', '画质与性能', '电脑与显示', '文件与支持']
+PASS 设置页卡片已挂在页面上（作图 AI 配置可见）
+PASS 授权窗有一键粘贴（固定码 + 动态码）
+PASS 固定激活码自动按 4 位分节  · ABCD-EF12-3456-7890-ABCD
+PASS 动态码 30 秒进度条就绪
+PASS 动态码粘贴只保留 6 位数字  · 123456
+PASS AI 页参考照片 / 目标素材卡支持整卡拖入
+python.exe : D:\A\HCSP\tools\selftest_v625.py:57: DeprecationWarning: Function: 'QDragEnterEvent.QDragEnterEvent(const 
+QPoint &pos, QFlags<Qt.DropAction> actions, const QMimeData *data, QFlags<Qt.MouseButton> buttons, QFlags<Qt.KeyboardMo
+difier> modifiers)' is marked as deprecated, please check the documentation for more information.
+所在位置 行:1 字符: 350
++ ... ($m in $mods){ $out = & .\.venv\Scripts\python.exe -m $m 2>&1 | Out-S ...
++                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (D:\A\HCSP\tools...re information.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  return QDragEnterEvent(QPoint(10, 10), Qt.DropAction.CopyAction, md,
+PASS 拖入参考照片卡时高亮
+PASS 拖入参考照片生效  · D:/A/HCSP/assets/demo/source_face.jpg
+PASS 松手后高亮复位
+PASS 参考照片卡拒绝非图片文件  · D:/A/HCSP/assets/demo/source_face.jpg
+PASS 拖入目标素材卡生效  · D:/A/HCSP/assets/demo/target_group.jpg
+PASS AI 页目标缩略图已刷新
+PASS 画框拖入时显示落点高亮
+PASS 离开画框后高亮消失
+PASS 舞台「输入素材」画框可拖入目标  · D:/A/HCSP/assets/demo/target_group.jpg
+PASS AR 页两张卡也支持整卡拖入
+PASS AR 拖入身份源照片生效  · D:/A/HCSP/assets/demo/source_face.jpg
+PASS AR 拖入目标素材生效  · D:/A/HCSP/assets/demo/target_group.jpg
+PASS AI 舞台新增「滑动对比」页签  · ['输入素材', '合成预览', '最终输出', '原始对比', '滑动对比']
+PASS AI 滑动对比是 BeforeAfterCanvas
+PASS 生成后滑动对比有原图与结果
+PASS 拖动分割线按位置更新比例  · 0.250
+PASS 滑动对比能正常绘制（含两张图）
+PASS 切到滑动对比页签不报错
+PASS AR 舞台有滑动对比页签
+PASS AR 合成后滑动对比载入原图与结果
+PASS AR 滑动对比能正常绘制
+------------------------------------------------------------
+结果：40/40 通过
+

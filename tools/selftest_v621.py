@@ -77,11 +77,13 @@ def main() -> int:
     c = Check()
 
     def version_case():
-        # v6.2.2 起：不再写死具体版本号，改为校验 APP_VERSION 与三个打包版本资源一致（与 build_release.verify_versions 同口径）。
+        # v6.3.2.1 起版本号为四段；兼容旧三段（补 0）。校验 APP_VERSION 与三个打包版本资源一致。
         parts = [int(x) for x in APP_VERSION.split(".")]
-        assert len(parts) == 3 and all(p >= 0 for p in parts), APP_VERSION
-        expect_tuple = f"({parts[0]}, {parts[1]}, {parts[2]}, 0)"
-        expect_text = f"{APP_VERSION}.0"
+        assert len(parts) in (3, 4) and all(p >= 0 for p in parts), APP_VERSION
+        if len(parts) == 3:
+            parts.append(0)
+        expect_tuple = f"({parts[0]}, {parts[1]}, {parts[2]}, {parts[3]})"
+        expect_text = ".".join(str(p) for p in parts)
         for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
             text = open(os.path.join(ROOT, "packaging", name), encoding="utf-8").read()
             assert expect_text in text and expect_tuple in text, (name, text[:120])

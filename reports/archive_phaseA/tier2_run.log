@@ -1,0 +1,37 @@
+HCSP 测试运行器 · suite=all · 32 项
+----------------------------------------------------------------
+[1/32] FAIL selftest_policy              14 用例 · 1.42s
+生成演示视频 target_video.mp4 …
+[2/32] PASS selftest_report              15 用例 · 174.67s
+[3/32] PASS selftest_quality             5 用例 · 65.89s
+[4/32] PASS selftest_backend             0 用例 · 1.44s
+[5/32] PASS selftest_ai                  0 用例 · 18.41s
+[6/32] PASS selftest_audio               14 用例 · 176.18s
+[7/32] PASS selftest_model_hotswap       0 用例 · 74.21s
+[8/32] PASS selftest_degradation         12 用例 · 4.66s
+[9/32] PASS selftest_session_lifecycle   6 用例 · 60.13s
+[10/32] FAIL selftest_pipeline            0 用例 · 0.94s
+[11/32] PASS selftest_resume              17 用例 · 130.82s
+[12/32] PASS selftest_rework              12 用例 · 98.6s
+[13/32] SKIP selftest_micro               执行超时（>300s，含 2 次尝试），需要更充裕的运行环境
+[14/32] PASS selftest_video_ai            0 用例 · 227.04s
+[15/32] PASS selftest_replan              20 用例 · 43.95s
+[16/32] PASS selftest_retry_auto          11 用例 · 47.31s
+[17/32] PASS selftest_fallback            8 用例 · 8.35s
+[18/32] PASS selftest_ai_page             19 用例 · 53.09s
+[19/32] PASS selftest_analysis            17 用例 · 15.21s
+[20/32] FAIL smoke_test                   3 用例 · 5.61s
+[21/32] PASS verify_v601                  29 用例 · 6.29s
+[22/32] PASS selftest_v61                 17 用例 · 30.13s
+[23/32] FAIL selftest_v621                16 用例 · 4.96s
+[24/32] PASS verify_ai_workbench          16 用例 · 17.95s
+[25/32] SKIP selftest_realtime            未检测到可用摄像头，需要真实环境验证
+[26/32] PASS selftest_realtime_tracking   12 用例 · 4.32s
+[27/32] PASS selftest_ort_perf            0 用例 · 93.42s
+[28/32] FAIL selftest_perf_p0             38 用例 · 15.77s
+[29/32] PASS selftest_vram                27 用例 · 5.01s
+[30/32] PASS selftest_tracking            14 用例 · 11.88s
+[31/32] FAIL selftest_swap                0 用例 · 0.56s
+[32/32] FAIL selftest_person              0 用例 · 1.17s
+----------------------------------------------------------------
+合计 32 项：通过 23 · 失败 7 · 错误 0 · 未执行 2（超时 1） · 用例 342 · 2316.04s

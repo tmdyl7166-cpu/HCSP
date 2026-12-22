@@ -1498,6 +1498,14 @@ class Workbench:
         done = [s for s in shots if s.status == "done"]
         if not done:
             message = "没有可交付的镜头结果：请先完成至少一个镜头并通过输出校验"
+            # 失败定位到镜头：把各失败镜头的真实原因带进交付错误，
+            # 便于任务台账 / UI 直接看到根因，而不是只有一句笼统提示。
+            failed = [s for s in shots if s.status == "failed" and s.error]
+            if failed:
+                reasons = "；".join(f"{s.display_name}：{s.error}" for s in failed[:3])
+                message += f"。失败原因：{reasons}"
+                if len(failed) > 3:
+                    message += f"（另有 {len(failed) - 3} 个失败镜头，详见任务报告）"
             with self._state_lock:
                 self.delivery = {"time": _now(), "images": [], "video": "",
                                  "spliced": False, "audio_kept": False,
@@ -1691,13 +1699,28 @@ class Workbench:
                         break
                 video = str(self.delivery.get("video") or "")
                 if not delivery_error and video:
-                    video_shot = next((s for s in self.shots if s.output == video), None)
-                    if video_shot is None:
-                        delivery_error = f"交付视频没有关联的镜头：{video}"
+                    if not Path(video).is_file():
+                        delivery_error = f"交付视频文件丢失：{video}"
                     else:
-                        ok, message, _info = self.verify_output_file(video_shot, video)
-                        if not ok:
-                            delivery_error = f"交付视频不可恢复：{message}"
+                        # 交付成片是拼接/合并后的新文件，不等于任何镜头输出；
+                        # 用交付时记录的期望帧数/帧率直接复验成片本身。
+                        video_shots = [s for s in self.shots
+                                       if s.status == "done"
+                                       and Path(s.output).suffix.lower() in
+                                       (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")]
+                        base = next((s for s in self.shots if s.output == video),
+                                    None) or (video_shots[0] if video_shots else None)
+                        if base is None:
+                            delivery_error = f"交付视频没有关联的镜头：{video}"
+                        else:
+                            expected = int(self.delivery.get("frames_expected") or 0)
+                            fps_saved = float(self.delivery.get("fps") or 0.0)
+                            ok, message, _info = self.verify_output_file(
+                                base, video,
+                                expected_frames=expected if expected > 0 else None,
+                                fps_override=fps_saved if fps_saved > 0 else None)
+                            if not ok:
+                                delivery_error = f"交付视频不可恢复：{message}"
                 report_path = str(self.delivery.get("report_path") or "")
                 if not delivery_error and not report_path:
                     delivery_error = "交付状态缺少报告路径"

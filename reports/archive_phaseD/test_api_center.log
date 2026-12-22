@@ -1,0 +1,29 @@
+﻿python.exe : test_01_registry_defaults (__main__.ApiCenterTests.test_01_registry_defaults) ... ok
+所在位置 行:1 字符: 127
++ ... lyContinue; & .\.venv\Scripts\python.exe -m tools.tests.test_api_cent ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (test_01_registr...efaults) ... ok:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+test_02_update_limits_and_exclusive_default (__main__.ApiCenterTests.test_02_update_limits_and_exclusive_default) ... o
+k
+test_03_env_key_priority (__main__.ApiCenterTests.test_03_env_key_priority) ... ok
+test_04_usage_record_and_sanitize (__main__.ApiCenterTests.test_04_usage_record_and_sanitize) ... ok
+test_05_openai_chat_and_usage (__main__.ApiCenterTests.test_05_openai_chat_and_usage) ... ok
+test_06_gemini_native_text_and_vision (__main__.ApiCenterTests.test_06_gemini_native_text_and_vision) ... ok
+test_07_retry_then_success_and_errors (__main__.ApiCenterTests.test_07_retry_then_success_and_errors) ... ok
+test_08_fallback_to_local_llama (__main__.ApiCenterTests.test_08_fallback_to_local_llama) ... ok
+test_09_probe_levels_openai_full_pass (__main__.ApiCenterTests.test_09_probe_levels_openai_full_pass) ... ok
+test_10_probe_levels_gemini_full_pass (__main__.ApiCenterTests.test_10_probe_levels_gemini_full_pass) ... ok
+test_11_probe_levels_model_not_allowed (__main__.ApiCenterTests.test_11_probe_levels_model_not_allowed) ... ok
+test_12_probe_levels_bad_key_and_unreachable (__main__.ApiCenterTests.test_12_probe_levels_bad_key_and_unreachable) ...
+ ok
+test_13_image_generate_usage_hook (__main__.ApiCenterTests.test_13_image_generate_usage_hook) ... ok
+test_14_engine_registry_metadata (__main__.ApiCenterTests.test_14_engine_registry_metadata) ... ok
+test_15_generate_json_with_fallback_and_planner (__main__.ApiCenterTests.test_15_generate_json_with_fallback_and_planne
+r) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 4.188s
+
+OK

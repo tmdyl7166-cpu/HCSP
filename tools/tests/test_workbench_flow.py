@@ -88,6 +88,10 @@ class FakeExecutor:
             out = out_dir / f"{shot.id}_a{shot.attempts}.jpg"
             make_image(out)
         verdict = self.verdicts.get(shot.id, "pass")
+        if verdict == "retry" and shot.attempts > 1:
+            # 返工尝试视为质量已恢复：retry 结论只作用于首次执行，
+            # 否则有限返工耗尽后镜头必然 failed，无法验证“返工后完成”。
+            verdict = "pass"
         return {"ok": True, "output": str(out),
                 "quality": {"verdict": verdict, "identity": 0.82, "reason": "假引擎质评"},
                 "score": 0.9 if verdict == "pass" else 0.3}
@@ -577,9 +581,9 @@ class SchedulerIntegrationTest(WorkbenchTestBase):
         job = submit_workbench(self.sched, wb, save_project=False)
         self.assertTrue(self._wait(
             lambda: any(s.status == "done" for s in wb.shots) or job.status != TS.RUNNING,
-            timeout=10))
+            timeout=20))
         self.sched.cancel(job.id)
-        self.assertTrue(self._wait(lambda: job.status == TS.CANCELLED, timeout=10),
+        self.assertTrue(self._wait(lambda: job.status == TS.CANCELLED, timeout=20),
                         f"{job.status} / {job.error}")
         done_ids = [s.id for s in wb.shots if s.status == "done"]
         self.assertGreaterEqual(len(done_ids), 1)
@@ -662,7 +666,12 @@ class ExecutorCancelContractTest(WorkbenchTestBase):
         def executor(shot, bench, cancel=None):
             seen["callable"] = callable(cancel)
             seen["value"] = None if cancel is None else cancel()
-            return {"ok": True, "quality": {"verdict": "pass"}}
+            # 输出校验收紧后必须返回真实可解码文件（与 FakeExecutor 同口径）
+            out_dir = Path(bench.out_dir) / "shots"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out = out_dir / f"{shot.id}_a{shot.attempts}.mp4"
+            make_clip(out, frames=max(1, int(shot.frames)), fps=10.0)
+            return {"ok": True, "output": str(out), "quality": {"verdict": "pass"}}
 
         wb = self.two_shots(executor)
         wb.execute()

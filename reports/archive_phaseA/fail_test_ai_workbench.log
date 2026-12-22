@@ -1,0 +1,67 @@
+test_execute_requires_confirmation (tools.tests.test_ai_workbench.WorkbenchTest.test_execute_requires_confirmation) ... FAIL
+test_failure_then_replan_and_skip_done_shots (tools.tests.test_ai_workbench.WorkbenchTest.test_failure_then_replan_and_skip_done_shots) ... FAIL
+test_generative_available_returns_result (tools.tests.test_ai_workbench.WorkbenchTest.test_generative_available_returns_result) ... FAIL
+test_generative_unavailable_is_blocked_not_faked (tools.tests.test_ai_workbench.WorkbenchTest.test_generative_unavailable_is_blocked_not_faked) ... ok
+test_materials_and_multi_shot_plan (tools.tests.test_ai_workbench.WorkbenchTest.test_materials_and_multi_shot_plan) ... ok
+test_quality_failure_triggers_auto_rework (tools.tests.test_ai_workbench.WorkbenchTest.test_quality_failure_triggers_auto_rework) ... FAIL
+test_report_contains_full_workflow (tools.tests.test_ai_workbench.WorkbenchTest.test_report_contains_full_workflow) ... FAIL
+test_save_load_and_resume_project (tools.tests.test_ai_workbench.WorkbenchTest.test_save_load_and_resume_project) ... FAIL
+
+======================================================================
+FAIL: test_execute_requires_confirmation (tools.tests.test_ai_workbench.WorkbenchTest.test_execute_requires_confirmation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_ai_workbench.py", line 167, in test_execute_requires_confirmation
+    self.assertEqual(status["counts"]["done"], 2)
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_failure_then_replan_and_skip_done_shots (tools.tests.test_ai_workbench.WorkbenchTest.test_failure_then_replan_and_skip_done_shots)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_ai_workbench.py", line 219, in test_failure_then_replan_and_skip_done_shots
+    self.assertEqual(status["counts"]["done"], 1)
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_generative_available_returns_result (tools.tests.test_ai_workbench.WorkbenchTest.test_generative_available_returns_result)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_ai_workbench.py", line 201, in test_generative_available_returns_result
+    self.assertTrue(any(s.status == "done" for s in wb.shots))
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_quality_failure_triggers_auto_rework (tools.tests.test_ai_workbench.WorkbenchTest.test_quality_failure_triggers_auto_rework)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_ai_workbench.py", line 255, in test_quality_failure_triggers_auto_rework
+    self.assertEqual(first.status, "done")
+AssertionError: 'failed' != 'done'
+- failed
++ done
+
+
+======================================================================
+FAIL: test_report_contains_full_workflow (tools.tests.test_ai_workbench.WorkbenchTest.test_report_contains_full_workflow)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_ai_workbench.py", line 313, in test_report_contains_full_workflow
+    self.assertEqual(report["status"]["counts"]["done"], 2)
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_save_load_and_resume_project (tools.tests.test_ai_workbench.WorkbenchTest.test_save_load_and_resume_project)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_ai_workbench.py", line 285, in test_save_load_and_resume_project
+    self.assertEqual(loaded.shots[0].status, "done")
+AssertionError: 'failed' != 'done'
+- failed
++ done
+
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.388s
+
+FAILED (failures=6)

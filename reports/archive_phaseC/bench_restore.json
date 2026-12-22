@@ -1,0 +1,76 @@
+{
+  "gfpgan_1.4": {
+    "name": "gfpgan_1.4",
+    "inputs": [
+      [
+        "input",
+        [
+          1,
+          3,
+          512,
+          512
+        ],
+        "tensor(float)"
+      ]
+    ],
+    "load_s": 1.82,
+    "infer_s_run1_run2": [
+      1.052,
+      1.097
+    ],
+    "peak_working_set_mb": 1365.0,
+    "out_shapes": [
+      [
+        1,
+        3,
+        512,
+        512
+      ]
+    ]
+  },
+  "codeformer": {
+    "name": "codeformer(probe copy)",
+    "inputs": [
+      [
+        "input",
+        [
+          1,
+          3,
+          512,
+          512
+        ],
+        "tensor(float)"
+      ],
+      [
+        "weight",
+        [],
+        "tensor(double)"
+      ]
+    ],
+    "load_s": 17.08,
+    "infer_s_run1_run2": [
+      2.641,
+      2.872
+    ],
+    "peak_working_set_mb": 1942.0,
+    "out_shapes": [
+      [
+        1,
+        3,
+        512,
+        512
+      ],
+      [
+        1,
+        256,
+        1024
+      ],
+      [
+        1,
+        256,
+        16,
+        16
+      ]
+    ]
+  }
+}
