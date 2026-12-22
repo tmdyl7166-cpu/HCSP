@@ -148,6 +148,7 @@ class MainWindow(QMainWindow):
         self._last_health: dict = {}
         self._health_worker: _HealthWorker | None = None
         self._dirty_pages: set = set()  # 待刷新的非可见页面，切换到时再懒加载
+        self.all_outputs: list[dict] = []  # 全局输出记录，用于无项目/无场景时的成果显示
 
         self.setWindowTitle(APP_NAME)
         # v6.2.4：窗口图标使用随包的真实产品图标（找不到资源时保持系统默认）

@@ -1040,9 +1040,20 @@ def is_local_service_ready(base: str | None = None, timeout: float = 3.0) -> boo
     return server_running()
 
 
-def _tiny_png_bytes(width: int = 32, height: int = 32) -> bytes:
-    """生成一张纯色 PNG（用于视觉推理探针，不落盘、不联网）。"""
-    row = b"\x00" + bytes((208, 32, 32)) * width
+def _tiny_png_bytes(width: int = 32, height: int = 32, color: tuple[int, int, int] = (208, 32, 32)) -> bytes:
+    """生成一张纯色 PNG（用于视觉推理探针，不落盘、不联网）。
+    
+    支持自定义 RGB 三通道颜色，默认红色探针色。
+    """
+    # 检查 width、height 必须大于零
+    if width <= 0 or height <= 0:
+        raise ValueError(f"width 和 height 必须大于零，当前 width={width}, height={height}")
+    # 检查 RGB 值范围为 0～255
+    for i, v in enumerate(color):
+        if not 0 <= v <= 255:
+            raise ValueError(f"color 的第 {i} 个分量必须在 0-255 范围内，当前值={v}")
+    
+    row = bytes([color[0], color[1], color[2]]) * width
     raw = row * height
 
     def chunk(tag: bytes, data: bytes) -> bytes:
