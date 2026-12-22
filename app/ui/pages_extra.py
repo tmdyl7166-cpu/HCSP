@@ -626,6 +626,9 @@ class OutputsPage(FitPage):
         if not path:
             self.mw.status_message("请先在列表里选中一条成果")
             return
+        if not Path(path).is_file():
+            self.mw.status_message(f"成果文件不存在，保留历史记录但无法打开：{path}")
+            return
         folder = Path(path).parent
         if not folder.exists():
             self.mw.status_message(f"文件所在目录不存在：{folder}")
@@ -648,6 +651,9 @@ class OutputsPage(FitPage):
     def _preview(self) -> None:
         path = self._selected_path()
         if path:
+            if not Path(path).is_file():
+                self.mw.status_message(f"成果文件不存在，无法预览：{path}")
+                return
             self.mw.preview_output(path)
 
     def refresh(self) -> None:
@@ -658,7 +664,7 @@ class OutputsPage(FitPage):
         self.detail_hint.setText("未选中成果 · 双击缩略图或明细行可预览")
 
         # --- 合并三个来源：全局成果、项目/场景成果、任务队列成果 ---
-        # 1. 全局成果（无项目/场景时显示，始终持久化）
+        # 1. 当前会话全局成果（跨启动记录由项目场景 outputs 持久化）
         global_rows = list(getattr(self.mw, "all_outputs", []))
 
         # 2. 项目/场景成果
@@ -716,24 +722,43 @@ class OutputsPage(FitPage):
         for o in rows:
             r = self.table.rowCount()
             self.table.insertRow(r)
+            path = str(o.get("path") or "")
+            missing = bool(path and not Path(path).is_file())
+            display_name = str(o.get("name") or Path(path).name or "—")
+            if missing:
+                display_name += "（文件丢失）"
             vals = [o.get("version", "v001"),
                     {"preview": "预览", "final": "正式", "ai": "AI 处理"}.get(
                         o.get("type"), "正式"),
-                    o.get("name", ""),
+                    display_name,
                     o.get("resolution", "—"), o.get("time", ""), o.get("note", "")]
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(str(v))
                 if c == 2:
                     it.setData(Qt.ItemDataRole.UserRole, o.get("path", ""))
+                    if missing:
+                        it.setToolTip(f"成果记录仍在，但文件已丢失：{path}")
                 self.table.setItem(r, c, it)
             self.table.setRowHeight(r, 28)
             # 缩略图条目：图标 + 名称，UserRole 存路径，UserRole+1 存一行说明
-            path = str(o.get("path") or "")
-            gi = QListWidgetItem(o.get("name", "") or Path(path).name or "—")
+            gi = QListWidgetItem(display_name)
             gi.setData(Qt.ItemDataRole.UserRole, path)
-            gi.setData(Qt.ItemDataRole.UserRole + 1,
-                       f"{vals[0]} · {vals[1]} · {vals[3]} · {vals[4]}")
-            gi.setToolTip(f"{path}\n{vals[5]}" if path else vals[5])
+            task_id = str(o.get("task_id") or "")
+            report_path = str(o.get("report") or "")
+            details = [f"{vals[0]} · {vals[1]} · {vals[3]} · {vals[4]}", vals[5]]
+            if task_id:
+                details.append(f"任务：{task_id}")
+            if report_path:
+                details.append(f"报告：{report_path}")
+            gi.setData(Qt.ItemDataRole.UserRole + 1, "\n".join(x for x in details if x))
+            tooltip = [path, vals[5]] if path else [vals[5]]
+            if task_id:
+                tooltip.append(f"任务：{task_id}")
+            if report_path:
+                tooltip.append(f"报告：{report_path}")
+            if missing:
+                tooltip.append("成果文件丢失，项目历史记录未删除")
+            gi.setToolTip("\n".join(x for x in tooltip if x))
             # 只给前 24 条生成封面，避免历史很长时刷新变慢
             if path and self.grid.count() <= 24:
                 gi.setIcon(self._grid_thumb(path))

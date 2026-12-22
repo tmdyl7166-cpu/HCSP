@@ -1787,7 +1787,30 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     def register_output(self, kind: str, path: str, note: str = "",
                         type_: str = "final", folder: str = "",
-                        task_id: str = "") -> None:
+                        task_id: str = "", report_path: str = "") -> None:
+        info = None
+        if path:
+            output_file = Path(path)
+            try:
+                if not output_file.is_file() or output_file.stat().st_size <= 0:
+                    raise ValueError("输出路径不存在、不是文件或文件为空")
+                info = probe(output_file)
+            except Exception as exc:
+                reason = f"成果未登记：输出文件不可读取（{exc}）"
+                if task_id:
+                    result_log.log_stage(task_id, "output_file_verified",
+                                         output_path=str(output_file), status="failed",
+                                         error=reason)
+                self.status_message(reason)
+                return
+            if info is None:
+                reason = "成果未登记：输出文件格式无效或无法解码"
+                if task_id:
+                    result_log.log_stage(task_id, "output_file_verified",
+                                         output_path=str(output_file), status="failed",
+                                         error=reason)
+                self.status_message(reason)
+                return
         # 1. 先显示输出（无论是否有项目/场景，只要输出路径有效就显示）
         if path:
             shown = self.preview.show_output(
@@ -1805,25 +1828,30 @@ class MainWindow(QMainWindow):
         prj, sc = self.project, self.scene
         if prj and sc and path:
             try:
-                info = probe(path)
                 p = Path(path)
-                rel = ""
-                try:
-                    rel = str(p.parent.relative_to(prj.outputs_dir))
-                except Exception:
-                    rel = folder or ""
-                sc.outputs.append({
-                    "version": f"v{len(sc.outputs) + 1:03d}",
-                    "type": type_,
-                    "kind": kind,
-                    "name": p.name,
-                    "path": str(p),
-                    "resolution": f"{info.width}×{info.height}" if info else "—",
-                    "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "note": note,
-                    "folder": rel,
-                })
-                self.mark_dirty()
+                norm_path = str(p.resolve())
+                duplicate = any(
+                    str(Path(o.get("path") or "").resolve()) == norm_path
+                    for o in sc.outputs if o.get("path"))
+                if not duplicate:
+                    try:
+                        rel = str(p.parent.relative_to(prj.outputs_dir))
+                    except ValueError:
+                        rel = folder or ""
+                    sc.outputs.append({
+                        "version": f"v{len(sc.outputs) + 1:03d}",
+                        "type": type_,
+                        "kind": kind,
+                        "name": p.name,
+                        "path": str(p),
+                        "resolution": f"{info.width}×{info.height}",
+                        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                        "note": note,
+                        "folder": rel,
+                        "task_id": str(task_id or ""),
+                        "report": str(report_path or ""),
+                    })
+                    self.mark_dirty()
             except Exception as exc:
                 # 登记失败不影响图片显示，仅记录错误
                 note_swallowed("app/ui/main_window.py:register_output register", exc)
@@ -1844,6 +1872,7 @@ class MainWindow(QMainWindow):
                     "note": note,
                     "type": type_,
                     "task_id": task_id,
+                    "report": str(report_path or ""),
                 })
                 # 保持列表大小在合理范围（保留最近 500 条，老的自动 pop）
                 if len(self.all_outputs) > 500:
@@ -1973,12 +2002,18 @@ class MainWindow(QMainWindow):
             return
         for attr, w in workers:
             try:
+                if hasattr(w, "cancel"):
+                    w.cancel()
                 w.quit()
             except Exception as exc:
                 note_swallowed('app/ui/main_window.py:1913 MainWindow._stop_ar_workers', exc)
         for attr, w in workers:
             try:
-                w.wait(5000)
+                if not w.wait(15000):
+                    # Keep an uncancellable native inference/thread alive rather
+                    # than destroying its QThread while run() is still active.
+                    w.setParent(None)
+                    _KEEP_ALIVE_THREADS.append(w)
             except Exception as exc:
                 note_swallowed('app/ui/main_window.py:1918 MainWindow._stop_ar_workers', exc)
 

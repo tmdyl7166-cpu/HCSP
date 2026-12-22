@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import time
+from threading import Event
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Qt, Signal, QTimer
@@ -60,12 +61,25 @@ class _RunWorker(QThread):
     progress = Signal(int, str)
     done = Signal(dict)
     failed = Signal(str)
+    cancelled = Signal(str)
 
     def __init__(self, source: str, target: str, out_dir: str, parent=None):
         super().__init__(parent)
         self.source = source
         self.target = target
         self.out_dir = out_dir
+        self._cancel_requested = Event()
+
+    def cancel(self) -> None:
+        """Request cooperative cancellation at the next pipeline checkpoint."""
+        self._cancel_requested.set()
+
+    def _report_progress(self, pct: int, message: str) -> None:
+        # assistant.run_image checks progress between real pipeline stages. Do
+        # not cancel after its export checkpoint: the output may already exist.
+        if self._cancel_requested.is_set() and int(pct) < 84:
+            raise assistant.Cancelled("用户取消了图片合成")
+        self.progress.emit(int(pct), str(message))
 
     def run(self) -> None:
         try:
@@ -73,15 +87,17 @@ class _RunWorker(QThread):
             if Path(self.target).suffix.lower() in VIDEO_EXT:
                 res = assistant.run_video(
                     self.source, self.target, req, self.out_dir,
-                    progress=lambda p, m: self.progress.emit(int(p), str(m)),
+                    progress=self._report_progress,
                     use_ai=False, threshold_override=0.45, quality_mode="sample",
                     force_restore=False)
             else:
                 res = assistant.run_image(
                     self.source, self.target, req, self.out_dir,
-                    progress=lambda p, m: self.progress.emit(int(p), str(m)),
+                    progress=self._report_progress,
                     use_ai=False, threshold_override=0.45, optimize=False)
             self.done.emit(res)
+        except assistant.Cancelled as exc:
+            self.cancelled.emit(str(exc) or "用户取消了合成任务")
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -280,6 +296,12 @@ class ArPage(BasePage):
         self.btn_run.setEnabled(False)
         self.btn_run.clicked.connect(self.run_auto)
         action.add(self.btn_run)
+        self.btn_cancel_run = QPushButton("取消合成")
+        self.btn_cancel_run.setObjectName("Ghost")
+        self.btn_cancel_run.setFixedHeight(34)
+        self.btn_cancel_run.setVisible(False)
+        self.btn_cancel_run.clicked.connect(self.cancel_run)
+        action.add(self.btn_cancel_run)
 
         shell = StudioShell(head, rail, stage_panel, action,
                             rail_width=T.STUDIO_AR_RAIL_W,
@@ -654,8 +676,16 @@ class ArPage(BasePage):
             self.btn_run.setText("合成中…")
             self.btn_run.setEnabled(False)
             self.btn_run.setToolTip("")
+            self.btn_cancel_run.setVisible(True)
+            can_cancel = self.progress.value() < 84
+            self.btn_cancel_run.setEnabled(can_cancel)
+            self.btn_cancel_run.setText("取消合成" if can_cancel else "正在收尾…")
+            self.btn_cancel_run.setToolTip(
+                "在下一业务阶段边界停止；进入输出保存阶段后不可取消" if can_cancel
+                else "已进入结果保存阶段，等待文件校验与登记")
             self.auto_hint.setText("正在合成；完成后会自动做一次优化增强")
             return
+        self.btn_cancel_run.setVisible(False)
         if optimizing:
             self.btn_run.setText("优化增强中…")
             self.btn_run.setEnabled(False)
@@ -727,7 +757,35 @@ class ArPage(BasePage):
         self._runner.progress.connect(self._on_progress)
         self._runner.done.connect(self._on_run_done)
         self._runner.failed.connect(self._on_run_failed)
+        self._runner.cancelled.connect(self._on_run_cancelled)
         self._runner.start()
+        self._update_run_state()
+
+    def cancel_run(self) -> None:
+        worker = self._runner
+        if worker is None or not worker.isRunning():
+            return
+        if self.progress.value() >= 84:
+            self.btn_cancel_run.setEnabled(False)
+            self.btn_cancel_run.setText("正在收尾…")
+            self.mw.status_message("已进入结果保存阶段，当前任务将完成文件校验与登记")
+            return
+        worker.cancel()
+        self.btn_cancel_run.setEnabled(False)
+        self.btn_cancel_run.setText("正在取消…")
+        self.time_label.setText("合成任务：正在取消，等待当前模型调用到达安全检查点")
+        self.mw.status_message("已请求取消；当前不可中断的模型调用结束后会停止后续阶段")
+
+    def _on_run_cancelled(self, message: str) -> None:
+        self._runner = None
+        self.btn_cancel_run.setVisible(False)
+        self.btn_source.setEnabled(True)
+        self.btn_target.setEnabled(True)
+        self.progress.setValue(0)
+        self.time_label.setText("输出时长：— · 处理进度：已取消")
+        self.out_path.setText(str(message or "用户取消了合成任务"))
+        self.out_view.clear("合成任务已取消；未登记成果")
+        self.mw.status_message("AR 图片合成已取消，未登记为成果")
         self._update_run_state()
 
     # 兼容旧调用名（历史脚本/文档仍可能调用 run_manual）
@@ -736,6 +794,9 @@ class ArPage(BasePage):
 
     def _on_progress(self, pct: int, msg: str) -> None:
         self.progress.setValue(max(0, min(100, int(pct))))
+        if int(pct) >= 84:
+            self.btn_cancel_run.setEnabled(False)
+            self.btn_cancel_run.setText("正在收尾…")
         elapsed = time.time() - self._t0
         info = self._target_info
         total = f"{info.duration:.1f}s" if (info and info.duration) else "—"
@@ -744,32 +805,42 @@ class ArPage(BasePage):
 
     def _on_run_done(self, res: dict) -> None:
         self._runner = None
+        self.btn_cancel_run.setVisible(False)
         self._result = res or {}
         out = str(self._result.get("output") or "")
         self.progress.setValue(100)
         self.btn_source.setEnabled(True)
         self.btn_target.setEnabled(True)
-        if not out or not Path(out).exists():
-            self.out_view.clear("任务结束但没有找到输出文件")
-            self.time_label.setText("输出时长：— · 处理进度：完成")
-            self.mw.status_message("AR 自动合成结束，但未找到输出文件")
-            self._update_run_state()
+        try:
+            output_file = Path(out) if out else None
+            info = (probe(output_file) if output_file and output_file.is_file()
+                    and output_file.stat().st_size > 0 else None)
+        except Exception as exc:
+            info = None
+            output_error = f"（{type(exc).__name__}: {exc}）"
+        else:
+            output_error = ""
+        if info is None:
+            self._on_run_failed(
+                "合成任务未生成可读取的最终文件；没有登记成果" + output_error)
             return
         self.out_path.setText(f"输出文件：{out}")
         self._show_image(self.out_view, out)
         self._update_compare_view(out)
         if hasattr(self, "stage_panel"):
             self.stage_panel.tabs.setCurrentIndex(1)
-        info = probe(out)
         duration = f"{info.duration:.1f}s" if (info and info.duration) else "图片"
         elapsed = time.time() - self._t0
         self.time_label.setText(
             f"输出时长：{duration} · 总用时 {elapsed:.1f}s · 处理进度：100%")
         self.mw.status_message(f"AR 自动合成完成：{Path(out).name}")
         theme.toast(self, f"AR 自动合成完成：{Path(out).name}", "ok")
+        pipeline_path = str(self._result.get("pipeline") or "")
+        task_id = Path(pipeline_path).stem if pipeline_path else ""
         self.mw.register_output(
             "image" if not self._is_video(out) else "video", out,
-            "AR 自动合成", "final")
+            "AR 自动合成", "final", task_id=task_id,
+            report_path=str(self._result.get("report") or ""))
         # v6.0.0：每次默认优化增强（不再由用户勾选），只保留更好的那一版
         if not self._is_video(out):
             self.run_optimize(out)
@@ -779,6 +850,7 @@ class ArPage(BasePage):
 
     def _on_run_failed(self, msg: str) -> None:
         self._runner = None
+        self.btn_cancel_run.setVisible(False)
         self.progress.setValue(0)
         self.btn_source.setEnabled(True)
         self.btn_target.setEnabled(True)
@@ -829,7 +901,11 @@ class ArPage(BasePage):
             if hasattr(self, "stage_panel"):
                 self.stage_panel.tabs.setCurrentIndex(1)
             self.out_path.setText(f"优化结果：{out}")
-            self.mw.register_output("image", out, "AR 自动合成 · 默认优化增强", "final")
+            pipeline_path = str(self._result.get("pipeline") or "")
+            task_id = Path(pipeline_path).stem if pipeline_path else ""
+            self.mw.register_output(
+                "image", out, "AR 自动合成 · 默认优化增强", "final",
+                task_id=task_id, report_path=str(self._result.get("report") or ""))
             self.ai_note.setText(f"默认优化增强已应用：{note}")
             self.mw.status_message(f"AR 优化增强完成：{note}")
             self._update_run_state()
