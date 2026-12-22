@@ -6,17 +6,19 @@ v6.0.0 新增：作图 AI 的「本地部署类型」需要用户按需下载大
 1. 登记 3 个本地 YL 模型组合（FLUX.2 Klein 4B / FLUX.2 [dev] + Wan 2.2）；
 2. 按 ``hardware.detect()`` 实时判断当前电脑是否满足最低配置；
 3. 后台下载模型权重（支持断点续传、取消、进度回调），失败给中文原因；
-4. 下载完成后校验文件完整性（SHA256 / 体积）并写入安装清单。
+4. 下载完成后检查 HTTP 声明长度并记录本地 SHA256 / 实际体积。
 
 约定：
 - 模型不随安装包内置，统一放在 ``Models/generation/<folder>/``；
-- 安装清单 ``manifest.json`` 记录每个文件的 SHA256 与体积，校验通过才算“已安装”；
+- 安装清单 ``manifest.json`` 记录每个文件的本地 SHA256 与体积；这不等于发布方可信哈希，
+  也不证明 ONNX/生成模型可加载或可推理；
 - 校验失败或中断时保留 ``.part``，下次可续传，不会把半个文件当成功。
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import time
 import urllib.request
@@ -207,6 +209,9 @@ def verify(key: str, *, require_hash: bool = False) -> tuple[bool, str]:
             if got.lower() != expected.lower():
                 bad.append(f"{rel}（SHA256 不一致）")
                 continue
+            if require_hash and info.get("hash_source") != "trusted_catalog":
+                bad.append(f"{rel}（只有下载后本地计算的哈希，缺少可信发布清单）")
+                continue
         elif require_hash:
             bad.append(f"{rel}（缺少 SHA256 校验记录）")
             continue
@@ -218,7 +223,10 @@ def verify(key: str, *, require_hash: bool = False) -> tuple[bool, str]:
     if bad:
         return False, "模型文件校验未通过：" + "、".join(bad)
     _sync_flag(key, True)
-    return True, f"{item.label} 已安装并校验通过（{len(item.files)} 个文件）"
+    trust_note = ("可信发布哈希已核对" if all(
+        (recorded.get(rel) or {}).get("hash_source") == "trusted_catalog"
+        for rel, _url in item.files) else "仅与本地下载记录一致，未核对发布方可信哈希")
+    return True, f"{item.label} 文件存在且与本地记录一致（{len(item.files)} 个文件；{trust_note}）"
 
 
 def is_installed(key: str) -> bool:
@@ -313,9 +321,28 @@ def download(key: str, progress=None, cancel=None) -> tuple[bool, str]:
             start = 0
         try:
             length = int(resp.headers.get("Content-Length") or 0)
-        except Exception:
+        except (TypeError, ValueError):
             length = 0
-        total = (length + start) if length else 0
+        total = length if length else 0
+        if start:
+            # A 206 response is only resumable when its range starts exactly at
+            # our partial-file length and declares the complete representation.
+            content_range = str(resp.headers.get("Content-Range") or "")
+            match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", content_range)
+            if status != 206 or not match or int(match.group(1)) != start:
+                resp.close()
+                return False, f"下载源返回无效续传范围（{rel}）：{content_range or '缺少 Content-Range'}"
+            range_end, remote_total = int(match.group(2)), int(match.group(3))
+            if range_end < start or remote_total <= range_end or (length and length != range_end - start + 1):
+                resp.close()
+                return False, f"下载源续传长度不一致（{rel}）"
+            total = remote_total
+        elif length <= 0:
+            resp.close()
+            return False, f"下载源未提供有效 Content-Length，无法确认文件完整性（{rel}）"
+        elif status != 200:
+            resp.close()
+            return False, f"下载源返回意外 HTTP 状态 {status}（{rel}）"
         done = start
         last = 0.0
         try:
@@ -336,11 +363,18 @@ def download(key: str, progress=None, cancel=None) -> tuple[bool, str]:
                                  done / 1048576.0, (total or 0) / 1048576.0)
                         last = now
         except Exception as exc:
+            resp.close()
             return False, f"下载中断（{rel}）：{exc}；已下载部分保留，可续传"
-        if total and done < int(total * 0.95):
-            return False, f"下载文件不完整（{rel}），请重试（支持续传）"
+        finally:
+            resp.close()
+        if done != total:
+            return False, (f"下载文件长度不完整（{rel}）：收到 {done} 字节，"
+                           f"预期 {total} 字节；请重试（支持续传）")
         digest = _sha256_file(part)
-        files_meta[rel] = {"sha256": digest, "size": part.stat().st_size}
+        # This digest proves consistency with our local download record only;
+        # it is not a publisher-authenticated checksum.
+        files_meta[rel] = {"sha256": digest, "size": part.stat().st_size,
+                           "hash_source": "download_observed"}
         part.replace(dest)
         if progress:
             progress(f"[{index}/{total_files}] 已完成 {rel}", 100.0 * index / total_files,
@@ -357,7 +391,8 @@ def download(key: str, progress=None, cancel=None) -> tuple[bool, str]:
     if not ok:
         return False, msg
     _sync_flag(key, True)
-    return True, f"{item.label} 已下载并校验通过，可用于生成"
+    return True, (f"{item.label} 权重已下载且长度与本地 SHA256 记录一致；"
+                  "发布方可信哈希及本地推理后端尚未提供，当前不可用于本地生成")
 
 
 def remove(key: str) -> tuple[bool, str]:

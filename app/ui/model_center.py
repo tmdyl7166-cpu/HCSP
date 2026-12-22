@@ -428,9 +428,9 @@ class ModelCenterDialog(QDialog):
             if not row:
                 continue
             row["status"].setText(str(info.get("detail") or info.get("components") or ""))
-            row["pill"].set_kind("ok" if info["installed"] else "warn",
-                                 "已安装" if info["installed"] else "未安装")
-            row["btn"].setText("已安装" if info["installed"] else "一键下载")
+            row["pill"].set_kind("warn" if info["installed"] else "muted",
+                                 "权重已下载 / 不可推理" if info["installed"] else "未下载")
+            row["btn"].setText("权重已下载" if info["installed"] else "一键下载")
             row["btn"].setEnabled(not info["installed"])
 
     def _load_images(self) -> None:
@@ -610,7 +610,8 @@ class ModelCenterDialog(QDialog):
         lines = [check.get("detail", "")] + ["⚠ " + w for w in (check.get("warnings") or [])]
         if model_download.is_installed(key):
             QMessageBox.information(self, "本地 YL 模型",
-                                    "\n".join(lines + ["当前状态：已安装并校验通过"]))
+                                    "\n".join(lines + [
+                                        "当前状态：权重文件存在；发布方可信哈希与本地推理后端尚未提供，不能用于生成。"]))
             return
         if not QMessageBox.question(
                 self, "本地 YL 模型配置提示", "\n".join(x for x in lines if x),

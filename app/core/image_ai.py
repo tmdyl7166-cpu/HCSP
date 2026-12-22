@@ -738,7 +738,8 @@ def readiness(key: str) -> tuple[bool, str]:
         ok, msg = model_download.verify(local.key)
         if not ok:
             return False, f"{local.label} 尚未安装：{msg}"
-        return True, f"{local.label} 已安装并校验通过"
+        return False, (f"{local.label} 权重文件存在（{msg}），但本地生成推理后端未接入，"
+                       "不能用于图片或视频生成")
     return False, f"未知的作图 AI：{key}"
 
 

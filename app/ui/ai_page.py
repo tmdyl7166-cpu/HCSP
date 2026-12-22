@@ -1022,8 +1022,8 @@ class AiPage(BasePage):
             btn.setChecked(kind == "local" and name == key)
             btn.blockSignals(False)
             btn.setText(f"{info.get('label') or name}"
-                        + (" ✔" if info.get("installed") else ""))
-            dbtn.setText("已安装" if info.get("installed") else "下载")
+                        + (" · 权重已下载" if info.get("installed") else ""))
+            dbtn.setText("权重已下载" if info.get("installed") else "下载")
         if hasattr(self, "api_key_box"):
             self.api_key_box.setVisible(kind == "api")
         if hasattr(self, "api_key_status"):
@@ -1119,9 +1119,10 @@ class AiPage(BasePage):
         for w in check.get("warnings") or []:
             lines.append("⚠ " + w)
         if installed:
-            lines.append("当前状态：已安装并校验通过，可用于生成。")
+            lines.append("当前状态：权重文件存在，但本地推理后端未接入，不能用于生成。")
         else:
-            lines.append("点击「下载」后在后台下载模型，完成后自动校验 SHA256。")
+            lines.append("点击「下载」后在后台下载权重并检查长度及本地 SHA256 记录；"
+                         "未核对可信发布哈希，且当前没有本地推理后端。")
         if not QMessageBox.question(
                 self, "本地 YL 模型配置提示", "\n".join(x for x in lines if x),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

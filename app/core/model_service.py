@@ -186,15 +186,15 @@ class ModelService:
             path=str(root), sha256="", source="huggingface",
             deps=list(item.components), backend="local",
             io_spec={"inputs": ["prompt", "image"], "outputs": ["image", "video"]},
-            installed=installed, available=installed,
+            installed=installed, available=False,
             compatibility={"supported": True, "min": item.min_config_text,
                            "recommended": item.total_config_text,
                            "note": item.note},
             size_mb=round(size_mb, 1), license="", license_status="not_applicable",
             hot_swap=False, versions=[],
-            notes=item.note, reason=("" if installed else
-                                     f"模型目录路径无效：{path_error}" if path_error else
-                                     "尚未下载"),
+            notes=item.note, reason=(
+                "模型权重已存在，但未接入本地推理后端，不能执行生成"
+                if installed else f"模型目录路径无效：{path_error}" if path_error else "尚未下载"),
         )
 
     def registry(self) -> list[dict]:
