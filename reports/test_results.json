@@ -1,15 +1,15 @@
 {
-  "generated": "2026-12-22 17:03:37",
-  "suite": "unit",
+  "generated": "2026-12-22 17:05:21",
+  "suite": "all",
   "summary": {
-    "total": 33,
-    "passed": 24,
-    "failed": 0,
+    "total": 69,
+    "passed": 28,
+    "failed": 4,
     "error": 0,
-    "not_run": 9,
+    "not_run": 37,
     "timeout": 0,
-    "tests": 284,
-    "seconds": 40.93
+    "tests": 792,
+    "seconds": 75.44
   },
   "results": [
     {
@@ -50,7 +50,7 @@
       "expected": "所有场景断言通过（10 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 0.72,
+      "seconds": 0.7,
       "returncode": 0,
       "tests": 10,
       "timed_out": false,
@@ -72,7 +72,7 @@
       "expected": "所有断言通过（16 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 2.15,
+      "seconds": 2.11,
       "returncode": 0,
       "tests": 16,
       "timed_out": false,
@@ -95,7 +95,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.54,
+      "seconds": 0.37,
       "returncode": 0,
       "tests": 9,
       "timed_out": false,
@@ -138,7 +138,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.44,
+      "seconds": 0.45,
       "returncode": 0,
       "tests": 6,
       "timed_out": false,
@@ -161,7 +161,7 @@
       "expected": "所有断言通过（12 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 0.39,
+      "seconds": 0.35,
       "returncode": 0,
       "tests": 12,
       "timed_out": false,
@@ -182,7 +182,7 @@
       "expected": "所有断言通过（11 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 0.95,
+      "seconds": 0.93,
       "returncode": 0,
       "tests": 11,
       "timed_out": false,
@@ -204,7 +204,7 @@
       "expected": "所有断言通过（5 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 1.13,
+      "seconds": 1.16,
       "returncode": 0,
       "tests": 5,
       "timed_out": false,
@@ -250,7 +250,7 @@
       "expected": "所有断言通过（25 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 3.99,
+      "seconds": 4.05,
       "returncode": 0,
       "tests": 31,
       "timed_out": false,
@@ -273,7 +273,7 @@
       "expected": "所有断言通过（6 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 12.86,
+      "seconds": 12.67,
       "returncode": 0,
       "tests": 6,
       "timed_out": false,
@@ -294,7 +294,7 @@
       "expected": "所有断言通过（11 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 1.83,
+      "seconds": 1.8,
       "returncode": 0,
       "tests": 11,
       "timed_out": false,
@@ -314,11 +314,11 @@
       "objective": "验证 CameraPage 采集/启动/停止/释放/重新启动、线程退出、资源释放、阻塞读取保护",
       "inputs": "FakeCapture 模拟设备 + QApplication 离屏",
       "expected": "所有断言通过（11 用例）",
-      "status": "passed",
+      "status": "failed",
       "reason": "",
-      "seconds": 6.88,
-      "returncode": 0,
-      "tests": 11,
+      "seconds": 8.37,
+      "returncode": -15,
+      "tests": 0,
       "timed_out": false,
       "attempts": 1
     },
@@ -338,7 +338,7 @@
       "expected": "所有断言通过（12 用例）",
       "status": "passed",
       "reason": "",
-      "seconds": 1.55,
+      "seconds": 2.09,
       "returncode": 0,
       "tests": 14,
       "timed_out": false,
@@ -383,7 +383,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.2,
+      "seconds": 0.27,
       "returncode": 0,
       "tests": 6,
       "timed_out": false,
@@ -405,7 +405,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.06,
+      "seconds": 0.09,
       "returncode": 0,
       "tests": 15,
       "timed_out": false,
@@ -451,7 +451,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.13,
+      "seconds": 0.18,
       "returncode": 0,
       "tests": 4,
       "timed_out": false,
@@ -472,7 +472,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.35,
+      "seconds": 0.55,
       "returncode": 0,
       "tests": 18,
       "timed_out": false,
@@ -517,7 +517,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.18,
+      "seconds": 0.29,
       "returncode": 0,
       "tests": 7,
       "timed_out": false,
@@ -538,7 +538,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.18,
+      "seconds": 0.21,
       "returncode": 0,
       "tests": 7,
       "timed_out": false,
@@ -559,7 +559,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 0.38,
+      "seconds": 0.46,
       "returncode": 0,
       "tests": 9,
       "timed_out": false,
@@ -581,7 +581,7 @@
       "expected": "28 项检查全部通过",
       "status": "passed",
       "reason": "",
-      "seconds": 0.39,
+      "seconds": 0.42,
       "returncode": 0,
       "tests": 28,
       "timed_out": false,
@@ -677,7 +677,7 @@
       "expected": "",
       "status": "passed",
       "reason": "",
-      "seconds": 5.02,
+      "seconds": 5.04,
       "returncode": 0,
       "tests": 8,
       "timed_out": false,
@@ -749,6 +749,848 @@
       "expected": "",
       "status": "not_run",
       "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_pipeline",
+      "target": "tools/selftest_pipeline.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_resume",
+      "target": "tools/selftest_resume.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_rework",
+      "target": "tools/selftest_rework.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_micro",
+      "target": "tools/selftest_micro.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_cancel",
+      "target": "tools/selftest_cancel.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.02,
+      "returncode": 0,
+      "tests": 10,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_queue",
+      "target": "tools/selftest_queue.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.71,
+      "returncode": 0,
+      "tests": 17,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_serial_queue",
+      "target": "tools/selftest_serial_queue.py",
+      "kind": "script",
+      "suites": [
+        "pipeline",
+        "integration"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.25,
+      "returncode": 0,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_video_ai",
+      "target": "tools/selftest_video_ai.py",
+      "kind": "script",
+      "suites": [
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_replan",
+      "target": "tools/selftest_replan.py",
+      "kind": "script",
+      "suites": [
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_retry_auto",
+      "target": "tools/selftest_retry_auto.py",
+      "kind": "script",
+      "suites": [
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_fallback",
+      "target": "tools/selftest_fallback.py",
+      "kind": "script",
+      "suites": [
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_ai_page",
+      "target": "tools/selftest_ai_page.py",
+      "kind": "script",
+      "suites": [
+        "ai",
+        "integration"
+      ],
+      "requires": [
+        "models",
+        "demo"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "AI 一键处理页端到端自检（真实界面/线程/引擎：预览方案→改参→确认执行）",
+      "inputs": "assets/demo 演示素材 + 随包模型",
+      "expected": "页面流程、确认门禁与执行结果检查全部通过",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_analysis",
+      "target": "tools/selftest_analysis.py",
+      "kind": "script",
+      "suites": [
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "smoke_test",
+      "target": "tools/smoke_test.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [
+        "models",
+        "project"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "端到端冒烟：项目加载 → 场景切换 → 人物选择 → 预览 → 视频/图片导出",
+      "inputs": "本地已保存的 5 人合影/视频项目 + 随包模型",
+      "expected": "冒烟检查全部通过；缺项目或模型时记为未执行",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_ui_new",
+      "target": "tools/selftest_ui_new.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "failed",
+      "reason": "",
+      "seconds": 2.25,
+      "returncode": 1,
+      "tests": 72,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_layout_fit",
+      "target": "tools/selftest_layout_fit.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 4.01,
+      "returncode": 0,
+      "tests": 181,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_no_scroll",
+      "target": "tools/selftest_no_scroll.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "failed",
+      "reason": "",
+      "seconds": 16.14,
+      "returncode": 1,
+      "tests": 142,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_ui_layout_v2",
+      "target": "tools/selftest_ui_layout_v2.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.71,
+      "returncode": 0,
+      "tests": 57,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "verify_v601",
+      "target": "tools/verification/_verify_v601.py",
+      "kind": "script",
+      "suites": [
+        "regression",
+        "integration"
+      ],
+      "requires": [
+        "models"
+      ],
+      "tier": 2,
+      "note": "v6.0.1 验收 29 项",
+      "objective": "v6.0.1 界面/交互验收 29 项（含确认合成按钮需换脸引擎就绪）",
+      "inputs": "离屏主窗口 + 随包模型",
+      "expected": "29/29 通过",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_v61",
+      "target": "tools/selftest_v61.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_v621",
+      "target": "tools/selftest_v621.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_v623",
+      "target": "tools/selftest_v623.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "win"
+      ],
+      "tier": 1,
+      "note": "",
+      "objective": "验证 Alibaba MaaS（YL4API）激活与生成（密钥走 Windows DPAPI）",
+      "inputs": "离屏界面 + 模拟 API 响应（需要 Windows 平台）",
+      "expected": "24/24 通过",
+      "status": "not_run",
+      "reason": "需要 Windows 平台（DPAPI 密钥加密等仅 Windows 可用）",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_v625",
+      "target": "tools/selftest_v625.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "failed",
+      "reason": "",
+      "seconds": 4.18,
+      "returncode": 1,
+      "tests": 40,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "verify_ai_workbench",
+      "target": "tools/verification/_verify_ai_workbench.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_vcam",
+      "target": "tools/selftest_vcam.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [
+        "vcam"
+      ],
+      "tier": 1,
+      "note": "需要注册虚拟摄像头驱动",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "未注册虚拟摄像头驱动，需要真实环境验证",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_vcam_app",
+      "target": "tools/selftest_vcam_app.py",
+      "kind": "script",
+      "suites": [
+        "integration"
+      ],
+      "requires": [
+        "vcam"
+      ],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "未注册虚拟摄像头驱动，需要真实环境验证",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_realtime",
+      "target": "tools/selftest_realtime.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "camera"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_realtime_tracking",
+      "target": "tools/selftest_realtime_tracking.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_ort_perf",
+      "target": "tools/selftest_ort_perf.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_perf_p0",
+      "target": "tools/selftest_perf_p0.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_vram",
+      "target": "tools/selftest_vram.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_tracking",
+      "target": "tools/selftest_tracking.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_swap",
+      "target": "tools/selftest_swap.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_person",
+      "target": "tools/selftest_person.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_api_activation",
+      "target": "tools/selftest_api_activation.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "network"
+      ],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_chrome_vcam",
+      "target": "tools/selftest_chrome_vcam.py",
+      "kind": "script",
+      "suites": [
+        "regression"
+      ],
+      "requires": [
+        "network",
+        "vcam"
+      ],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）",
       "seconds": 0.0,
       "returncode": null,
       "tests": 0,
