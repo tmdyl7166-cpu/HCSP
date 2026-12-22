@@ -33,6 +33,28 @@ from app.ai.workbench import (  # noqa: E402
 )
 
 
+def make_output(path, kind: str, frames: int = 1, fps: float = 10.0) -> str:
+    """Create a real, decodable output file so the workbench can verify it."""
+    import cv2  # noqa: E402
+    import numpy as np  # noqa: E402
+
+    from app.core import video_write  # noqa: E402
+
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "video":
+        writer = video_write.open_writer(str(p), fps, (64, 64))
+        try:
+            for _ in range(max(1, int(frames))):
+                writer.write(np.full((64, 64, 3), 90, np.uint8))
+        finally:
+            writer.release()
+    else:
+        if not cv2.imwrite(str(p), np.full((64, 64, 3), 90, np.uint8)):
+            raise RuntimeError(f"无法写入测试图片：{p}")
+    return str(p)
+
+
 def ref_analyzer(path: str) -> dict:
     if str(path).lower().endswith(".mp4"):
         return {"ok": True, "kind": "video", "faces": 0, "suitable": False,
@@ -70,8 +92,14 @@ class FakeGenerative:
         if not self.available:
             return GenerativeResult(ok=False, capability=request.capability,
                                     message=self.reason, available=False)
+        out_dir = Path(getattr(request, "out_dir", ".") or ".")
+        if str(getattr(request, "capability", "")) == "video_generation":
+            output = make_output(out_dir / f"gen_{self.calls:03d}.mp4",
+                                 "video", frames=10)
+        else:
+            output = make_output(out_dir / f"gen_{self.calls:03d}.png", "image")
         return GenerativeResult(ok=True, capability=request.capability,
-                                provider="fake", output="/tmp/gen_out.png",
+                                provider="fake", output=output,
                                 message="生成完成")
 
 
@@ -93,7 +121,12 @@ class RecordingExecutor:
             if callable(item):
                 return item(shot, project)
             return dict(item)
-        return {"ok": True, "output": f"/tmp/{shot.id}.mp4", "report": "",
+        ext = "mp4" if shot.kind == "video" else "jpg"
+        output = make_output(Path(project.out_dir) / "outputs"
+                             / f"{shot.id}_a{shot.attempts}.{ext}",
+                             shot.kind, frames=max(1, int(shot.frames)),
+                             fps=10.0)
+        return {"ok": True, "output": output, "report": "",
                 "quality": {"verdict": "pass"}, "score": 0.9,
                 "message": "完成"}
 
@@ -199,15 +232,20 @@ class WorkbenchTest(unittest.TestCase):
         wb.execute()
         self.assertGreaterEqual(gen.calls, 1)
         self.assertTrue(any(s.status == "done" for s in wb.shots))
-        self.assertIn("/tmp/gen_out.png", wb.outputs)
+        self.assertTrue(wb.outputs)
+        for output in wb.outputs:
+            self.assertTrue(Path(output).is_file(), output)
+            self.assertTrue(output.startswith(str(self.tmp)), output)
 
     # ---- 4. 失败 → 重新规划 → 已完成镜头不重复执行 ----
     def test_failure_then_replan_and_skip_done_shots(self):
+        out1 = make_output(self.tmp / "shot_0001.mp4", "video", frames=100)
+        out2 = make_output(self.tmp / "shot_0002.jpg", "image")
         results = [
-            {"ok": True, "output": "/tmp/shot_0001.mp4", "quality": {"verdict": "pass"},
+            {"ok": True, "output": out1, "quality": {"verdict": "pass"},
              "score": 0.9},
             {"ok": False, "message": "模拟执行失败"},
-            {"ok": True, "output": "/tmp/shot_0002.mp4", "quality": {"verdict": "pass"},
+            {"ok": True, "output": out2, "quality": {"verdict": "pass"},
              "score": 0.88},
         ]
         executor = RecordingExecutor(results)
@@ -239,10 +277,12 @@ class WorkbenchTest(unittest.TestCase):
 
     # ---- 5. 质量检查 → 自动返工 ----
     def test_quality_failure_triggers_auto_rework(self):
+        out1 = make_output(self.tmp / "a.mp4", "video", frames=100)
+        out2 = make_output(self.tmp / "a2.mp4", "video", frames=100)
         results = [
-            {"ok": True, "output": "/tmp/a.mp4", "quality": {"verdict": "retry"},
+            {"ok": True, "output": out1, "quality": {"verdict": "retry"},
              "score": 0.4},
-            {"ok": True, "output": "/tmp/a2.mp4", "quality": {"verdict": "pass"},
+            {"ok": True, "output": out2, "quality": {"verdict": "pass"},
              "score": 0.88},
         ]
         executor = RecordingExecutor(results)
@@ -255,7 +295,7 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(first.status, "done")
         self.assertEqual(first.rework_count, 1)
         self.assertEqual(first.attempts, 2)
-        self.assertEqual(first.output, "/tmp/a2.mp4")
+        self.assertEqual(first.output, str(self.tmp / "a2.mp4"))
         self.assertEqual(first.score, 0.88)
         self.assertTrue(first.params["restore"])
         self.assertLess(first.params["threshold"], 0.45)
@@ -264,8 +304,9 @@ class WorkbenchTest(unittest.TestCase):
 
     # ---- 6. 项目保存 / 继续编辑 / 续跑 ----
     def test_save_load_and_resume_project(self):
+        out1 = make_output(self.tmp / "s1.mp4", "video", frames=100)
         executor = RecordingExecutor([
-            {"ok": True, "output": "/tmp/s1.mp4", "quality": {"verdict": "pass"},
+            {"ok": True, "output": out1, "quality": {"verdict": "pass"},
              "score": 0.9},
             {"ok": False, "message": "第一次失败"},
         ])
@@ -285,7 +326,7 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(loaded.shots[0].status, "done")
         self.assertEqual(loaded.shots[1].status, "failed")
         self.assertEqual(loaded.request, "换脸")
-        self.assertEqual(loaded.get_shot("shot_0001").output, "/tmp/s1.mp4")
+        self.assertEqual(loaded.get_shot("shot_0001").output, out1)
         self.assertTrue(loaded.set_shot("shot_0002", requirement="只换主角",
                                         params={"threshold": 0.5}))
         loaded.resume()

@@ -1497,7 +1497,11 @@ class Workbench:
             shots = list(self.shots)
         done = [s for s in shots if s.status == "done"]
         if not done:
-            message = "没有可交付的镜头结果：请先完成至少一个镜头并通过输出校验"
+            detail = "；".join(
+                f"{s.display_name}：{s.status_label}" + (f"（{s.error}）" if s.error else "")
+                for s in shots)
+            message = ("没有可交付的镜头结果：请先完成至少一个镜头并通过输出校验"
+                       + (f"；{detail}" if detail else ""))
             with self._state_lock:
                 self.delivery = {"time": _now(), "images": [], "video": "",
                                  "spliced": False, "audio_kept": False,
@@ -1691,13 +1695,17 @@ class Workbench:
                         break
                 video = str(self.delivery.get("video") or "")
                 if not delivery_error and video:
-                    video_shot = next((s for s in self.shots if s.output == video), None)
-                    if video_shot is None:
-                        delivery_error = f"交付视频没有关联的镜头：{video}"
-                    else:
-                        ok, message, _info = self.verify_output_file(video_shot, video)
-                        if not ok:
-                            delivery_error = f"交付视频不可恢复：{message}"
+                    # The delivered video is normally a spliced/exported file whose
+                    # path differs from individual shot outputs. Verify it directly
+                    # against the recorded expected frame count and fps.
+                    probe_shot = ShotSpec(id="delivery", index=0, target="",
+                                          kind="video")
+                    ok, message, _info = self.verify_output_file(
+                        probe_shot, video,
+                        expected_frames=int(self.delivery.get("frames_expected") or 0),
+                        fps_override=float(self.delivery.get("fps") or 0))
+                    if not ok:
+                        delivery_error = f"交付视频不可恢复：{message}"
                 report_path = str(self.delivery.get("report_path") or "")
                 if not delivery_error and not report_path:
                     delivery_error = "交付状态缺少报告路径"

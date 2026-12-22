@@ -87,7 +87,9 @@ class FakeExecutor:
         else:
             out = out_dir / f"{shot.id}_a{shot.attempts}.jpg"
             make_image(out)
-        verdict = self.verdicts.get(shot.id, "pass")
+        # A scripted verdict applies to the first attempt; a rework attempt
+        # is expected to pass quality so auto-rework can be verified.
+        verdict = self.verdicts.get(shot.id, "pass") if shot.attempts <= 1 else "pass"
         return {"ok": True, "output": str(out),
                 "quality": {"verdict": verdict, "identity": 0.82, "reason": "假引擎质评"},
                 "score": 0.9 if verdict == "pass" else 0.3}
@@ -662,7 +664,12 @@ class ExecutorCancelContractTest(WorkbenchTestBase):
         def executor(shot, bench, cancel=None):
             seen["callable"] = callable(cancel)
             seen["value"] = None if cancel is None else cancel()
-            return {"ok": True, "quality": {"verdict": "pass"}}
+            out_dir = Path(bench.out_dir) / "shots"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            out = out_dir / f"{shot.id}_3arg.mp4"
+            make_clip(out, frames=max(1, int(shot.frames)), fps=10.0)
+            return {"ok": True, "output": str(out),
+                    "quality": {"verdict": "pass"}}
 
         wb = self.two_shots(executor)
         wb.execute()
