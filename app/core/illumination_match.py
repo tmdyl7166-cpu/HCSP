@@ -226,7 +226,22 @@ def match_local(swapped: np.ndarray, target: np.ndarray, mask=None, *,
         alpha = (w * strength_v)[..., None]
         blended = lab_src * (1.0 - alpha) + out * alpha
         result = _from_lab(blended)
-        after = _delta_e(blended, lab_tgt, stat_w)
+        after = _delta_e(_to_lab(result), lab_tgt, stat_w)
+        if after > before + 0.05:
+            # Clamping / shadow-aware local gains can make a candidate worse on
+            # real faces. Reject it instead of shipping a color regression.
+            return src.copy(), {
+                "applied": False,
+                "reason": "candidate_worsened_delta_e",
+                "pixels": int((w > 0.05).sum()),
+                "strength": round(strength_v, 3),
+                "skin_stats": bool(used_skin),
+                "delta_e_before": round(before, 2),
+                "delta_e_after": round(before, 2),
+                "delta_e_gain": 0.0,
+                "candidate_delta_e_after": round(after, 2),
+                **info,
+            }
         stats = {"applied": True, "pixels": int((w > 0.05).sum()),
                  "strength": round(strength_v, 3),
                  "skin_stats": bool(used_skin),

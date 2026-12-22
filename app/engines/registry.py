@@ -236,16 +236,10 @@ def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
 def _blend(before: np.ndarray | list[np.ndarray], after: np.ndarray | list[np.ndarray],
            box: list[float] | None = None, color: bool = True, feather: float = 0.22,
            indices: list[int] | None = None) -> dict:
-    """把换脸结果在原脸区域做一次颜色/亮度对齐，并重新羽化贴回。
-
-    before/after 传等长列表时按帧批处理；indices 只处理指定下标，
-    其余帧原样返回，供微片返工按帧号定向融合。
-    """
-    import cv2
+    """Match and feather every detected face, or the explicitly selected face box."""
     e = engine()
     if isinstance(before, (list, tuple)) or isinstance(after, (list, tuple)):
-        befores = list(before)
-        afters = list(after)
+        befores, afters = list(before), list(after)
         if len(befores) != len(afters):
             raise EngineError("blend_fusion", "before/after 帧数不一致")
         picked = None if indices is None else {int(i) for i in indices}
@@ -254,44 +248,73 @@ def _blend(before: np.ndarray | list[np.ndarray], after: np.ndarray | list[np.nd
             if picked is not None and i not in picked:
                 outs.append(a)
                 continue
-            r = _blend(b, a, box=box, color=color, feather=feather)
-            outs.append(r["image"])
-            total += int(r.get("faces") or 0)
+            result = _blend(b, a, box=box, color=color, feather=feather)
+            outs.append(result["image"])
+            total += int(result.get("faces") or 0)
         return {"frames": outs, "images": outs, "faces": total,
                 "processed": len(outs) if picked is None else len(picked)}
-    if box is None:
-        faces = e.detect(before)
-        if not faces:
-            return {"image": after, "faces": 0}
-        box = list(max(faces, key=lambda f: f.area).box)
-    x, y, w, h = [int(round(v)) for v in box]
-    x, y = max(0, x), max(0, y)
-    w, h = min(w, before.shape[1] - x), min(h, before.shape[0] - y)
-    if w <= 8 or h <= 8:
-        return {"image": after, "faces": 0}
-    a_crop = after[y:y + h, x:x + w].astype(np.float32)
-    b_crop = before[y:y + h, x:x + w].astype(np.float32)
-    illum_stats: dict = {}
-    if color:
-        # v6.1：LAB 光照/肤色匹配（阴影分区协调）；失败回退旧的 RGB 均值/方差匹配
-        matched, illum_stats = illumination_match.match_local(
-            a_crop.clip(0, 255).astype(np.uint8),
-            b_crop.clip(0, 255).astype(np.uint8), None)
-        if illum_stats.get("applied"):
-            a_crop = matched.astype(np.float32)
-        else:
-            for c in range(3):
-                sa = a_crop[..., c].std() + 1e-6
-                sb = b_crop[..., c].std() + 1e-6
-                a_crop[..., c] = ((a_crop[..., c] - a_crop[..., c].mean()) * (sb / sa)
-                                  + b_crop[..., c].mean())
-    mask = _face_mask(max(w, h), feather)[:h, :w]
-    mask = cv2.resize(mask, (w, h), interpolation=cv2.INTER_LINEAR)[..., None]
-    blended = b_crop * (1 - mask) + a_crop.clip(0, 255) * mask
+
+    boxes = ([list(box)] if box is not None else
+             [list(face.box) for face in e.detect(before)])
+    if not boxes:
+        return {"image": after, "faces": 0, "boxes": [],
+                "illumination_by_face": []}
     out = after.copy()
-    out[y:y + h, x:x + w] = blended.clip(0, 255).astype(np.uint8)
-    return {"image": out, "faces": 1, "box": [x, y, w, h],
-            "illumination": illum_stats}
+    blended_boxes: list[list[int]] = []
+    illumination_by_face: list[dict] = []
+    for raw_box in boxes:
+        x, y, bw, bh = [int(round(v)) for v in raw_box[:4]]
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(before.shape[1], x + bw), min(before.shape[0], y + bh)
+        w, h = x1 - x0, y1 - y0
+        if w <= 8 or h <= 8:
+            continue
+        a_crop = after[y0:y1, x0:x1].astype(np.float32)
+        b_crop = before[y0:y1, x0:x1].astype(np.float32)
+        mask = _blend_face_mask(w, h, feather)
+        illum_stats: dict = {}
+        if color:
+            matched, illum_stats = illumination_match.match_local(
+                a_crop.clip(0, 255).astype(np.uint8),
+                b_crop.clip(0, 255).astype(np.uint8), mask)
+            if illum_stats.get("applied") or \
+                    illum_stats.get("reason") == "candidate_worsened_delta_e":
+                a_crop = matched.astype(np.float32)
+            else:
+                # LAB unavailable: use the established RGB fallback. Explicitly
+                # rejected LAB candidates remain untouched to avoid regression.
+                for c in range(3):
+                    sa = a_crop[..., c].std() + 1e-6
+                    sb = b_crop[..., c].std() + 1e-6
+                    a_crop[..., c] = ((a_crop[..., c] - a_crop[..., c].mean()) * (sb / sa)
+                                      + b_crop[..., c].mean())
+        alpha = mask[..., None]
+        blended = b_crop * (1 - alpha) + a_crop.clip(0, 255) * alpha
+        out[y0:y1, x0:x1] = blended.clip(0, 255).astype(np.uint8)
+        blended_boxes.append([x0, y0, w, h])
+        illumination_by_face.append(illum_stats)
+    return {"image": out, "faces": len(blended_boxes),
+            "box": blended_boxes[0] if len(blended_boxes) == 1 else None,
+            "boxes": blended_boxes,
+            "illumination": illumination_by_face[-1] if illumination_by_face else {},
+            "illumination_by_face": illumination_by_face}
+
+
+def _blend_face_mask(width: int, height: int, feather: float) -> np.ndarray:
+    """Create a centered ellipse directly in the rectangular face ROI."""
+    import cv2
+    width, height = max(1, int(width)), max(1, int(height))
+    mask = np.zeros((height, width), np.float32)
+    cv2.ellipse(mask, (width // 2, height // 2),
+                (max(1, int(width * 0.40)), max(1, int(height * 0.46))),
+                0, 0, 360, 1.0, -1)
+    short_side = min(width, height)
+    adaptive = max(0.02, min(0.9, float(feather))) * (
+        0.35 + 0.20 * min(short_side / 128.0, 1.0))
+    kernel = max(3, int(short_side * adaptive * 0.5) | 1)
+    if kernel > 3:
+        mask = cv2.GaussianBlur(mask, (kernel, kernel), 0)
+    return np.clip(mask, 0.0, 1.0)
 
 
 # --------------------------------------------------------------------------
