@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import inspect
 import json
 import os
 import shutil
@@ -59,6 +60,7 @@ STAGE_LABELS = {
 SHOT_STATUS_LABELS = {
     "pending": "待执行", "running": "执行中", "done": "已完成",
     "failed": "失败", "blocked": "不可用（能力未就绪）", "skipped": "已跳过",
+    "cancelled": "已取消", "interrupted": "执行中断", "save_failed": "状态保存失败",
 }
 
 
@@ -124,7 +126,7 @@ class ShotSpec:
     requirement: str = ""
     params: dict = field(default_factory=dict)
     capability: str = CAP_SWAP
-    status: str = "pending"                   # pending|running|done|failed|blocked
+    status: str = "pending"                   # pending|running|done|failed|blocked|cancelled|interrupted|save_failed
     attempts: int = 0
     rework_count: int = 0
     replan_round: int = 0
@@ -157,6 +159,9 @@ class ShotSpec:
 
     def note(self, text: str) -> None:
         self.history.append({"time": _now(), "status": self.status,
+                             "shot_id": self.id, "task_id": self.id,
+                             "error": redact_secrets(str(self.error))[:300],
+                             "output": str(self.output or ""),
                              "message": redact_secrets(str(text))[:300]})
         if len(self.history) > 50:
             del self.history[:25]
@@ -256,14 +261,20 @@ def default_analyze_target(path: str) -> dict:
     return {"ok": False, "kind": "", "error": "不支持的目标素材格式"}
 
 
-def default_executor(shot: ShotSpec, project: "Workbench") -> dict:
+def default_executor(shot: ShotSpec, project: "Workbench",
+                     cancel: Callable[[], bool] | None = None) -> dict:
     """默认执行器：传统换脸走 ``assistant.run_image / run_video``。
 
     只处理 ``swap_faces`` 能力；生成式镜头由 ``generative`` 单独处理，
     绝不在这里拿换脸冒充生成结果。
+
+    ``cancel`` 为可选回调；在启动引擎前检查，若返回 True 则不启动引擎，
+    返回 ``{"cancelled": True}``（镜头保持待执行，不记为失败）。
     """
     if shot.capability != CAP_SWAP:
         return {"ok": False, "message": "默认执行器只处理传统换脸；生成式请走生成式服务"}
+    if cancel is not None and cancel():
+        return {"ok": False, "cancelled": True, "message": "已取消：引擎尚未启动"}
     source = project.primary_reference()
     if not source:
         return {"ok": False, "message": "缺少参考照片"}
@@ -272,12 +283,12 @@ def default_executor(shot: ShotSpec, project: "Workbench") -> dict:
     params = dict(shot.params or {})
     try:
         def progress(pct: int, message: str) -> None:
-            cancel = getattr(project, "_active_cancel", None)
+            active_cancel = cancel or getattr(project, "_active_cancel", None)
             # Once an image/video has crossed its export checkpoint, finish the
             # report/validation and let Workbench keep that completed shot. A
             # cancel during inference remains cooperative at the next stage.
             export_started = int(pct) >= (89 if shot.kind == "video" else 88)
-            if callable(cancel) and cancel() and not export_started:
+            if callable(active_cancel) and active_cancel() and not export_started:
                 from .assistant import Cancelled
 
                 raise Cancelled("用户取消工作台任务；当前镜头在安全检查点停止")
@@ -313,6 +324,23 @@ def default_executor(shot: ShotSpec, project: "Workbench") -> dict:
             "score": 0.0,
             "message": "换脸任务完成；输出文件已验证",
             "verification": verification}
+
+
+def executor_accepts_cancel(executor: Callable[..., dict]) -> bool:
+    """判断注入的执行器是否接受 ``cancel`` 关键字参数。
+
+    注入执行器存在两种历史签名：``(shot, project)`` 与
+    ``(shot, project, cancel=...)``。调用方必须按实际签名传参，
+    否则两参数执行器会抛 ``TypeError`` 并被误记为镜头失败。
+    签名无法解析时按“不接受”处理（保守：不传多余参数）。
+    """
+    try:
+        params = inspect.signature(executor).parameters
+    except (TypeError, ValueError):
+        return False
+    if "cancel" in params:
+        return True
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 class Workbench:
@@ -382,7 +410,9 @@ class Workbench:
             "delivery": dict(self.delivery),
         }
 
-    def verify_output_file(self, shot: ShotSpec, output: str | Path) -> tuple[bool, str, dict]:
+    def verify_output_file(self, shot: ShotSpec, output: str | Path,
+                           *, expected_frames: int | None = None,
+                           fps_override: float | None = None) -> tuple[bool, str, dict]:
         """Validate the actual image/video output before a shot can become done."""
         from ..core import media
 
@@ -427,9 +457,12 @@ class Workbench:
                 fps = float(target.fps or 0.0) if target is not None else 0.0
             if fps <= 0:
                 fps = 25.0
-            expected_frames = shot.frames if shot.capability == CAP_SWAP else 0
+            expected = (int(expected_frames) if expected_frames is not None
+                        else (shot.frames if shot.capability == CAP_SWAP else 0))
+            if fps_override and float(fps_override) > 0:
+                fps = float(fps_override)
             ok, message, video_info = VideoTaskState.validate_output(
-                path, expect_frames=expected_frames, fps=fps)
+                path, expect_frames=expected, fps=fps)
             details["video_validation"] = video_info
             if not ok:
                 return False, message, details
@@ -459,18 +492,6 @@ class Workbench:
 
     def _checkpoint(self, save_callback: Callable[[], Any] | None, context: str) -> None:
         """Persist a consistent project snapshot or stop the job as a save failure."""
-        if save_callback is None:
-            return
-        try:
-            save_callback()
-        except Exception as exc:
-            message = f"{context}时项目状态保存失败：{type(exc).__name__}: {exc}"
-            with self._state_lock:
-                self.errors.append(message)
-                self._set_stage("save_failed", message)
-            raise WorkbenchError(message) from exc
-
-    def _checkpoint(self, save_callback: Callable[[], Any] | None, context: str) -> None:
         if save_callback is None:
             return
         try:
@@ -813,8 +834,13 @@ class Workbench:
     def cancelled(self) -> bool:
         return self._cancel.is_set()
 
+    def _cancel_predicate(self) -> bool:
+        """取消判据（只读）：供执行/返工在关键步骤前检查，不产生副作用。"""
+        return bool(self._cancel.is_set())
+
     def reexecute_shot(self, shot_id: str,
-                       progress: Callable[[int, str], None] | None = None) -> ShotSpec | None:
+                       progress: Callable[[int, str], None] | None = None,
+                       cancel: Callable[[], bool] | None = None) -> ShotSpec | None:
         """单镜头重新执行（其它镜头不动）。"""
         shot = self.get_shot(shot_id)
         if shot is None:
@@ -823,7 +849,8 @@ class Workbench:
             self.confirmed = True
         self.reset_cancel()
         shot.stale = False
-        self._execute_shot(shot)
+        self._execute_shot(shot, cancel=cancel or self._cancel_predicate,
+                           checkpoint=self.save)
         if progress:
             progress(100, f"镜头 {shot.id} 执行结束：{shot.status_label}")
         self._set_stage(self._final_stage(), "单镜头重新执行结束")
@@ -864,6 +891,8 @@ class Workbench:
             shot.note("返工次数已达上限，跳过自动返工")
             return shot
         self._set_stage("rework", f"镜头 {shot.id} 返工：{reason or '用户请求'}")
+        # 手动单镜头返工：先清掉上一次遗留的取消标记，避免返工被静默跳过
+        self.reset_cancel()
         shot.rework_count += 1
         shot.note(f"返工第 {shot.rework_count} 次：{reason or '用户请求'}")
         if shot.capability == CAP_SWAP:
@@ -876,7 +905,7 @@ class Workbench:
             params["restore"] = True
             shot.params = params
         shot.status = "pending"
-        self._execute_shot(shot)
+        self._execute_shot(shot, cancel=self._cancel_predicate, checkpoint=self.save)
         self._set_stage(self._final_stage(), "单镜头返工结束")
         return shot
 
@@ -996,7 +1025,7 @@ class Workbench:
         if not self.confirmed:
             raise RuntimeError("方案尚未确认：请先调用 confirm() 再执行任务")
         if cancel is None:
-            cancel = lambda: self.cancelled  # noqa: E731
+            cancel = self._cancel_predicate
         previous_cancel = self._active_cancel
         self._active_cancel = cancel
         self._set_stage("execute", "开始执行工作台镜头")
@@ -1041,6 +1070,10 @@ class Workbench:
 
     def _execute_shot(self, shot: ShotSpec, *, cancel: Callable[[], bool] | None = None,
                       checkpoint: Callable[[], Any] | None = None) -> None:
+        # 启动前取消：不进入执行中状态、不消耗尝试次数，镜头保持待执行
+        if cancel is not None and cancel():
+            shot.note("已取消：本次未开始执行")
+            return
         with self._state_lock:
             shot.status = "running"
             shot.attempts += 1
@@ -1058,8 +1091,8 @@ class Workbench:
             raise
         try:
             if shot.capability == CAP_SWAP:
-                if self._executor is default_executor:
-                    result = default_executor(shot, self, cancel=cancel)
+                if executor_accepts_cancel(self._executor):
+                    result = self._executor(shot, self, cancel=cancel) or {}
                 else:
                     result = self._executor(shot, self) or {}
             else:
@@ -1068,6 +1101,14 @@ class Workbench:
             raise
         except Exception as exc:
             result = {"ok": False, "message": f"执行异常：{type(exc).__name__}: {exc}"}
+        if result.get("cancelled"):
+            # 执行器在启动前取消：不算失败，镜头回到待执行，保留原有输出/分数
+            with self._state_lock:
+                shot.status = "pending"
+                shot.error = ""
+                shot.message = str(result.get("message") or "已取消")
+                shot.note(f"已取消：{shot.message}")
+            return
         if result.get("blocked"):
             with self._state_lock:
                 shot.status = "blocked"
@@ -1193,11 +1234,12 @@ class Workbench:
     def _final_stage(self) -> str:
         if not self.shots:
             return "import"
-        if any(s.status == "failed" for s in self.shots):
+        if any(s.status in ("failed", "save_failed") for s in self.shots):
             return "blocked"
         if any(s.status == "blocked" for s in self.shots):
             return "blocked"
-        if any(s.status in ("pending", "running") for s in self.shots):
+        if any(s.status in ("pending", "running", "cancelled", "interrupted")
+               for s in self.shots):
             return "execute"
         return "deliver"
 
@@ -1249,6 +1291,8 @@ class Workbench:
             item.params = dict(shot.params)
             item.status = {"pending": "pending", "running": "running", "done": "done",
                            "failed": "failed", "blocked": "failed",
+                           "cancelled": "cancelled", "interrupted": "pending",
+                           "save_failed": "failed",
                            "skipped": "skipped"}.get(shot.status, shot.status)
         return plan
 
@@ -1452,6 +1496,15 @@ class Workbench:
         with self._state_lock:
             shots = list(self.shots)
         done = [s for s in shots if s.status == "done"]
+        if not done:
+            message = "没有可交付的镜头结果：请先完成至少一个镜头并通过输出校验"
+            with self._state_lock:
+                self.delivery = {"time": _now(), "images": [], "video": "",
+                                 "spliced": False, "audio_kept": False,
+                                 "verified": False, "partial": False,
+                                 "message": message, "report_path": ""}
+                self._set_stage("blocked", message)
+            raise WorkbenchError(message)
         incomplete = [s for s in shots if s.status != "done"]
         checks: list[dict] = []
         valid_done: list[ShotSpec] = []
@@ -1564,7 +1617,9 @@ class Workbench:
             result["message"] = "图片镜头结果已就绪"
         result["consistency"] = self.consistency_report()
         if videos and result.get("verified"):
-            ok, message, info = self.verify_output_file(videos[0], result.get("video") or "")
+            ok, message, info = self.verify_output_file(
+                videos[0], result.get("video") or "",
+                expected_frames=expect_frames, fps_override=fps)
             result["final_video_check"] = info
             if not ok:
                 result["verified"] = False
@@ -1613,7 +1668,7 @@ class Workbench:
         with self._state_lock:
             for shot in self.shots:
                 if shot.status == "running":
-                    shot.status = "pending"
+                    shot.status = "interrupted"
                     shot.error = "上次程序退出时镜头执行中断；可安全续跑"
                     shot.message = shot.error
                     shot.note(shot.error)
