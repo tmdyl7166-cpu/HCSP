@@ -1053,8 +1053,11 @@ def _tiny_png_bytes(width: int = 32, height: int = 32, color: tuple[int, int, in
         if not 0 <= v <= 255:
             raise ValueError(f"color 的第 {i} 个分量必须在 0-255 范围内，当前值={v}")
     
-    row = bytes([color[0], color[1], color[2]]) * width
-    raw = row * height
+    # 每条 PNG 扫描线前增加 filter byte (0x00 = None)，
+    # 否则生成的文件不符合 PNG 格式（每行必须以 filter type 开头）
+    filter_byte = b'\x00'
+    row_data = filter_byte + bytes([color[0], color[1], color[2]]) * width
+    raw = row_data * height
 
     def chunk(tag: bytes, data: bytes) -> bytes:
         return (struct.pack(">I", len(data)) + tag + data

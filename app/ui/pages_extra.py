@@ -656,9 +656,53 @@ class OutputsPage(FitPage):
         self.table.setRowCount(0)
         self.grid.clear()
         self.detail_hint.setText("未选中成果 · 双击缩略图或明细行可预览")
-        rows = list(sc.outputs if sc else [])
+
+        # --- 合并三个来源：全局成果、项目/场景成果、任务队列成果 ---
+        # 1. 全局成果（无项目/场景时显示，始终持久化）
+        global_rows = list(getattr(self.mw, "all_outputs", []))
+
+        # 2. 项目/场景成果
+        proj_rows = list(sc.outputs if sc else [])
+
+        # 3. 任务队列已完成输出
+        queue_rows = []
+        for j in getattr(self.mw.jobs, "jobs", []):
+            if j.status != "已完成" or not j.output:
+                continue
+            queue_rows.append(j)
+
+        # --- 去重：按规范化绝对路径去重 ---
+        seen_paths = set()
+        all_rows = []
+
+        def add_row_if_new(row_dict):
+            path = str(row_dict.get("path") or "")
+            norm = str(Path(path).resolve()) if path else ""
+            if norm and norm not in seen_paths:
+                seen_paths.add(norm)
+                all_rows.append(row_dict)
+
+        # 先添加全局成果
+        for o in global_rows:
+            add_row_if_new(o)
+
+        # 再添加项目成果（跳过路径已在全局里的）
+        for o in proj_rows:
+            add_row_if_new(o)
+
+        # 最后添加任务队列成果
+        for j in queue_rows:
+            info = probe(j.output)
+            row = {
+                "version": "-", "type": "ai" if j.kind.startswith("ai_") else "final",
+                "kind": j.kind, "name": Path(j.output).name, "path": j.output,
+                "resolution": f"{info.width}×{info.height}" if info else "—",
+                "time": j.finished, "note": j.note or j.message, "folder": ""}
+            add_row_if_new(row)
+
+        rows = all_rows
         seen = {str(o.get("path") or "") for o in rows}
-        # 统一队列里已完成的任务也进入历史，保证没有项目/场景时 AI 成果不丢
+        # 原有的任务队列补充逻辑（防止漏网的）
         for j in getattr(self.mw.jobs, "jobs", []):
             if j.status != "已完成" or not j.output or j.output in seen:
                 continue

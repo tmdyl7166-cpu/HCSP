@@ -1822,6 +1822,28 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 # 登记失败不影响图片显示，仅记录错误
                 note_swallowed("app/ui/main_window.py:register_output register", exc)
+        # 3. 登记全局输出记录（始终进行，无论是否有项目/场景）
+        #    - 使用规范化绝对路径去重
+        #    - 跳过不存在的文件
+        #    - 跳过任务队列里尚未完成的输出（由任务完成时再统一登记）
+        norm_path = str(Path(path).resolve()) if path else ""
+        if norm_path and Path(path).exists():
+            already = any(
+                str(Path(o.get("path", "") or "").resolve()) == norm_path
+                for o in self.all_outputs)
+            if not already:
+                self.all_outputs.append({
+                    "kind": kind,
+                    "name": Path(path).name,
+                    "path": norm_path,
+                    "note": note,
+                    "type": type_,
+                    "task_id": task_id,
+                })
+                # 保持列表大小在合理范围（保留最近 500 条，老的自动 pop）
+                if len(self.all_outputs) > 500:
+                    self.all_outputs = self.all_outputs[-500:]
+
 
         # 如果有项目，刷新 UI
         if prj:
