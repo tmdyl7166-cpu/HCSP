@@ -11,6 +11,7 @@ import queue
 import threading
 import time
 from collections import deque
+from enum import Enum
 
 import cv2
 import numpy as np
@@ -24,6 +25,24 @@ from .swap import SourceFace, SwapEngine
 from .temporal_smoothing import MultiFaceSmoother
 from .tracking import TrackingConfig, TrackingState, TrackingStateMachine
 from .error_log import note_swallowed
+
+
+class RedetectState(str, Enum):
+    """LiveSwapper 自身的“重新检测”控制状态（与跟踪状态机 TrackingState 分离）。
+
+    任务书里的三态用独立枚举统一表示，不再和 ``TrackingState`` 或字符串混用：
+
+    - ``IDLE``：正常跟踪（对应任务书的 None，没有待处理的重新检测请求）；
+    - ``PENDING``：跟踪状态机已给出 ``should_redetect``，等待下一帧执行强制全图检测；
+    - ``EXECUTING``：当前帧正在执行强制全图检测，等待根据结果判定成功 / 失败。
+
+    这是一个**控制面**状态，只描述“要不要 / 正在 / 是否完成一次强制全图检测”，
+    与被跟踪目标的 DETECTING / TRACKING / RECOVERED 等跟踪状态无关。
+    """
+
+    IDLE = "idle"
+    PENDING = "pending"
+    EXECUTING = "executing"
 
 
 def _appearance_similarity(frame_a: np.ndarray | None, box_a,
@@ -253,6 +272,30 @@ class LiveSwapper(QThread):
         self._error_count = 0
         self._adaptive_errors = 0
         self._adaptive_error_msg = ""
+        # v6.3.0：实时重新检测控制状态机（任务二）。用独立枚举 RedetectState，
+        # 不与跟踪状态机 TrackingState 混用。
+        self._redetect_state: RedetectState = RedetectState.IDLE
+        self._redetect_request_time: float | None = None
+        self._redetect_attempt_count = 0
+        self._redetect_max_attempts = 3
+        self._last_successful_detect_frame = 0
+        self._current_redetect_reason = ""
+        self._last_redetect_failure_reason = ""
+        # 可观测计数（任务四）：反映实际执行行为，而非仅请求次数
+        self._redetect_stats: dict[str, int] = {
+            "requests": 0, "executions": 0, "successes": 0,
+            "failures": 0, "empty_results": 0, "exceptions": 0,
+        }
+        # v6.3.2.1：帧队列统计（任务五：输入帧 / 处理帧 / 丢弃帧）
+        self._queue_stats: dict[str, int] = {
+            "submitted": 0, "dropped": 0, "processed": 0,
+        }
+        # v6.3.2.1：性能记录（任务九）：每帧处理耗时样本（有界，用于 avg / P95）
+        self._perf_samples: deque[float] = deque(maxlen=240)
+        self._perf_total_ms = 0.0
+        self._perf_count = 0
+        # 重新检测恢复耗时样本（有界，用于平均 / 最大恢复时间）
+        self._recovery_durations_ms: deque[float] = deque(maxlen=120)
         self._scene = SceneChangeDetector(
             threshold=float(settings.get("scene_change_threshold", 28.0)))
         self._smoother = MultiFaceSmoother(
@@ -363,16 +406,20 @@ class LiveSwapper(QThread):
     def submit(self, frame: np.ndarray) -> None:
         """投递一帧；实时队列满时丢掉最旧的一帧，离线队列不丢帧。"""
         item = (frame, time.perf_counter())
+        self._queue_stats["submitted"] += 1
         try:
             self._in.put_nowait(item)
         except queue.Full:
             try:
                 self._in.get_nowait()
+                # 丢弃的是队列里最旧、尚未处理的一帧
+                self._queue_stats["dropped"] += 1
             except queue.Empty as exc:
                 note_swallowed('app/core/realtime.py:370 LiveSwapper.submit', exc)
             try:
                 self._in.put_nowait(item)
             except queue.Full as exc:
+                self._queue_stats["dropped"] += 1
                 note_swallowed('app/core/realtime.py:374 LiveSwapper.submit', exc)
 
     def poll(self) -> tuple[np.ndarray, int, float] | None:
@@ -406,6 +453,9 @@ class LiveSwapper(QThread):
         self._match_frame = None
         self._match_prev_frame = None
         self._track_refs.clear()
+        # 重置重新检测控制状态，避免停止后仍停留在 executing
+        self._redetect_state = RedetectState.IDLE
+        self._redetect_attempt_count = 0
 
     # ---- 线程体 ----
     def run(self) -> None:
@@ -422,6 +472,9 @@ class LiveSwapper(QThread):
             TrackingConfig.from_settings(), matcher=self._identity_matcher)
         self._track_refs.clear()
         self._fuser.reset()
+        # 重新开始预览：清掉上一次遗留的重新检测状态
+        self._redetect_state = RedetectState.IDLE
+        self._redetect_attempt_count = 0
         while self._running:
             try:
                 frame, enqueued = self._in.get(timeout=0.2)
@@ -441,6 +494,8 @@ class LiveSwapper(QThread):
                 self._frame_idx += 1
                 continue
             self.last_ms = dt * 1000.0
+            self._record_perf(dt)
+            self._queue_stats["processed"] += 1
             self._fps.tick()
             self._update_preview(display_faces, n, dt)
             self._store(out, n, dt)
@@ -470,7 +525,17 @@ class LiveSwapper(QThread):
             self._track_refs.clear()
         prev_detect = float(self._tracker.stats.get("detect_ms", 0.0))
         prev_track = float(self._tracker.stats.get("track_ms", 0.0))
-        faces = self._tracker.detect(frame, gray=gray)
+        # v6.3.0：重新检测控制状态机（任务二）。强制全图检测**融入本帧唯一**的
+        # 检测调用里（替换 detect()），不再另起一次 detect/update —— 避免重复消费、
+        # 避免身份参考帧（_match_frame）还是上一帧导致误判身份不匹配。
+        forced_redetect = False
+        if self._redetect_state is RedetectState.PENDING:
+            self._redetect_state = RedetectState.EXECUTING
+        if self._redetect_state is RedetectState.EXECUTING:
+            faces = self._forced_full_detect(frame, gray)
+            forced_redetect = True
+        else:
+            faces = self._tracker.detect(frame, gray=gray)
         # v6.3.0：检测结果先进入跟踪状态机（身份再确认 / 多目标隔离 /
         # 保持与超时 / 低置信度闸门），再决定这一帧是否贴图。
         observed = [f for f in faces if not getattr(f, "held", False)]
@@ -488,6 +553,16 @@ class LiveSwapper(QThread):
             "expired_ids": list(update.expired_ids),
             "reasons": list(update.reasons),
         }
+        # v6.3.0：先根据本帧强制全图检测的结果推进状态机（成功退出 / 有限重试），
+        # 再处理本帧新产生的重检请求（若已在 pending/executing 不重复创建）。
+        if forced_redetect:
+            self._finish_redetect(update, empty=not faces)
+        if update.should_redetect and self._redetect_state is RedetectState.IDLE:
+            self._redetect_state = RedetectState.PENDING
+            self._redetect_request_time = time.perf_counter()
+            self._current_redetect_reason = update.reason or "redetect_required"
+            self._redetect_attempt_count = 0
+            self._redetect_stats["requests"] += 1
         # 被超时/身份不匹配丢弃的轨迹：清掉平滑器与参考帧，防止旧身份残留
         for tid in update.expired_ids:
             self._smoother.remove(int(tid))
@@ -533,8 +608,8 @@ class LiveSwapper(QThread):
             only_largest=self._only_largest, faces=active_faces,
             mode=self._mode, queue_wait_ms=wait_ms,
             frame_index=self._frame_idx,
-            detect_ms=float(stats.get("detect_ms", 0.0)) - prev_detect,
-            track_ms=float(stats.get("track_ms", 0.0)) - prev_track,
+            detect_ms=float(self._tracker.stats.get("detect_ms", 0.0)) - prev_detect,
+            track_ms=float(self._tracker.stats.get("track_ms", 0.0)) - prev_track,
             restore_strength=self._restore_strength,
             face_parsing=parse_arg,
             illumination_strength=illum_arg,
@@ -546,6 +621,118 @@ class LiveSwapper(QThread):
             out = _resize(out, 1.0 / scale)
         dt = time.perf_counter() - t0
         return out, n, dt, display_faces
+
+    # ---- v6.3.0：重新检测控制状态机辅助 ----
+    def _forced_full_detect(self, frame: np.ndarray, gray: np.ndarray):
+        """执行一次**强制全图检测**（跳过 key_every / redetect_every 的自适应节流）。
+
+        - 真实 ``TrackedDetector`` 提供 ``_full()``：直接调用，保证绕过自适应节流，
+          真正执行一次全图检测并把结果写回其内部轨迹（不是 reset）；
+        - 测试替身没有 ``_full()`` 时退回 ``detect()``（仍算一次实际执行）。
+
+        检测抛异常时：记录原因、清理临时状态、按有限次数重试推进状态机，
+        绝不永久卡在 EXECUTING；随后把异常继续抛出，交由帧循环按单帧错误处理。
+        """
+        self._redetect_stats["executions"] += 1
+        self._redetect_attempt_count += 1
+        try:
+            if hasattr(self._tracker, "_full"):
+                return self._tracker._full(frame, gray)
+            return self._tracker.detect(frame, gray=gray)
+        except Exception as exc:
+            self._redetect_stats["exceptions"] += 1
+            self._last_redetect_failure_reason = f"detect_exception: {exc}"
+            if self._redetect_attempt_count >= self._redetect_max_attempts:
+                self._redetect_stats["failures"] += 1
+                self._redetect_state = RedetectState.IDLE
+                self._redetect_attempt_count = 0
+            else:
+                self._redetect_state = RedetectState.PENDING
+            raise
+
+    def _finish_redetect(self, update, *, empty: bool) -> None:
+        """根据本帧强制全图检测的结果推进状态机。
+
+        成功判据：跟踪状态机给出可换脸的活跃目标（TRACKING / RECOVERED），
+        即“检测结果已进入跟踪器并获得有效新检测信息”。检测到无人脸 / 全部被
+        身份闸门拒绝导致无活跃目标，都不算恢复成功，进入有限重试。
+        """
+        success = bool(update.active) and update.state in (
+            TrackingState.TRACKING, TrackingState.RECOVERED)
+        if success:
+            self._redetect_state = RedetectState.IDLE
+            self._redetect_attempt_count = 0
+            self._last_successful_detect_frame = self._frame_idx
+            self._last_redetect_failure_reason = ""
+            self._redetect_stats["successes"] += 1
+            # 记录恢复耗时（从发出重检请求到成功恢复），用于平均/最大恢复时间
+            if self._redetect_request_time is not None:
+                try:
+                    dur_ms = max(0.0, (time.perf_counter()
+                                       - self._redetect_request_time) * 1000.0)
+                    self._recovery_durations_ms.append(dur_ms)
+                except Exception as exc:
+                    note_swallowed('app/core/realtime.py _finish_redetect', exc)
+                self._redetect_request_time = None
+            return
+        if empty:
+            self._redetect_stats["empty_results"] += 1
+        if self._redetect_attempt_count >= self._redetect_max_attempts:
+            self._redetect_stats["failures"] += 1
+            self._redetect_state = RedetectState.IDLE
+            self._redetect_attempt_count = 0
+            self._last_redetect_failure_reason = "max_attempts_exceeded"
+            self._redetect_request_time = None
+        else:
+            self._redetect_state = RedetectState.PENDING
+
+    # ---- v6.3.2.1：性能记录（任务九）----
+    def _record_perf(self, dt: float) -> None:
+        """记录一帧处理耗时（毫秒），用于平均 / P95 统计。"""
+        try:
+            ms = max(0.0, float(dt) * 1000.0)
+        except (TypeError, ValueError):
+            return
+        self._perf_samples.append(ms)
+        self._perf_total_ms += ms
+        self._perf_count += 1
+
+    def performance_stats(self) -> dict:
+        """性能指标快照（任务九）。均为真实运行采样；无样本时返回 0。
+
+        注意：本模块不做任何“模拟帧性能”的虚构——没有运行过就没有样本，
+        相关字段保持 0。真实摄像头 / 真实 GPU 下的数值仍需实机验证。
+        """
+        samples = list(self._perf_samples)
+        avg_ms = (round(self._perf_total_ms / self._perf_count, 2)
+                  if self._perf_count else 0.0)
+        p95_ms = 0.0
+        if samples:
+            ordered = sorted(samples)
+            idx = min(len(ordered) - 1, int(round(0.95 * (len(ordered) - 1))))
+            p95_ms = round(float(ordered[idx]), 2)
+        detect_total = float(self._tracker.stats.get("detect_ms", 0.0))
+        track_total = float(self._tracker.stats.get("track_ms", 0.0))
+        detect_frames = max(1, int(self._tracker.stats.get("frames", 0)))
+        track_frames = max(1, int(self._tracker.stats.get("tracked_frames", 0)))
+        rec = list(self._recovery_durations_ms)
+        return {
+            "frames_processed": int(self._perf_count),
+            "fps": round(float(self._fps.fps), 1),
+            "avg_ms": avg_ms,
+            "p95_ms": p95_ms,
+            "last_ms": round(float(self.last_ms), 2),
+            "detect_avg_ms": round(detect_total / detect_frames, 2),
+            "track_avg_ms": round(track_total / track_frames, 2),
+            "detect_ms_total": round(detect_total, 2),
+            "track_ms_total": round(track_total, 2),
+            "queue": dict(self._queue_stats),
+            "redetect_requests": int(self._redetect_stats.get("requests", 0)),
+            "redetect_successes": int(self._redetect_stats.get("successes", 0)),
+            "recovery_count": len(rec),
+            "recovery_avg_ms": round(sum(rec) / len(rec), 2) if rec else 0.0,
+            "recovery_max_ms": round(max(rec), 2) if rec else 0.0,
+        }
 
     def _adaptive_modules(self, frame: np.ndarray, faces: list,
                           scene_changed: bool = False) -> tuple[bool | None, float | None]:
@@ -659,6 +846,16 @@ class LiveSwapper(QThread):
             "low_confidence_skipped": int(
                 self._tracking_info.get("low_confidence_skipped", 0)),
             "redetect_requested": bool(self._tracking_info.get("redetect", False)),
+            # v6.3.0：重新检测控制状态机可观测字段
+            "redetect_state": self._redetect_state.value,
+            "redetect_attempts": int(self._redetect_attempt_count),
+            "redetect_reason": str(self._current_redetect_reason or ""),
+            "redetect_failure": str(self._last_redetect_failure_reason or ""),
+            "redetect_stats": dict(self._redetect_stats),
+            # v6.3.2.1：帧队列统计（任务五：输入 / 丢弃 / 处理）
+            "queue_submitted": int(self._queue_stats["submitted"]),
+            "queue_dropped": int(self._queue_stats["dropped"]),
+            "queue_processed": int(self._queue_stats["processed"]),
             "tracking_reason": str(self._tracking_info.get("reason", "")),
             # v6.3.1：结构化失败原因 / 轨迹清理 / 单帧错误计数
             "tracking_reasons": list(self._tracking_info.get("reasons") or []),
