@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _version() -> str:
     text = (ROOT / "app" / "core" / "paths.py").read_text("utf-8-sig")
-    m = re.search(r'APP_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', text)
+    m = re.search(r'APP_VERSION\s*=\s*"([0-9]+(?:\.[0-9]+){2,3})"', text)
     if not m:
         raise SystemExit("无法从 app/core/paths.py 解析 APP_VERSION")
     return m.group(1)
@@ -27,8 +27,13 @@ def _version() -> str:
 def check() -> list[str]:
     version = _version()
     parts = version.split(".")
-    tuple_text = f"({', '.join(parts)}, 0)"
-    file_version = f"{version}.0"
+    # 3 段版本（x.y.z）对应文件版本 x.y.z.0；4 段版本（x.y.z.w）原样对应
+    if len(parts) == 3:
+        tuple_text = f"({', '.join(parts)}, 0)"
+        file_version = f"{version}.0"
+    else:
+        tuple_text = f"({', '.join(parts)})"
+        file_version = version
     problems: list[str] = []
     for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
         path = ROOT / "packaging" / name
@@ -72,7 +77,8 @@ def main() -> int:
             print(f"[版本不一致] {item}")
         print(f"当前 APP_VERSION = {version}")
         return 1
-    print(f"版本一致：APP_VERSION={version} → {version}.0 / v{version}")
+    file_version = f"{version}.0" if version.count(".") == 2 else version
+    print(f"版本一致：APP_VERSION={version} → {file_version} / v{version}")
     return 0
 
 

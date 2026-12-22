@@ -161,6 +161,9 @@ class CameraLifecycleTest(unittest.TestCase):
 
     def _start_camera(self, fake_cap):
         """预置设备下拉框并启动摄像头，返回 fake_cap。"""
+        from app.core.support import button_guard_reset
+
+        button_guard_reset("camera_toggle")
         self.page.device_combo.clear()
         self.page.device_combo.addItem("摄像头 0 · 测试", 0)
         with patch("app.ui.camera_page.cv2.VideoCapture", return_value=fake_cap):
@@ -186,13 +189,19 @@ class CameraLifecycleTest(unittest.TestCase):
                              "抓帧线程应在 stop 后退出")
 
     def test_duplicate_start_no_extra_threads(self):
+        from app.core.support import button_guard_reset
+
         fake_cap = FakeCapture(0, open_ok=True, read_ok=True)
         self._start_camera(fake_cap)
+        button_guard_reset("camera_toggle")
         self.page.toggle()  # 停止
-        self._start_camera(fake_cap)  # 再次启动
+        self.assertIsNone(self.page.cap)
+        self.assertTrue(fake_cap.released)
+        reopened = FakeCapture(0, open_ok=True, read_ok=True)
+        self._start_camera(reopened)  # 重新打开设备得到新句柄
         self.assertIsNotNone(self.page.cap)
         self.page.stop()
-        self.assertTrue(fake_cap.released)
+        self.assertTrue(reopened.released)
         self.assertIsNone(self.page.cap)
 
     def test_open_failure(self):
@@ -224,10 +233,13 @@ class CameraLifecycleTest(unittest.TestCase):
             call_count[0] += 1
             return fake_cap
 
+        from app.core.support import button_guard_reset
+
         with patch("app.ui.camera_page.cv2.VideoCapture", side_effect=make_cap):
             self.page.toggle()
             self.assertEqual(call_count[0], 1)
             self.page.stop()
+            button_guard_reset("camera_toggle")
             self.page.toggle()
             self.assertEqual(call_count[0], 2)
         self.page.stop()
@@ -279,12 +291,16 @@ class CameraLifecycleTest(unittest.TestCase):
                 return cap1
             return cap2
 
+        from app.core.support import button_guard_reset
+
         with patch("app.ui.camera_page.cv2.VideoCapture", side_effect=make_cap):
             self.page.toggle()
             self.assertIs(self.page.cap, cap1)
             self.assertFalse(cap1.released)
             self.page.stop()
             self.assertTrue(cap1.released, "切换前应释放旧设备")
+            self.page.device_combo.setCurrentIndex(1)  # 选中摄像头 1
+            button_guard_reset("camera_toggle")
             self.page.toggle()
             self.assertIs(self.page.cap, cap2)
         self.page.stop()

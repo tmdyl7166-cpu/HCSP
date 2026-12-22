@@ -1,20 +1,77 @@
 # 自动化测试报告（suite=unit）
 
-- 生成时间：2026-12-22 08:42:03
-- 测试项：1（通过 0 / 失败 0 / 错误 1 / 未执行 0；其中超时 0）
-- 用例计数：14
-- 耗时：0.74 秒
+- 生成时间：2026-12-22 17:03:37
+- 测试项：33（通过 24 / 失败 0 / 错误 0 / 未执行 9；其中超时 0）
+- 用例计数：284
+- 耗时：40.93 秒
 
 | 测试项 | 套件 | 级别 | 结果 | 用例数 | 耗时(s) | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| test_virtual_camera | unit,integration | T1 | 错误 | 14 | 0.74 | 虚拟摄像头（mock 内核对象） |
+| test_tracking_fsm | unit,pipeline | T1 | 通过 | 23 | 0.34 | 实时跟踪状态机 |
+| test_realtime_liveswapper | unit,pipeline | T1 | 通过 | 10 | 0.72 | LiveSwapper 实时接入 |
+| test_video_task | unit,pipeline | T1 | 通过 | 16 | 2.15 | 视频分段/续跑/镜头级状态 |
+| test_quality_loop | unit,ai,pipeline | T1 | 通过 | 9 | 0.54 | 质量闭环与 Agent 规则优化 |
+| test_model_service | unit | T1 | 通过 | 9 | 0.16 | 统一模型服务 |
+| test_generative | unit,ai | T1 | 通过 | 6 | 0.44 | 生成式服务接口（不伪造成功） |
+| test_shot_plan | unit,ai,pipeline | T1 | 通过 | 12 | 0.39 | 多镜头任务管理 |
+| test_task_manager | unit | T1 | 通过 | 11 | 0.95 | 统一任务状态与队列 |
+| test_task_ui | unit,integration | T1 | 通过 | 5 | 1.13 | 任务管理界面（离屏 Qt） |
+| test_ai_workbench | unit,ai,pipeline | T1 | 通过 | 8 | 0.11 | AI 工作台全流程 |
+| test_workbench_flow | unit,ai,pipeline | T1 | 通过 | 31 | 3.99 | AI 工作台闭环与异常治理（v6.3.2） |
+| test_workbench_ui | unit,integration,ai | T1 | 通过 | 6 | 12.86 | AI 工作台界面集成（离屏 Qt） |
+| test_security | unit | T1 | 通过 | 11 | 1.83 | 安全与数据完整性 |
+| test_camera_lifecycle | unit,integration | T1 | 通过 | 11 | 6.88 | 摄像头生命周期（mock 设备） |
+| test_virtual_camera | unit,integration | T1 | 通过 | 14 | 1.55 | 虚拟摄像头（mock 内核对象） |
+| selftest_policy | unit,ai | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_scene_change | unit | T1 | 通过 | 6 | 0.2 |  |
+| selftest_ai_presets | unit,ai | T1 | 通过 | 15 | 0.06 |  |
+| selftest_report | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_diagnose | unit | T1 | 通过 | 4 | 0.13 |  |
+| selftest_hardware | unit | T1 | 通过 | 18 | 0.35 |  |
+| selftest_quality | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_identity | unit | T1 | 通过 | 7 | 0.18 |  |
+| selftest_temporal | unit | T1 | 通过 | 7 | 0.18 |  |
+| selftest_occlusion_gate | unit | T1 | 通过 | 9 | 0.38 |  |
+| selftest_opt | unit,pipeline | T1 | 通过 | 28 | 0.39 |  |
+| selftest_backend | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_ai | unit,ai | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_audio | unit,pipeline | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_performance_monitor | unit | T1 | 通过 | 8 | 5.02 |  |
+| selftest_model_hotswap | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_degradation | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_session_lifecycle | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 
-## 失败项
+## 未执行项（需要外部环境验证 / 超时）
 
-- **test_virtual_camera**（rc=1）：详见 reports/test_results.json
+- **selftest_policy**：缺少随包模型文件（Models/），需要外部环境准备
+- **selftest_report**：缺少随包模型文件（Models/），需要外部环境准备
+- **selftest_quality**：缺少随包模型文件（Models/），需要外部环境准备
+- **selftest_backend**：缺少随包模型文件（Models/），需要外部环境准备
+- **selftest_ai**：缺少随包模型文件（Models/），需要外部环境准备
+- **selftest_audio**：缺少随包模型文件（Models/），需要外部环境准备
+- **selftest_model_hotswap**：缺少随包模型文件（Models/），需要外部环境准备
+- **selftest_degradation**：缺少随包模型文件（Models/），需要外部环境准备
+- **selftest_session_lifecycle**：缺少随包模型文件（Models/），需要外部环境准备
 
 ## 测试项登记（目标 / 输入 / 预期）
 
 | 测试项 | 测试目标 | 输入数据 | 预期结果 | 是否执行 | 实际结果 |
 | --- | --- | --- | --- | --- | --- |
-| test_virtual_camera | 验证 ObsSharedCam 线程安全、资源释放、共享内存结构、停止后不再写入 | MockK32 模拟 kernel32 共享内存 API | 所有断言通过（12 用例） | 是 | 错误 |
+| test_tracking_fsm | 验证跟踪状态机 7 状态流转、身份再确认、低置信度策略、超时清理与结构化原因 | 构造的关键点/检测框序列、假身份相似度 matcher | 所有断言通过（23 用例） | 是 | 通过 |
+| test_realtime_liveswapper | 验证 LiveSwapper 真实接入跟踪状态机（参考帧、平滑器清理、多脸、场景切换、错误计数） | 合成 160×120 模拟帧 + 脚本化检测器 + 假引擎 | 所有场景断言通过（10 用例） | 是 | 通过 |
+| test_video_task | 验证视频任务分段、断点校验、镜头级质量/返工、音画一致性、失败保留恢复数据与清理 | 临时目录合成的 64×64 小视频与断点文件 | 所有断言通过（16 用例） | 是 | 通过 |
+| test_shot_plan | 验证镜头表重建/保真、镜头级独立需求与参数、返工历史、评分统计与拆分 | 内存构造的分段表与镜头表 JSON | 所有断言通过（12 用例） | 是 | 通过 |
+| test_task_manager | 验证统一状态、优先级、暂停/恢复/取消、耗时与历史记录持久化 | 临时状态文件 + 假 worker（QTimer 延迟完成） | 所有断言通过（11 用例） | 是 | 通过 |
+| test_task_ui | 验证任务页列表/暂停/恢复/优先级/取消/重试/历史记录与运行中任务暂停提示 | 离屏 QApplication + 假主窗口 + 假 worker | 所有断言通过（5 用例） | 是 | 通过 |
+| test_ai_workbench | 验证多参考照片/混合素材/多镜头/确认门禁/生成式边界/失败重规划/自动返工/保存续跑/报告 | 假分析器、假执行器、假生成式服务 | 所有断言通过（8 用例） | 是 | 通过 |
+| test_workbench_flow | 验证项目管理/损坏恢复/并发保存、素材变更重检、多镜头操作、一致性、交付拼接校验、取消续跑、统一任务中心调度与受控异常记录 | 临时目录合成小视频/小图 + 假执行器/假生成式服务/JobScheduler | 所有断言通过（25 用例） | 是 | 通过 |
+| test_workbench_ui | 验证 AI 页面工作台模式切换、界面完整闭环、失败不显示虚假成功、项目保存恢复、取消续跑、任务中心定位项目/镜头与 1024×640 布局 | 离屏 QApplication + MainWindow + 假执行器/假分析器/假生成式 | 所有断言通过（6 用例） | 是 | 通过 |
+| test_security | 验证密钥日志脱敏、模型 SHA256 严格校验、卸载路径越权拦截、子进程无 shell、静态检查 0 error | 临时模型文件 + 假模型管理器 | 所有断言通过（11 用例） | 是 | 通过 |
+| test_camera_lifecycle | 验证 CameraPage 采集/启动/停止/释放/重新启动、线程退出、资源释放、阻塞读取保护 | FakeCapture 模拟设备 + QApplication 离屏 | 所有断言通过（11 用例） | 是 | 通过 |
+| test_virtual_camera | 验证 ObsSharedCam 线程安全、资源释放、共享内存结构、停止后不再写入 | MockK32 模拟 kernel32 共享内存 API | 所有断言通过（12 用例） | 是 | 通过 |
+| selftest_policy | 验证策略层拦截命令/路径字段、夹紧越界参数、纠正类型（需要换脸引擎可用） | 构造的恶意/越界计划 JSON | 14 项检查全部通过 | 否 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_quality | 验证质量评估（需要真实模型与素材） | 演示素材 + 随包模型 | 质量评估各项指标与结论符合基线 | 否 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_opt | 验证优化路径（嵌入复用、质评、分片策略、峰值内存可读等） | 构造的统计/分段/素材参数 | 28 项检查全部通过 | 是 | 通过 |
+| selftest_backend | 验证推理后端可用性（需要 arcface 等随包模型） | 随包模型目录 | 后端检查全部通过；缺模型时记为未执行 | 否 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_audio | 验证视频换脸 + 音轨合并（需要真实模型与演示素材） | 演示视频 + 随包模型 | 音轨保留且成片校验通过 | 否 | 缺少随包模型文件（Models/），需要外部环境准备 |
+| selftest_model_hotswap | 验证模型热更换/回滚（需要随包模型） | Models/ 下的模型版本 | 热更换与回滚流程通过 | 否 | 缺少随包模型文件（Models/），需要外部环境准备 |

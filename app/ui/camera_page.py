@@ -832,8 +832,13 @@ class CameraPage(BasePage):
         if getattr(self, "_scan_worker", None) is not None and self._scan_worker.isRunning():
             self._scan_worker.wait(3000)
         if getattr(self, "cap", None) is not None:
-            self.cap.release()
-            self.cap = None
+            try:
+                self.cap.release()
+            except Exception as exc:
+                # 释放失败仍必须清空句柄并继续后续清理，避免关机/重开被异常中断
+                note_swallowed('app/ui/camera_page.py:835 CameraPage.stop', exc)
+            finally:
+                self.cap = None
         if self.live is not None:
             self.live.stop()
             self.live = None

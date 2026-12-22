@@ -1,11 +1,103 @@
 {
-  "generated": "2026-12-21 05:28:37",
-  "files": 217,
-  "lines": 63267,
-  "defs": 1457,
-  "imports": 1156,
+  "generated": "2026-12-22 16:48:15",
+  "files": 226,
+  "lines": 68822,
+  "defs": 1572,
+  "imports": 1211,
   "errors": 0,
-  "warnings": 0,
-  "warning_codes": {},
-  "details": []
+  "warnings": 29,
+  "warning_codes": {
+    "swallow": 29
+  },
+  "details": [
+    {
+      "file": "app/ai/llama_cpp_client.py",
+      "errors": [],
+      "warnings": [
+        "第 371 行 except: pass 吞异常",
+        "第 705 行 except: pass 吞异常",
+        "第 1471 行 except: pass 吞异常",
+        "第 1527 行 except: pass 吞异常",
+        "第 1657 行 except: pass 吞异常",
+        "第 325 行 except: pass 吞异常",
+        "第 347 行 except: pass 吞异常",
+        "第 361 行 except: pass 吞异常",
+        "第 410 行 except: pass 吞异常",
+        "第 421 行 except: pass 吞异常",
+        "第 429 行 except: pass 吞异常",
+        "第 601 行 except: pass 吞异常",
+        "第 751 行 except: pass 吞异常",
+        "第 817 行 except: pass 吞异常",
+        "第 874 行 except: pass 吞异常",
+        "第 1480 行 except: pass 吞异常",
+        "第 403 行 except: pass 吞异常",
+        "第 320 行 except: pass 吞异常",
+        "第 688 行 except: pass 吞异常",
+        "第 946 行 except: pass 吞异常",
+        "第 393 行 except: pass 吞异常",
+        "第 861 行 except: pass 吞异常",
+        "第 865 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 23
+      },
+      "imports": 7,
+      "defs": 83,
+      "lines": 2144
+    },
+    {
+      "file": "app/ui/camera_page.py",
+      "errors": [],
+      "warnings": [
+        "第 863 行 except: pass 吞异常",
+        "第 867 行 except: pass 吞异常",
+        "第 153 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 3
+      },
+      "imports": 22,
+      "defs": 6,
+      "lines": 1220
+    },
+    {
+      "file": "app/ui/media_view.py",
+      "errors": [],
+      "warnings": [
+        "第 352 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 11,
+      "defs": 13,
+      "lines": 1339
+    },
+    {
+      "file": "app/ui/model_center.py",
+      "errors": [],
+      "warnings": [
+        "第 661 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 10,
+      "defs": 4,
+      "lines": 665
+    },
+    {
+      "file": "tools/tests/test_camera_lifecycle.py",
+      "errors": [],
+      "warnings": [
+        "第 157 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 7,
+      "defs": 4,
+      "lines": 323
+    }
+  ]
 }

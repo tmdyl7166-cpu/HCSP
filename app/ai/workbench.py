@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import inspect
 import json
 import os
 import shutil
@@ -257,10 +258,17 @@ def default_executor(shot: ShotSpec, project: "Workbench", cancel: Callable[[], 
     只处理 ``swap_faces`` 能力；生成式镜头由 ``generative`` 单独处理，
     绝不在这里拿换脸冒充生成结果。
 
-    ``cancel`` 为可选回调；在执行关键步骤前检查，若返回 True 则中断当前操作。
+    ``cancel`` 为可选回调；在启动引擎前检查，若返回 True 则不启动引擎，
+    返回 ``{"cancelled": True}``（镜头保持待执行，不记为失败）。
+
+    说明：``assistant.run_image / run_video`` 目前没有帧级取消入口，
+    因此本执行器只能做到“启动前取消”；执行中的帧级中断不在本函数能力范围内，
+    不会假装已支持。
     """
     if shot.capability != CAP_SWAP:
         return {"ok": False, "message": "默认执行器只处理传统换脸；生成式请走生成式服务"}
+    if cancel is not None and cancel():
+        return {"ok": False, "cancelled": True, "message": "已取消：引擎尚未启动"}
     source = project.primary_reference()
     if not source:
         return {"ok": False, "message": "缺少参考照片"}
@@ -288,6 +296,23 @@ def default_executor(shot: ShotSpec, project: "Workbench", cancel: Callable[[], 
             "quality": dict(res.get("quality") or {}),
             "score": 0.0,
             "message": "换脸任务完成"}
+
+
+def executor_accepts_cancel(executor: Callable[..., dict]) -> bool:
+    """判断注入的执行器是否接受 ``cancel`` 关键字参数。
+
+    注入执行器存在两种历史签名：``(shot, project)`` 与
+    ``(shot, project, cancel=...)``。调用方必须按实际签名传参，
+    否则两参数执行器会抛 ``TypeError`` 并被误记为镜头失败。
+    签名无法解析时按“不接受”处理（保守：不传多余参数）。
+    """
+    try:
+        params = inspect.signature(executor).parameters
+    except (TypeError, ValueError):
+        return False
+    if "cancel" in params:
+        return True
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 class Workbench:
@@ -700,6 +725,10 @@ class Workbench:
     def cancelled(self) -> bool:
         return bool(self._cancel)
 
+    def _cancel_predicate(self) -> bool:
+        """取消判据（只读）：供执行/返工在关键步骤前检查，不产生副作用。"""
+        return bool(self._cancel)
+
     def reexecute_shot(self, shot_id: str,
                        progress: Callable[[int, str], None] | None = None,
                        cancel: Callable[[], bool] | None = None) -> ShotSpec | None:
@@ -752,6 +781,8 @@ class Workbench:
             shot.note("返工次数已达上限，跳过自动返工")
             return shot
         self._set_stage("rework", f"镜头 {shot.id} 返工：{reason or '用户请求'}")
+        # 手动单镜头返工：先清掉上一次遗留的取消标记，避免返工被静默跳过
+        self.reset_cancel()
         shot.rework_count += 1
         shot.note(f"返工第 {shot.rework_count} 次：{reason or '用户请求'}")
         if shot.capability == CAP_SWAP:
@@ -764,7 +795,7 @@ class Workbench:
             params["restore"] = True
             shot.params = params
         shot.status = "pending"
-        self._execute_shot(shot, cancel=self.request_cancel)
+        self._execute_shot(shot, cancel=self._cancel_predicate)
         self._set_stage(self._final_stage(), "单镜头返工结束")
         return shot
 
@@ -883,7 +914,7 @@ class Workbench:
         if not self.confirmed:
             raise RuntimeError("方案尚未确认：请先调用 confirm() 再执行任务")
         if cancel is None:
-            cancel = lambda: self._cancel  # noqa: E731
+            cancel = self._cancel_predicate
         todo = [s for s in self.shots
                 if s.status != "done" and (shot_ids is None or s.id in shot_ids)]
         total = max(1, len(todo))
@@ -906,17 +937,31 @@ class Workbench:
         return self.status()
 
     def _execute_shot(self, shot: ShotSpec, cancel: Callable[[], bool] | None = None) -> None:
+        # 启动前取消：不进入执行中状态、不消耗尝试次数，镜头保持待执行
+        if cancel is not None and cancel():
+            shot.note("已取消：本次未开始执行")
+            return
         shot.status = "running"
         shot.attempts += 1
         shot.error = ""
         shot.note(f"第 {shot.attempts} 次执行（{shot.capability_label}）")
         try:
             if shot.capability == CAP_SWAP:
-                result = self._executor(shot, self, cancel=cancel) or {}
+                if executor_accepts_cancel(self._executor):
+                    result = self._executor(shot, self, cancel=cancel) or {}
+                else:
+                    result = self._executor(shot, self) or {}
             else:
                 result = self._run_generative(shot)
         except Exception as exc:
             result = {"ok": False, "message": f"执行异常：{type(exc).__name__}: {exc}"}
+        if result.get("cancelled"):
+            # 执行器在启动前取消：不算失败，镜头回到待执行，保留原有输出/分数
+            shot.status = "pending"
+            shot.error = ""
+            shot.message = str(result.get("message") or "已取消")
+            shot.note(f"已取消：{shot.message}")
+            return
         if result.get("blocked"):
             shot.status = "blocked"
             shot.error = str(result.get("message") or "生成式服务不可用")
@@ -942,9 +987,10 @@ class Workbench:
         # 质量检查：不通过则自动返工（有次数上限，且只在有明确质量结论时）
         verdict = str(shot.quality.get("verdict") or "").lower()
         if verdict in ("retry", "fail") and shot.rework_count < self.max_reworks:
-            self._auto_rework(shot, f"质量结论 {verdict}")
+            self._auto_rework(shot, f"质量结论 {verdict}", cancel)
 
-    def _auto_rework(self, shot: ShotSpec, reason: str) -> None:
+    def _auto_rework(self, shot: ShotSpec, reason: str,
+                     cancel: Callable[[], bool] | None = None) -> None:
         self._set_stage("rework", f"镜头 {shot.id} 自动返工：{reason}")
         shot.rework_count += 1
         shot.note(f"自动返工第 {shot.rework_count} 次：{reason}")
@@ -957,7 +1003,10 @@ class Workbench:
         params["restore"] = True
         shot.params = params
         shot.status = "pending"
-        self._execute_shot(shot, cancel=self.request_cancel)
+        # 返工重跑沿用当前执行的取消判据；不能传 request_cancel（那是动作而非判据，
+        # 会把项目取消标记置位，进而终止队列中后续镜头）
+        self._execute_shot(shot, cancel=cancel if cancel is not None
+                           else self._cancel_predicate)
 
     def replan(self, *, shot_ids: list[str] | None = None, note: str = "") -> dict:
         """失败/被阻塞镜头的重新规划：调整参数并重新排队（已完成镜头不动）。

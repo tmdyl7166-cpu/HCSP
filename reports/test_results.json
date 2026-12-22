@@ -1,17 +1,327 @@
 {
-  "generated": "2026-12-22 08:42:03",
+  "generated": "2026-12-22 17:03:37",
   "suite": "unit",
   "summary": {
-    "total": 1,
-    "passed": 0,
+    "total": 33,
+    "passed": 24,
     "failed": 0,
-    "error": 1,
-    "not_run": 0,
+    "error": 0,
+    "not_run": 9,
     "timeout": 0,
-    "tests": 14,
-    "seconds": 0.74
+    "tests": 284,
+    "seconds": 40.93
   },
   "results": [
+    {
+      "name": "test_tracking_fsm",
+      "target": "tools.tests.test_tracking_fsm",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "实时跟踪状态机",
+      "objective": "验证跟踪状态机 7 状态流转、身份再确认、低置信度策略、超时清理与结构化原因",
+      "inputs": "构造的关键点/检测框序列、假身份相似度 matcher",
+      "expected": "所有断言通过（23 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.34,
+      "returncode": 0,
+      "tests": 23,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_realtime_liveswapper",
+      "target": "tools.tests.test_realtime_liveswapper",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "LiveSwapper 实时接入",
+      "objective": "验证 LiveSwapper 真实接入跟踪状态机（参考帧、平滑器清理、多脸、场景切换、错误计数）",
+      "inputs": "合成 160×120 模拟帧 + 脚本化检测器 + 假引擎",
+      "expected": "所有场景断言通过（10 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.72,
+      "returncode": 0,
+      "tests": 10,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_video_task",
+      "target": "tools.tests.test_video_task",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "视频分段/续跑/镜头级状态",
+      "objective": "验证视频任务分段、断点校验、镜头级质量/返工、音画一致性、失败保留恢复数据与清理",
+      "inputs": "临时目录合成的 64×64 小视频与断点文件",
+      "expected": "所有断言通过（16 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 2.15,
+      "returncode": 0,
+      "tests": 16,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_quality_loop",
+      "target": "tools.tests.test_quality_loop",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "质量闭环与 Agent 规则优化",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.54,
+      "returncode": 0,
+      "tests": 9,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_model_service",
+      "target": "tools.tests.test_model_service",
+      "kind": "unittest",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "统一模型服务",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.16,
+      "returncode": 0,
+      "tests": 9,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_generative",
+      "target": "tools.tests.test_generative",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "生成式服务接口（不伪造成功）",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.44,
+      "returncode": 0,
+      "tests": 6,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_shot_plan",
+      "target": "tools.tests.test_shot_plan",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "多镜头任务管理",
+      "objective": "验证镜头表重建/保真、镜头级独立需求与参数、返工历史、评分统计与拆分",
+      "inputs": "内存构造的分段表与镜头表 JSON",
+      "expected": "所有断言通过（12 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.39,
+      "returncode": 0,
+      "tests": 12,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_task_manager",
+      "target": "tools.tests.test_task_manager",
+      "kind": "unittest",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "统一任务状态与队列",
+      "objective": "验证统一状态、优先级、暂停/恢复/取消、耗时与历史记录持久化",
+      "inputs": "临时状态文件 + 假 worker（QTimer 延迟完成）",
+      "expected": "所有断言通过（11 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.95,
+      "returncode": 0,
+      "tests": 11,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_task_ui",
+      "target": "tools.tests.test_task_ui",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "integration"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "任务管理界面（离屏 Qt）",
+      "objective": "验证任务页列表/暂停/恢复/优先级/取消/重试/历史记录与运行中任务暂停提示",
+      "inputs": "离屏 QApplication + 假主窗口 + 假 worker",
+      "expected": "所有断言通过（5 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.13,
+      "returncode": 0,
+      "tests": 5,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_ai_workbench",
+      "target": "tools.tests.test_ai_workbench",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "AI 工作台全流程",
+      "objective": "验证多参考照片/混合素材/多镜头/确认门禁/生成式边界/失败重规划/自动返工/保存续跑/报告",
+      "inputs": "假分析器、假执行器、假生成式服务",
+      "expected": "所有断言通过（8 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.11,
+      "returncode": 0,
+      "tests": 8,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_workbench_flow",
+      "target": "tools.tests.test_workbench_flow",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "ai",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "AI 工作台闭环与异常治理（v6.3.2）",
+      "objective": "验证项目管理/损坏恢复/并发保存、素材变更重检、多镜头操作、一致性、交付拼接校验、取消续跑、统一任务中心调度与受控异常记录",
+      "inputs": "临时目录合成小视频/小图 + 假执行器/假生成式服务/JobScheduler",
+      "expected": "所有断言通过（25 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 3.99,
+      "returncode": 0,
+      "tests": 31,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_workbench_ui",
+      "target": "tools.tests.test_workbench_ui",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "integration",
+        "ai"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "AI 工作台界面集成（离屏 Qt）",
+      "objective": "验证 AI 页面工作台模式切换、界面完整闭环、失败不显示虚假成功、项目保存恢复、取消续跑、任务中心定位项目/镜头与 1024×640 布局",
+      "inputs": "离屏 QApplication + MainWindow + 假执行器/假分析器/假生成式",
+      "expected": "所有断言通过（6 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 12.86,
+      "returncode": 0,
+      "tests": 6,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_security",
+      "target": "tools.tests.test_security",
+      "kind": "unittest",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "安全与数据完整性",
+      "objective": "验证密钥日志脱敏、模型 SHA256 严格校验、卸载路径越权拦截、子进程无 shell、静态检查 0 error",
+      "inputs": "临时模型文件 + 假模型管理器",
+      "expected": "所有断言通过（11 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 1.83,
+      "returncode": 0,
+      "tests": 11,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "test_camera_lifecycle",
+      "target": "tools.tests.test_camera_lifecycle",
+      "kind": "unittest",
+      "suites": [
+        "unit",
+        "integration"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "摄像头生命周期（mock 设备）",
+      "objective": "验证 CameraPage 采集/启动/停止/释放/重新启动、线程退出、资源释放、阻塞读取保护",
+      "inputs": "FakeCapture 模拟设备 + QApplication 离屏",
+      "expected": "所有断言通过（11 用例）",
+      "status": "passed",
+      "reason": "",
+      "seconds": 6.88,
+      "returncode": 0,
+      "tests": 11,
+      "timed_out": false,
+      "attempts": 1
+    },
     {
       "name": "test_virtual_camera",
       "target": "tools.tests.test_virtual_camera",
@@ -26,13 +336,424 @@
       "objective": "验证 ObsSharedCam 线程安全、资源释放、共享内存结构、停止后不再写入",
       "inputs": "MockK32 模拟 kernel32 共享内存 API",
       "expected": "所有断言通过（12 用例）",
-      "status": "error",
+      "status": "passed",
       "reason": "",
-      "seconds": 0.74,
-      "returncode": 1,
+      "seconds": 1.55,
+      "returncode": 0,
       "tests": 14,
       "timed_out": false,
       "attempts": 1
+    },
+    {
+      "name": "selftest_policy",
+      "target": "tools/selftest_policy.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "ai"
+      ],
+      "requires": [
+        "models"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "验证策略层拦截命令/路径字段、夹紧越界参数、纠正类型（需要换脸引擎可用）",
+      "inputs": "构造的恶意/越界计划 JSON",
+      "expected": "14 项检查全部通过",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_scene_change",
+      "target": "tools/selftest_scene_change.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.2,
+      "returncode": 0,
+      "tests": 6,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_ai_presets",
+      "target": "tools/selftest_ai_presets.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "ai"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.06,
+      "returncode": 0,
+      "tests": 15,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_report",
+      "target": "tools/selftest_report.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_diagnose",
+      "target": "tools/selftest_diagnose.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.13,
+      "returncode": 0,
+      "tests": 4,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_hardware",
+      "target": "tools/selftest_hardware.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.35,
+      "returncode": 0,
+      "tests": 18,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_quality",
+      "target": "tools/selftest_quality.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "验证质量评估（需要真实模型与素材）",
+      "inputs": "演示素材 + 随包模型",
+      "expected": "质量评估各项指标与结论符合基线",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_identity",
+      "target": "tools/selftest_identity.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.18,
+      "returncode": 0,
+      "tests": 7,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_temporal",
+      "target": "tools/selftest_temporal.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.18,
+      "returncode": 0,
+      "tests": 7,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_occlusion_gate",
+      "target": "tools/selftest_occlusion_gate.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.38,
+      "returncode": 0,
+      "tests": 9,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_opt",
+      "target": "tools/selftest_opt.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "验证优化路径（嵌入复用、质评、分片策略、峰值内存可读等）",
+      "inputs": "构造的统计/分段/素材参数",
+      "expected": "28 项检查全部通过",
+      "status": "passed",
+      "reason": "",
+      "seconds": 0.39,
+      "returncode": 0,
+      "tests": 28,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_backend",
+      "target": "tools/selftest_backend.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "验证推理后端可用性（需要 arcface 等随包模型）",
+      "inputs": "随包模型目录",
+      "expected": "后端检查全部通过；缺模型时记为未执行",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_ai",
+      "target": "tools/selftest_ai.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "ai"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_audio",
+      "target": "tools/selftest_audio.py",
+      "kind": "script",
+      "suites": [
+        "unit",
+        "pipeline"
+      ],
+      "requires": [
+        "models",
+        "demo",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "验证视频换脸 + 音轨合并（需要真实模型与演示素材）",
+      "inputs": "演示视频 + 随包模型",
+      "expected": "音轨保留且成片校验通过",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_performance_monitor",
+      "target": "tools/selftest_performance_monitor.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [],
+      "tier": 1,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "passed",
+      "reason": "",
+      "seconds": 5.02,
+      "returncode": 0,
+      "tests": 8,
+      "timed_out": false,
+      "attempts": 1
+    },
+    {
+      "name": "selftest_model_hotswap",
+      "target": "tools/selftest_model_hotswap.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "验证模型热更换/回滚（需要随包模型）",
+      "inputs": "Models/ 下的模型版本",
+      "expected": "热更换与回滚流程通过",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_degradation",
+      "target": "tools/selftest_degradation.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
+    },
+    {
+      "name": "selftest_session_lifecycle",
+      "target": "tools/selftest_session_lifecycle.py",
+      "kind": "script",
+      "suites": [
+        "unit"
+      ],
+      "requires": [
+        "models",
+        "memory"
+      ],
+      "tier": 2,
+      "note": "",
+      "objective": "",
+      "inputs": "",
+      "expected": "",
+      "status": "not_run",
+      "reason": "缺少随包模型文件（Models/），需要外部环境准备",
+      "seconds": 0.0,
+      "returncode": null,
+      "tests": 0,
+      "timed_out": false,
+      "attempts": 0
     }
   ]
 }
