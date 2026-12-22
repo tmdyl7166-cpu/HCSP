@@ -28,8 +28,6 @@ dist/
 *.exe
 *.agents/
 *.clinerules/
-# AI 规则/技能目录属于本地配置沉积，不入库也不自动同步
-.skills/
-.agents/
-.clinerules/
-*.txt
+# 测试相关临时文件
+test_verify_*.py
+tools/tests/_tmp_test.weights.bin
