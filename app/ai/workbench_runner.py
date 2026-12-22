@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import time
+from threading import Event
 from pathlib import Path
 
 from PySide6.QtCore import QThread, Signal
@@ -41,41 +42,49 @@ class WorkbenchJob(QThread):
         self.job_id = str(getattr(job, "id", "job"))
         self.bench = bench
         self.shot_ids = list(shot_ids) if shot_ids else None
-        self._cancel_requested = False
+        # Created before QThread.start(): cancel() can set it before run() begins
+        # and run() never clears a request that already arrived.
+        self._cancel_requested = Event()
         self.result: dict = {}
 
     # ---- 调度器接口 ----
     def cancel(self) -> None:
-        self._cancel_requested = True
+        self._cancel_requested.set()
         self.bench.request_cancel()
 
     def _progress(self, pct: int, msg: str) -> None:
         self.tick.emit(self.job_id, max(0, min(100, int(pct))), str(msg))
 
     def _cancelled(self) -> bool:
-        return bool(self._cancel_requested or self.bench.cancelled)
+        return bool(self._cancel_requested.is_set() or self.bench.cancelled)
+
+    def _save_final_state(self, context: str) -> str:
+        try:
+            self.bench.save()
+            return ""
+        except Exception as exc:
+            message = f"{context}：项目状态保存失败：{type(exc).__name__}: {exc}"
+            self.bench.errors.append(message)
+            self.bench._set_stage("save_failed", message)
+            return message
 
     def run(self) -> None:  # noqa: D401
         started = time.time()
-        # 新一轮执行先清除上一次的取消标记（重试/继续时不能立即被旧标记终止）
-        self.bench.reset_cancel()
-        self._cancel_requested = False
         try:
             self.bench.execute(progress=self._progress, shot_ids=self.shot_ids,
-                               cancel=self._cancelled)
+                               cancel=self._cancelled, checkpoint=self.bench.save)
         except Exception as exc:
-            self.fail.emit(self.job_id,
-                           f"AI 工作台执行失败：{type(exc).__name__}: {exc}")
+            message = f"AI 工作台执行失败：{type(exc).__name__}: {exc}"
+            save_error = self._save_final_state("任务失败状态")
+            self.fail.emit(self.job_id, f"{message}；{save_error}" if save_error else message)
             return
         status = self.bench.status()
         if self._cancelled() or status.get("stage") == "cancelled":
-            self.fail.emit(self.job_id, "任务已取消（已完成镜头保留，可继续执行）")
-            return
-        failed = [s for s in self.bench.shots if s.status in ("failed", "blocked")]
-        done_shots = [s for s in self.bench.shots if s.status == "done"]
-        if not done_shots and failed:
-            msg = "；".join(f"{s.display_name}：{s.error}" for s in failed if s.error)
-            self.fail.emit(self.job_id, (msg or "所有镜头均未成功")[:400])
+            save_error = self._save_final_state("取消状态")
+            if save_error:
+                self.fail.emit(self.job_id, save_error)
+            else:
+                self.fail.emit(self.job_id, "任务已取消（已完成镜头保留，可继续执行）")
             return
         # 交付：拼接 + 音轨 + 校验 + 写报告（失败不伪造成功）
         try:
@@ -88,10 +97,14 @@ class WorkbenchJob(QThread):
             self.bench.errors.append(f"交付失败：{type(exc).__name__}: {exc}")
             self.fail.emit(self.job_id, f"交付失败：{exc}")
             return
+        if not delivery.get("verified"):
+            message = str(delivery.get("message") or "交付输出未通过真实性校验")
+            save_error = self._save_final_state("未验证交付状态")
+            if save_error:
+                message = f"{message}；{save_error}"
+            self.fail.emit(self.job_id, f"工作台交付未完成：{message}")
+            return
         notes: list[str] = []
-        if failed:
-            notes.append("存在未完成镜头："
-                         + "、".join(f"{s.id}({s.status_label})" for s in failed))
         if delivery.get("message"):
             notes.append(str(delivery["message"]))
         output = str(delivery.get("video") or self.bench.primary_output())
@@ -112,6 +125,12 @@ class WorkbenchJob(QThread):
             "seconds": round(time.time() - started, 2),
         }
         self.result = res
+        # Scheduler DONE is emitted only after the full shot and delivery state
+        # is on disk. A disk error must not degrade into a success signal.
+        save_error = self._save_final_state("最终交付状态")
+        if save_error:
+            self.fail.emit(self.job_id, save_error)
+            return
         self.done.emit(self.job_id, res)
 
 
@@ -125,6 +144,10 @@ def submit_workbench(scheduler: JobScheduler, bench: Workbench, *,
       任务中心可据此定位项目与镜头；
     - 已完成的镜头不会重复执行（``shot_ids`` 为空时只传未完成镜头）。
     """
+    # Reset stale cancellation only before the new job is visible to the
+    # scheduler. The worker's per-job Event is created before start and is
+    # never reset in run(), so an immediate cancellation cannot be lost.
+    bench.reset_cancel()
     if save_project:
         # 未手动保存过的项目在提交前自动落盘：任务中断/重启后仍能从任务中心定位恢复
         if bench.project_path is None:

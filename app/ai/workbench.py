@@ -54,6 +54,7 @@ STAGE_LABELS = {
     "rework": "自动返工", "deliver": "结果交付", "replan": "重新规划",
     "blocked": "等待处理（存在未解决项）",
     "cancelled": "已取消",
+    "save_failed": "项目状态保存失败",
 }
 SHOT_STATUS_LABELS = {
     "pending": "待执行", "running": "执行中", "done": "已完成",
@@ -177,6 +178,10 @@ class WorkbenchError(RuntimeError):
     """AI 工作台项目错误（项目文件损坏、素材非法、保存失败等）。"""
 
 
+class WorkbenchCancelled(WorkbenchError):
+    """合作式取消：当前安全检查点停止，未完成镜头保留为待执行。"""
+
+
 # ----------------------------------------------------------------------
 # 默认分析器 / 执行器（复用既有模块；测试可注入替身）
 # ----------------------------------------------------------------------
@@ -266,10 +271,22 @@ def default_executor(shot: ShotSpec, project: "Workbench") -> dict:
 
     params = dict(shot.params or {})
     try:
+        def progress(pct: int, message: str) -> None:
+            cancel = getattr(project, "_active_cancel", None)
+            # Once an image/video has crossed its export checkpoint, finish the
+            # report/validation and let Workbench keep that completed shot. A
+            # cancel during inference remains cooperative at the next stage.
+            export_started = int(pct) >= (89 if shot.kind == "video" else 88)
+            if callable(cancel) and cancel() and not export_started:
+                from .assistant import Cancelled
+
+                raise Cancelled("用户取消工作台任务；当前镜头在安全检查点停止")
+
         if shot.kind == "video":
             res = assistant.run_video(
                 source, shot.target, shot.requirement or project.request,
                 str(project.out_dir), use_ai=True,
+                progress=progress,
                 max_frames=int(params.get("max_frames") or 0),
                 threshold_override=params.get("threshold"),
                 segment_frames=int(params.get("segment_frames") or assistant.SEGMENT_FRAMES),
@@ -277,15 +294,25 @@ def default_executor(shot: ShotSpec, project: "Workbench") -> dict:
         else:
             res = assistant.run_image(
                 source, shot.target, shot.requirement or project.request,
-                str(project.out_dir), use_ai=True,
+                str(project.out_dir), progress=progress, use_ai=True,
                 threshold_override=params.get("threshold"))
+    except assistant.Cancelled as exc:
+        raise WorkbenchCancelled(str(exc)) from exc
     except Exception as exc:
         return {"ok": False, "message": f"{type(exc).__name__}: {exc}"}
-    return {"ok": True, "output": str(res.get("output") or ""),
+    output = str(res.get("output") or "")
+    verified, verify_message, verification = project.verify_output_file(shot, output)
+    if not verified:
+        return {"ok": False, "output": output, "report": str(res.get("report") or ""),
+                "quality": dict(res.get("quality") or {}),
+                "message": f"执行结果文件校验失败：{verify_message}",
+                "verification": verification}
+    return {"ok": True, "output": output,
             "report": str(res.get("report") or ""),
             "quality": dict(res.get("quality") or {}),
             "score": 0.0,
-            "message": "换脸任务完成"}
+            "message": "换脸任务完成；输出文件已验证",
+            "verification": verification}
 
 
 class Workbench:
@@ -322,8 +349,11 @@ class Workbench:
         self.consistency: dict = {}
         self.delivery: dict = {}
         self.keep_audio = True
-        self._cancel = False
+        self._cancel = threading.Event()
+        self._state_lock = threading.RLock()
         self._save_lock = threading.Lock()
+        self._active_cancel: Callable[[], bool] | None = None
+        self.recovery_notes: list[str] = []
         self.created = _now()
         self.updated = self.created
         self._executor = executor or default_executor
@@ -352,20 +382,105 @@ class Workbench:
             "delivery": dict(self.delivery),
         }
 
+    def verify_output_file(self, shot: ShotSpec, output: str | Path) -> tuple[bool, str, dict]:
+        """Validate the actual image/video output before a shot can become done."""
+        from ..core import media
+
+        path = Path(str(output or ""))
+        kind = ("image" if shot.capability == CAP_GEN_IMAGE else
+                "video" if shot.capability == CAP_GEN_VIDEO else shot.kind)
+        details: dict[str, Any] = {"path": str(path), "kind": kind,
+                                   "exists": False, "size_bytes": 0,
+                                   "decoded": False}
+        try:
+            if not str(output or "").strip():
+                return False, "执行器没有返回输出路径", details
+            if not path.is_file():
+                return False, f"输出文件不存在：{path}", details
+            size = int(path.stat().st_size)
+            details.update({"exists": True, "size_bytes": size})
+            if size <= 0:
+                return False, f"输出文件为空：{path}", details
+            info = media.probe(path)
+            if info is None:
+                return False, f"输出文件无法解码或容器无效：{path}", details
+            actual_kind = str(getattr(info, "kind", "") or "")
+            if actual_kind != kind:
+                return False, (f"输出类型不匹配：镜头要求 {kind}，"
+                               f"实际文件为 {actual_kind or '未知'}"), details
+            details.update({"decoded": True,
+                            "width": int(getattr(info, "width", 0) or 0),
+                            "height": int(getattr(info, "height", 0) or 0),
+                            "frames": int(getattr(info, "frames", 0) or 0),
+                            "fps": float(getattr(info, "fps", 0) or 0),
+                            "duration": float(getattr(info, "duration", 0) or 0)})
+            if kind == "image":
+                if details["width"] <= 0 or details["height"] <= 0:
+                    return False, f"图片解码尺寸无效：{path}", details
+                return True, f"图片可解码：{details['width']}×{details['height']}", details
+
+            from ..pipeline.video_task import VideoTaskState
+
+            fps = float(details["fps"] or 0.0)
+            if fps <= 0:
+                target = next((t for t in self.targets if t.path == shot.target), None)
+                fps = float(target.fps or 0.0) if target is not None else 0.0
+            if fps <= 0:
+                fps = 25.0
+            expected_frames = shot.frames if shot.capability == CAP_SWAP else 0
+            ok, message, video_info = VideoTaskState.validate_output(
+                path, expect_frames=expected_frames, fps=fps)
+            details["video_validation"] = video_info
+            if not ok:
+                return False, message, details
+            if details["frames"] <= 0:
+                return False, f"视频没有可验证帧数：{path}", details
+            return True, message, details
+        except Exception as exc:
+            details["error"] = f"{type(exc).__name__}: {exc}"
+            return False, f"输出文件验证失败：{type(exc).__name__}: {exc}", details
+
     # ------------------------------------------------------------------
     # 事件与阶段
     # ------------------------------------------------------------------
     def _event(self, text: str, **extra: Any) -> None:
-        event = {"time": _now(), "stage": self.stage, "message": str(text)[:300],
-                 **extra}
-        self.events.append(event)
-        if len(self.events) > 300:
-            del self.events[:150]
-        self.updated = event["time"]
+        with self._state_lock:
+            event = {"time": _now(), "stage": self.stage, "message": str(text)[:300],
+                     **extra}
+            self.events.append(event)
+            if len(self.events) > 300:
+                del self.events[:150]
+            self.updated = event["time"]
 
     def _set_stage(self, stage: str, note: str = "") -> None:
-        self.stage = stage
-        self._event(note or STAGE_LABELS.get(stage, stage), stage=stage)
+        with self._state_lock:
+            self.stage = stage
+            self._event(note or STAGE_LABELS.get(stage, stage), stage=stage)
+
+    def _checkpoint(self, save_callback: Callable[[], Any] | None, context: str) -> None:
+        """Persist a consistent project snapshot or stop the job as a save failure."""
+        if save_callback is None:
+            return
+        try:
+            save_callback()
+        except Exception as exc:
+            message = f"{context}时项目状态保存失败：{type(exc).__name__}: {exc}"
+            with self._state_lock:
+                self.errors.append(message)
+                self._set_stage("save_failed", message)
+            raise WorkbenchError(message) from exc
+
+    def _checkpoint(self, save_callback: Callable[[], Any] | None, context: str) -> None:
+        if save_callback is None:
+            return
+        try:
+            save_callback()
+        except Exception as exc:
+            message = f"{context}时项目状态保存失败：{type(exc).__name__}: {exc}"
+            with self._state_lock:
+                self.errors.append(message)
+                self._set_stage("save_failed", message)
+            raise WorkbenchError(message) from exc
 
     # ------------------------------------------------------------------
     # 素材导入 / 分析
@@ -688,15 +803,15 @@ class Workbench:
         return True
 
     def request_cancel(self) -> None:
-        self._cancel = True
+        self._cancel.set()
         self._event("收到取消请求：当前镜头结束后停止", stage=self.stage)
 
     def reset_cancel(self) -> None:
-        self._cancel = False
+        self._cancel.clear()
 
     @property
     def cancelled(self) -> bool:
-        return bool(self._cancel)
+        return self._cancel.is_set()
 
     def reexecute_shot(self, shot_id: str,
                        progress: Callable[[int, str], None] | None = None) -> ShotSpec | None:
@@ -871,7 +986,8 @@ class Workbench:
     # ------------------------------------------------------------------
     def execute(self, progress: Callable[[int, str], None] | None = None,
                 *, shot_ids: list[str] | None = None,
-                cancel: Callable[[], bool] | None = None) -> dict:
+                cancel: Callable[[], bool] | None = None,
+                checkpoint: Callable[[], Any] | None = None) -> dict:
         """执行未完成的镜头：已完成的镜头不重复处理；生成式不可用时明确标记。
 
         ``cancel()`` 返回 True（或调用过 ``request_cancel()``）时，在下一个镜头前停止：
@@ -880,71 +996,143 @@ class Workbench:
         if not self.confirmed:
             raise RuntimeError("方案尚未确认：请先调用 confirm() 再执行任务")
         if cancel is None:
-            cancel = lambda: self._cancel  # noqa: E731
+            cancel = lambda: self.cancelled  # noqa: E731
+        previous_cancel = self._active_cancel
+        self._active_cancel = cancel
+        self._set_stage("execute", "开始执行工作台镜头")
         todo = [s for s in self.shots
                 if s.status != "done" and (shot_ids is None or s.id in shot_ids)]
         total = max(1, len(todo))
-        for i, shot in enumerate(todo, start=1):
+        try:
+            self._checkpoint(checkpoint, "开始执行")
+            for i, shot in enumerate(todo, start=1):
+                if cancel():
+                    self._set_stage(
+                        "cancelled", "任务已取消：已完成镜头保留，未执行镜头保持待处理")
+                    self._checkpoint(checkpoint, "取消任务")
+                    return self.status()
+                if progress:
+                    progress(int(100 * (i - 1) / total),
+                             f"执行镜头 {shot.display_name}（{shot.capability_label}）")
+                try:
+                    self._execute_shot(shot, cancel=cancel, checkpoint=checkpoint)
+                except WorkbenchCancelled as exc:
+                    with self._state_lock:
+                        shot.status = "pending"
+                        shot.error = f"已取消：当前镜头未完成，可继续执行。{exc}"
+                        shot.message = shot.error
+                        shot.note(shot.error)
+                        self._set_stage("cancelled", "当前镜头在安全检查点停止")
+                    self._checkpoint(checkpoint, "取消任务")
+                    return self.status()
+                if progress:
+                    progress(int(100 * i / total),
+                             f"镜头 {shot.display_name}：{shot.status_label}"
+                             + (f"（{shot.error}）" if shot.error else ""))
             if cancel():
-                self._set_stage("cancelled", "任务已取消：已完成镜头保留，未执行镜头保持待处理")
+                self._set_stage("cancelled", "任务已取消；已完成镜头保留")
+                self._checkpoint(checkpoint, "取消任务")
                 return self.status()
-            if progress:
-                progress(int(100 * (i - 1) / total),
-                         f"执行镜头 {shot.display_name}（{shot.capability_label}）")
-            self._execute_shot(shot)
-            if progress:
-                progress(int(100 * i / total),
-                         f"镜头 {shot.display_name}：{shot.status_label}"
-                         + (f"（{shot.error}）" if shot.error else ""))
-        if cancel():
-            self._set_stage("cancelled", "任务已取消")
+            self._set_stage(self._final_stage(), "本轮执行结束")
+            self._checkpoint(checkpoint, "任务结束")
             return self.status()
-        self._set_stage(self._final_stage(), "本轮执行结束")
-        return self.status()
+        finally:
+            self._active_cancel = previous_cancel
 
-    def _execute_shot(self, shot: ShotSpec) -> None:
-        shot.status = "running"
-        shot.attempts += 1
-        shot.error = ""
-        shot.note(f"第 {shot.attempts} 次执行（{shot.capability_label}）")
+    def _execute_shot(self, shot: ShotSpec, *, cancel: Callable[[], bool] | None = None,
+                      checkpoint: Callable[[], Any] | None = None) -> None:
+        with self._state_lock:
+            shot.status = "running"
+            shot.attempts += 1
+            shot.error = ""
+            shot.message = "执行中"
+            shot.note(f"第 {shot.attempts} 次执行（{shot.capability_label}）")
+        try:
+            self._checkpoint(checkpoint, f"镜头 {shot.id} 开始")
+        except WorkbenchError as exc:
+            with self._state_lock:
+                shot.status = "failed"
+                shot.error = str(exc)
+                shot.message = shot.error
+                shot.note(shot.error)
+            raise
         try:
             if shot.capability == CAP_SWAP:
-                result = self._executor(shot, self) or {}
+                if self._executor is default_executor:
+                    result = default_executor(shot, self, cancel=cancel)
+                else:
+                    result = self._executor(shot, self) or {}
             else:
                 result = self._run_generative(shot)
+        except WorkbenchCancelled:
+            raise
         except Exception as exc:
             result = {"ok": False, "message": f"执行异常：{type(exc).__name__}: {exc}"}
         if result.get("blocked"):
-            shot.status = "blocked"
-            shot.error = str(result.get("message") or "生成式服务不可用")
-            shot.message = shot.error
-            shot.note(f"生成式能力不可用：{shot.error}")
+            with self._state_lock:
+                shot.status = "blocked"
+                shot.error = str(result.get("message") or "生成式服务不可用")
+                shot.message = shot.error
+                shot.note(f"生成式能力不可用：{shot.error}")
+            self._checkpoint(checkpoint, f"镜头 {shot.id} 阻塞")
             return
         if not result.get("ok"):
-            shot.status = "failed"
-            shot.error = str(result.get("message") or "执行失败")
-            shot.message = shot.error
-            shot.note(f"执行失败：{shot.error}")
+            with self._state_lock:
+                shot.status = "failed"
+                shot.error = str(result.get("message") or "执行失败")
+                shot.message = shot.error
+                shot.output = str(result.get("output") or shot.output or "")
+                shot.report = str(result.get("report") or shot.report or "")
+                shot.note(f"执行失败：{shot.error}")
+            self._checkpoint(checkpoint, f"镜头 {shot.id} 失败")
             return
-        shot.output = str(result.get("output") or "")
-        shot.report = str(result.get("report") or "")
-        shot.quality = dict(result.get("quality") or {})
-        shot.score = round(float(result.get("score") or 0.0), 4)
-        shot.message = str(result.get("message") or "完成")
-        shot.status = "done"
-        shot.error = ""
-        if shot.output and shot.output not in self.outputs:
-            self.outputs.append(shot.output)
-        shot.note("镜头完成")
+        output = str(result.get("output") or "")
+        verified, verify_message, verification = self.verify_output_file(shot, output)
+        if not verified:
+            with self._state_lock:
+                shot.status = "failed"
+                shot.output = output
+                shot.report = str(result.get("report") or "")
+                shot.error = f"输出文件校验失败：{verify_message}"
+                shot.message = shot.error
+                shot.quality = dict(result.get("quality") or {})
+                shot.note(shot.error)
+            self._checkpoint(checkpoint, f"镜头 {shot.id} 输出校验失败")
+            return
+        with self._state_lock:
+            shot.output = output
+            shot.report = str(result.get("report") or "")
+            shot.quality = dict(result.get("quality") or {})
+            shot.quality["output_verification"] = verification
+            shot.score = round(float(result.get("score") or shot.score or 0.0), 4)
+            shot.message = str(result.get("message") or verify_message or "完成")
+            shot.status = "done"
+            shot.error = ""
+            if shot.output and shot.output not in self.outputs:
+                self.outputs.append(shot.output)
+            shot.note("镜头完成；输出文件已验证")
         # 质量检查：不通过则自动返工（有次数上限，且只在有明确质量结论时）
         verdict = str(shot.quality.get("verdict") or "").lower()
         if verdict in ("retry", "fail") and shot.rework_count < self.max_reworks:
-            self._auto_rework(shot, f"质量结论 {verdict}")
+            self._auto_rework(shot, f"质量结论 {verdict}", cancel=cancel,
+                              checkpoint=checkpoint)
+            return
+        if verdict in ("retry", "fail"):
+            with self._state_lock:
+                shot.status = "failed"
+                shot.error = str(shot.quality.get("reason") or
+                                 f"质量结论 {verdict}，自动返工次数已用完")
+                shot.message = shot.error
+                shot.note(f"质检未通过：{shot.error}")
+        self._checkpoint(checkpoint, f"镜头 {shot.id} 结果")
 
-    def _auto_rework(self, shot: ShotSpec, reason: str) -> None:
+    def _auto_rework(self, shot: ShotSpec, reason: str, *,
+                     cancel: Callable[[], bool] | None = None,
+                     checkpoint: Callable[[], Any] | None = None) -> None:
         self._set_stage("rework", f"镜头 {shot.id} 自动返工：{reason}")
-        shot.rework_count += 1
-        shot.note(f"自动返工第 {shot.rework_count} 次：{reason}")
+        with self._state_lock:
+            shot.rework_count += 1
+            shot.note(f"自动返工第 {shot.rework_count} 次：{reason}")
         # 返工参数：更保守的阈值 + 开启修复，只影响本镜头
         params = dict(shot.params or {})
         try:
@@ -952,9 +1140,11 @@ class Workbench:
         except (TypeError, ValueError):
             params["threshold"] = 0.4
         params["restore"] = True
-        shot.params = params
-        shot.status = "pending"
-        self._execute_shot(shot)
+        with self._state_lock:
+            shot.params = params
+            shot.status = "pending"
+        self._checkpoint(checkpoint, f"镜头 {shot.id} 返工排队")
+        self._execute_shot(shot, cancel=cancel, checkpoint=checkpoint)
 
     def replan(self, *, shot_ids: list[str] | None = None, note: str = "") -> dict:
         """失败/被阻塞镜头的重新规划：调整参数并重新排队（已完成镜头不动）。
@@ -1015,26 +1205,27 @@ class Workbench:
     # 状态 / 报告 / 项目持久化
     # ------------------------------------------------------------------
     def status(self) -> dict:
-        counts = {key: 0 for key in SHOT_STATUS_LABELS}
-        for shot in self.shots:
-            counts[shot.status] = counts.get(shot.status, 0) + 1
-        return {
-            "project_id": self.project_id,
-            "name": self.name, "stage": self.stage,
-            "stage_label": STAGE_LABELS.get(self.stage, self.stage),
-            "confirmed": bool(self.confirmed),
-            "references": len(self.references),
-            "targets": len(self.targets),
-            "shots": len(self.shots),
-            "counts": counts,
-            "outputs": list(self.outputs),
-            "replans": len(self.replans),
-            "errors": len(self.errors),
-            "cancelled": bool(self._cancel),
-            "stale_shots": [s.id for s in self.shots if s.stale],
-            "delivery_ready": bool(self.delivery.get("verified")),
-            "updated": self.updated,
-        }
+        with self._state_lock:
+            counts = {key: 0 for key in SHOT_STATUS_LABELS}
+            for shot in self.shots:
+                counts[shot.status] = counts.get(shot.status, 0) + 1
+            return {
+                "project_id": self.project_id,
+                "name": self.name, "stage": self.stage,
+                "stage_label": STAGE_LABELS.get(self.stage, self.stage),
+                "confirmed": bool(self.confirmed),
+                "references": len(self.references),
+                "targets": len(self.targets),
+                "shots": len(self.shots),
+                "counts": counts,
+                "outputs": list(self.outputs),
+                "replans": len(self.replans),
+                "errors": len(self.errors),
+                "cancelled": self._cancel.is_set(),
+                "stale_shots": [s.id for s in self.shots if s.stale],
+                "delivery_ready": bool(self.delivery.get("verified")),
+                "updated": self.updated,
+            }
 
     def shot_plan(self) -> ShotPlan:
         """导出与既有 ``pipeline.shot_plan.ShotPlan`` 对齐的镜头表（便于复用）。"""
@@ -1063,48 +1254,50 @@ class Workbench:
 
     def report(self) -> dict:
         """完整任务报告：素材、需求、方案、镜头结果、质量、返工、重规划、一致性、交付。"""
-        return {
-            "schema": 2, "project_id": self.project_id,
-            "name": self.name, "created": self.created, "updated": self.updated,
-            "out_dir": str(self.out_dir), "stage": self.stage,
-            "stage_label": STAGE_LABELS.get(self.stage, self.stage),
-            "confirmed": bool(self.confirmed), "request": self.request,
-            "references": [r.as_dict() for r in self.references],
-            "primary_reference": self.primary_reference(),
-            "targets": [t.as_dict() for t in self.targets],
-            "generative": {cap: self.generative_status(cap)
-                           for cap in (CAP_GEN_IMAGE, CAP_GEN_VIDEO)},
-            "shots": [s.as_dict() for s in self.shots],
-            "outputs": list(self.outputs),
-            "replans": list(self.replans),
-            "consistency": dict(self.consistency),
-            "delivery": dict(self.delivery),
-            "events": list(self.events[-80:]),
-            "errors": [redact_secrets(e) for e in self.errors],
-            "status": self.status(),
-        }
+        with self._state_lock:
+            return {
+                "schema": 2, "project_id": self.project_id,
+                "name": self.name, "created": self.created, "updated": self.updated,
+                "out_dir": str(self.out_dir), "stage": self.stage,
+                "stage_label": STAGE_LABELS.get(self.stage, self.stage),
+                "confirmed": bool(self.confirmed), "request": self.request,
+                "references": [r.as_dict() for r in self.references],
+                "primary_reference": self.primary_reference(),
+                "targets": [t.as_dict() for t in self.targets],
+                "generative": {cap: self.generative_status(cap)
+                               for cap in (CAP_GEN_IMAGE, CAP_GEN_VIDEO)},
+                "shots": [s.as_dict() for s in self.shots],
+                "outputs": list(self.outputs),
+                "replans": list(self.replans),
+                "consistency": dict(self.consistency),
+                "delivery": dict(self.delivery),
+                "events": list(self.events[-80:]),
+                "errors": [redact_secrets(e) for e in self.errors],
+                "status": self.status(),
+            }
 
     def to_dict(self) -> dict:
-        return {
-            "schema": 2, "project_id": self.project_id,
-            "name": self.name, "out_dir": str(self.out_dir),
-            "request": self.request, "stage": self.stage,
-            "confirmed": bool(self.confirmed),
-            "primary_reference_index": int(self.primary_reference_index),
-            "default_params": dict(self.default_params),
-            "max_reworks": int(self.max_reworks),
-            "keep_audio": bool(self.keep_audio),
-            "material_signatures": dict(self.material_signatures),
-            "consistency": dict(self.consistency),
-            "delivery": dict(self.delivery),
-            "references": [r.as_dict() for r in self.references],
-            "targets": [t.as_dict() for t in self.targets],
-            "shots": [s.as_dict() for s in self.shots],
-            "outputs": list(self.outputs), "replans": list(self.replans),
-            "events": list(self.events[-80:]),
-            "errors": [redact_secrets(e) for e in self.errors],
-            "created": self.created, "updated": self.updated,
-        }
+        with self._state_lock:
+            return {
+                "schema": 2, "project_id": self.project_id,
+                "name": self.name, "out_dir": str(self.out_dir),
+                "request": self.request, "stage": self.stage,
+                "confirmed": bool(self.confirmed),
+                "primary_reference_index": int(self.primary_reference_index),
+                "default_params": dict(self.default_params),
+                "max_reworks": int(self.max_reworks),
+                "keep_audio": bool(self.keep_audio),
+                "material_signatures": dict(self.material_signatures),
+                "consistency": dict(self.consistency),
+                "delivery": dict(self.delivery),
+                "references": [r.as_dict() for r in self.references],
+                "targets": [t.as_dict() for t in self.targets],
+                "shots": [s.as_dict() for s in self.shots],
+                "outputs": list(self.outputs), "replans": list(self.replans),
+                "events": list(self.events[-80:]),
+                "errors": [redact_secrets(e) for e in self.errors],
+                "created": self.created, "updated": self.updated,
+            }
 
     @classmethod
     def from_dict(cls, data: dict, **kwargs: Any) -> "Workbench":
@@ -1212,44 +1405,135 @@ class Workbench:
         except Exception as exc:
             return False, f"拼接失败：{exc}"
 
+    def _write_delivery_report(self, result: dict) -> dict:
+        """Write a report after delivery state is finalized and verify its contents."""
+        report_path = self.out_dir / f"workbench_{self.project_id}_report.json"
+        result["report_path"] = str(report_path)
+        with self._state_lock:
+            self.delivery = dict(result)
+            self._set_stage("deliver" if result.get("verified") else "blocked",
+                            str(result.get("message") or "交付校验未通过"))
+            report_doc = self.report()
+        tmp = report_path.with_name(
+            f"{report_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            with tmp.open("w", encoding="utf-8") as f:
+                json.dump(report_doc, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            replace_with_retry(str(tmp), str(report_path))
+            stored = json.loads(report_path.read_text("utf-8"))
+            if stored.get("delivery") != result:
+                raise WorkbenchError("交付报告回读内容与最终交付状态不一致")
+            if report_path.stat().st_size <= 0:
+                raise WorkbenchError("交付报告文件为空")
+        except Exception as exc:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+            message = f"交付报告写入/校验失败：{type(exc).__name__}: {exc}"
+            result["verified"] = False
+            result["report_path"] = ""
+            result["message"] = (str(result.get("message") or "交付未完成")
+                                 + f"；{message}")
+            with self._state_lock:
+                self.errors.append(message)
+                self.delivery = dict(result)
+                self._set_stage("blocked", result["message"])
+            return dict(result)
+        return dict(result)
+
     def deliver(self, out_path: str | Path | None = None) -> dict:
-        """最终交付：视频镜头拼接 + 音轨 + 完整性/音画校验 + 写任务报告。"""
+        """交付仅在所有镜头输出有效且完整时 verified；总是先定状态再写报告。"""
         from ..core import audio
         from ..pipeline.video_task import VideoTaskState
 
-        done = [s for s in self.shots if s.status == "done" and s.output]
-        if not done:
-            raise WorkbenchError("没有可交付的已完成镜头；请先执行任务")
         self.out_dir.mkdir(parents=True, exist_ok=True)
-        videos = self._video_shots()
+        with self._state_lock:
+            shots = list(self.shots)
+        done = [s for s in shots if s.status == "done"]
+        incomplete = [s for s in shots if s.status != "done"]
+        checks: list[dict] = []
+        valid_done: list[ShotSpec] = []
+        for shot in done:
+            ok, message, info = self.verify_output_file(shot, shot.output)
+            checks.append({"shot_id": shot.id, "ok": bool(ok),
+                           "message": message, "info": info})
+            if ok:
+                valid_done.append(shot)
+            else:
+                with self._state_lock:
+                    shot.status = "failed"
+                    shot.error = f"交付前输出复验失败：{message}"
+                    shot.message = shot.error
+                    shot.note(shot.error)
+                incomplete.append(shot)
+        videos = [s for s in valid_done
+                  if Path(s.output).suffix.lower() in
+                  (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v")]
         video_paths = {s.output for s in videos}
-        images = [s.output for s in done if s.output not in video_paths]
+        images = [s.output for s in valid_done if s.output not in video_paths]
         result: dict = {"time": _now(), "images": images, "video": "", "spliced": False,
-                        "audio_kept": False, "verified": False, "message": "",
-                        "report_path": ""}
+                        "audio_kept": False, "verified": False, "partial": False,
+                        "output_checks": checks, "message": "", "report_path": ""}
+        if incomplete or not valid_done:
+            result["partial"] = bool(valid_done)
+            details = [f"{s.display_name}：{s.status_label}"
+                       + (f"（{s.error}）" if s.error else "") for s in incomplete]
+            result["message"] = (
+                "部分结果可用，但存在未完成/失败镜头；未标记为完整交付。"
+                + (" " + "；".join(details) if details else ""))
+            with self._state_lock:
+                self.consistency = self.consistency_report()
+            result["consistency"] = dict(self.consistency)
+            return self._write_delivery_report(result)
+
         if videos:
             target_out = (Path(out_path) if out_path else
                           (self.out_dir / f"workbench_{self.project_id}.mp4"))
             if target_out.parent == Path("."):
                 target_out = self.out_dir / target_out.name
+            if target_out.exists():
+                target_out = target_out.with_name(
+                    f"{target_out.stem}_{time.strftime('%Y%m%d_%H%M%S')}{target_out.suffix}")
             tmp = target_out.with_name(target_out.stem + "_video_only.mp4")
             ok, note = self._concat_videos([s.output for s in videos], tmp)
             if not ok:
-                raise WorkbenchError(f"最终视频拼接失败：{note}")
+                result["message"] = f"最终视频拼接失败：{note}"
+                result["partial"] = True
+                result["consistency"] = self.consistency_report()
+                return self._write_delivery_report(result)
             result["spliced"] = len(videos) > 1
             audio_note = "未合并音轨"
             src_target = videos[0].target
-            if self.keep_audio and Path(src_target).is_file() and audio.available():
+            source_has_audio = bool(Path(src_target).is_file()
+                                    and audio.probe(str(src_target)).get("audio"))
+            if self.keep_audio and source_has_audio:
+                if not audio.available():
+                    result["message"] = "源素材含音轨，但 FFmpeg 不可用；完整交付失败"
+                    result["partial"] = True
+                    result["consistency"] = self.consistency_report()
+                    return self._write_delivery_report(result)
                 merged, detail = audio.mux_audio(str(tmp), str(src_target), str(target_out))
-                if merged:
-                    tmp.unlink(missing_ok=True)
-                    audio_note = detail
-                    result["audio_kept"] = True
-                else:
-                    shutil.move(str(tmp), str(target_out))
-                    audio_note = f"{detail}，已输出无声视频"
+                if not merged:
+                    result["message"] = f"源素材音轨合并失败：{detail}；未标记为完整交付"
+                    result["partial"] = True
+                    result["video"] = str(tmp) if tmp.is_file() else ""
+                    result["consistency"] = self.consistency_report()
+                    return self._write_delivery_report(result)
+                tmp.unlink(missing_ok=True)
+                audio_note = detail
+                result["audio_kept"] = bool(audio.probe(str(target_out)).get("audio"))
+                if not result["audio_kept"]:
+                    result["message"] = "FFmpeg 报告合并成功，但最终文件没有音轨"
+                    result["partial"] = True
+                    result["video"] = str(target_out)
+                    result["consistency"] = self.consistency_report()
+                    return self._write_delivery_report(result)
             else:
                 shutil.move(str(tmp), str(target_out))
+                audio_note = ("源素材没有音轨" if self.keep_audio and not source_has_audio
+                              else "未合并音轨")
             expect_frames = sum(max(1, int(s.end_frame) - int(s.start_frame)) for s in videos)
             # 帧率优先用素材分析结果（与镜头规划一致），其次视频探测，最后默认 25fps
             fps = 0.0
@@ -1260,8 +1544,8 @@ class Workbench:
                 try:
                     from ..core import media
 
-                    info = media.probe(str(src_target)) or {}
-                    fps = float(info.get("fps") or 0.0)
+                    info = media.probe(str(src_target))
+                    fps = float(getattr(info, "fps", 0.0) or 0.0) if info else 0.0
                 except Exception as exc:  # 探测失败不阻断交付，按默认 25fps 校验
                     self._event(f"源视频帧率探测失败，按 25fps 校验：{exc}", stage="deliver")
             if fps <= 0:
@@ -1279,16 +1563,15 @@ class Workbench:
             result["verified"] = True
             result["message"] = "图片镜头结果已就绪"
         result["consistency"] = self.consistency_report()
-        report_path = self.out_dir / f"workbench_{self.project_id}_report.json"
-        try:
-            report_path.write_text(json.dumps(self.report(), ensure_ascii=False, indent=2),
-                                   "utf-8")
-            result["report_path"] = str(report_path)
-        except OSError as exc:
-            self.errors.append(f"写入交付报告失败：{exc}")
-        self.delivery = result
-        self._set_stage("deliver" if result["verified"] else "blocked", result["message"])
-        return dict(result)
+        if videos and result.get("verified"):
+            ok, message, info = self.verify_output_file(videos[0], result.get("video") or "")
+            result["final_video_check"] = info
+            if not ok:
+                result["verified"] = False
+                result["partial"] = True
+                result["verify_message"] = message
+                result["message"] = f"最终成片复验失败：{message}"
+        return self._write_delivery_report(result)
 
     def save(self, path: str | Path | None = None) -> str:
         """保存项目：线程锁 + 唯一临时文件 + 原子替换 + 旧文件备份（.bak）。
@@ -1302,8 +1585,9 @@ class Workbench:
                 f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
             try:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                self.updated = _now()
-                payload = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+                with self._state_lock:
+                    self.updated = _now()
+                    payload = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
                 tmp.write_text(payload, "utf-8")
                 if target.exists():
                     try:
@@ -1312,14 +1596,72 @@ class Workbench:
                         self._event(f"备份旧项目文件失败（继续保存）：{exc}",
                                     stage=self.stage)
                 replace_with_retry(str(tmp), str(target))
-            except OSError as exc:
+            except Exception as exc:
                 # 保存失败：清理临时文件，原项目文件保持不变
                 with contextlib.suppress(OSError):
                     tmp.unlink(missing_ok=True)
-                raise WorkbenchError(f"项目保存失败：{target}（{exc}）") from exc
-            self.project_path = target
+                raise WorkbenchError(
+                    f"项目保存失败：{target}（{type(exc).__name__}: {exc}）") from exc
+            with self._state_lock:
+                self.project_path = target
         self._event(f"项目已保存：{target.name}", stage=self.stage)
         return str(target)
+
+    def reconcile_after_load(self) -> list[str]:
+        """Recover interrupted shots and reject stale delivered-file records."""
+        notes: list[str] = []
+        with self._state_lock:
+            for shot in self.shots:
+                if shot.status == "running":
+                    shot.status = "pending"
+                    shot.error = "上次程序退出时镜头执行中断；可安全续跑"
+                    shot.message = shot.error
+                    shot.note(shot.error)
+                    notes.append(f"{shot.display_name} 执行中断，已恢复为待执行")
+                elif shot.status == "done":
+                    ok, message, info = self.verify_output_file(shot, shot.output)
+                    if not ok:
+                        shot.status = "failed"
+                        shot.error = f"已完成镜头输出不可恢复：{message}"
+                        shot.message = shot.error
+                        shot.stale = True
+                        shot.quality["recovery_output_check"] = info
+                        shot.note(shot.error)
+                        notes.append(shot.error)
+            if self.delivery.get("verified"):
+                delivery_error = ""
+                for path in (self.delivery.get("images") or []):
+                    if not Path(str(path)).is_file():
+                        delivery_error = f"交付图片文件丢失：{path}"
+                        break
+                video = str(self.delivery.get("video") or "")
+                if not delivery_error and video:
+                    video_shot = next((s for s in self.shots if s.output == video), None)
+                    if video_shot is None:
+                        delivery_error = f"交付视频没有关联的镜头：{video}"
+                    else:
+                        ok, message, _info = self.verify_output_file(video_shot, video)
+                        if not ok:
+                            delivery_error = f"交付视频不可恢复：{message}"
+                report_path = str(self.delivery.get("report_path") or "")
+                if not delivery_error and not report_path:
+                    delivery_error = "交付状态缺少报告路径"
+                if not delivery_error:
+                    try:
+                        report = json.loads(Path(report_path).read_text("utf-8"))
+                        if report.get("delivery") != self.delivery:
+                            delivery_error = "交付报告与项目交付状态不一致"
+                    except Exception as exc:
+                        delivery_error = f"交付报告无法恢复：{type(exc).__name__}: {exc}"
+                if delivery_error:
+                    self.delivery["verified"] = False
+                    self.delivery["message"] = delivery_error
+                    self.errors.append(delivery_error)
+                    notes.append(delivery_error)
+            if notes:
+                self.recovery_notes.extend(notes)
+                self._set_stage(self._final_stage(), "项目恢复检查：" + "；".join(notes))
+        return notes
 
     @classmethod
     def load_checked(cls, path: str | Path, **kwargs: Any) -> tuple["Workbench | None", str]:
@@ -1344,6 +1686,7 @@ class Workbench:
         except Exception as exc:
             return None, f"项目内容不完整：{p}（{exc}）"
         obj.project_path = p
+        obj.reconcile_after_load()
         return obj, ""
 
     @classmethod

@@ -50,6 +50,7 @@ class WorkbenchPanel(QWidget):
         self._quality_override = None
         self.build()
         self._wire_jobs()
+        self._restore_interrupted_workbench()
 
     def build(self) -> None:
         root = QVBoxLayout(self)
@@ -297,6 +298,35 @@ class WorkbenchPanel(QWidget):
         except Exception as exc:
             note_swallowed('app/ui/workbench_panel.py:296 WorkbenchPanel._wire_jobs', exc)
 
+    def _restore_interrupted_workbench(self) -> None:
+        """Reopen the latest interrupted Workbench project without auto-running it."""
+        jobs = getattr(getattr(self.mw, "jobs", None), "jobs", [])
+        interrupted = next((job for job in reversed(jobs)
+                            if job.kind == "ai_workbench"
+                            and TS.normalize(job.status) == TS.INTERRUPTED), None)
+        if interrupted is None:
+            return
+        path = str(interrupted.payload.get("project") or "")
+        expected_id = str(interrupted.payload.get("project_id") or "")
+        if not path or not Path(path).is_file():
+            self.current_job_id = interrupted.id
+            self._notify(f"工作台任务 {interrupted.id} 已中断，但项目文件不存在：{path or '未记录'}",
+                         level="error")
+            return
+        if not self.open_project(path):
+            self.current_job_id = interrupted.id
+            return
+        if expected_id and self.bench.project_id != expected_id:
+            self.current_job_id = ""
+            self._notify(
+                f"中断任务项目 ID 不一致（任务 {expected_id} / 文件 {self.bench.project_id}）；"
+                "为避免恢复错误项目，未绑定该任务。", level="error")
+            return
+        self.current_job_id = interrupted.id
+        self.refresh()
+        self._notify(f"已恢复中断的工作台项目：{self.bench.name}；"
+                     "已完成镜头已保留，可核对后点「继续未完成」")
+
     def _current_job(self):
         jobs = getattr(self.mw, "jobs", None)
         if jobs is None or not self.current_job_id:
@@ -304,6 +334,7 @@ class WorkbenchPanel(QWidget):
         return next((j for j in jobs.jobs if j.id == self.current_job_id), None)
 
     def _on_jobs_changed(self) -> None:
+        self._sync_job_controls()
         job = self._current_job()
         if job is None:
             return
@@ -317,6 +348,25 @@ class WorkbenchPanel(QWidget):
         self.status_detail.setText(f"[{job.status}] {job.message or ''}".strip())
         if job.status in TS.TERMINAL:
             self.refresh()
+
+    def _sync_job_controls(self) -> None:
+        """Prevent UI edits from racing a worker's per-shot project checkpoints."""
+        if not hasattr(self, "btn_run"):
+            return
+        busy = self._job_busy()
+        for name in ("btn_new", "btn_open", "btn_plan", "btn_confirm", "btn_apply_shot",
+                     "btn_split", "btn_merge", "btn_exec_shot", "btn_reeval",
+                     "btn_rework", "btn_resume", "btn_replan", "btn_deliver"):
+            button = getattr(self, name, None)
+            if button is not None:
+                button.setEnabled(not busy)
+        self.name_edit.setEnabled(not busy)
+        if busy:
+            self.btn_run.setEnabled(False)
+        # Saving is safe: Workbench serializes a lock-protected snapshot. Cancel is
+        # available for queue/running jobs and is delegated to JobScheduler.
+        self.btn_save.setEnabled(self.bench is not None)
+        self.btn_cancel.setEnabled(busy)
 
     @staticmethod
     def _fmt_range(shot) -> str:
@@ -389,10 +439,28 @@ class WorkbenchPanel(QWidget):
             except Exception as exc:
                 note_swallowed('app/ui/workbench_panel.py:388 WorkbenchPanel.open_project', exc)
             return False
+        recovery_error = ""
+        if obj.recovery_notes:
+            try:
+                obj.save()
+            except WorkbenchError as exc:
+                recovery_error = str(exc)
         self.bind(obj)
         self._notify(f"已打开项目：{obj.name}（{obj.project_id}）")
+        if recovery_error:
+            self._notify(f"项目已读取但恢复状态无法保存，继续执行已锁定：{recovery_error}",
+                         level="error")
+        else:
+            jobs = getattr(getattr(self.mw, "jobs", None), "jobs", [])
+            related = next((job for job in reversed(jobs)
+                            if job.kind == "ai_workbench"
+                            and str(job.payload.get("project_id") or "") == obj.project_id
+                            and TS.normalize(job.status) == TS.INTERRUPTED), None)
+            if related is not None:
+                self.current_job_id = related.id
         if shot_id:
             self.select_shot(shot_id)
+        self._sync_job_controls()
         return True
 
     def save_project(self, path: str | Path | None = None) -> str:
@@ -723,7 +791,6 @@ class WorkbenchPanel(QWidget):
         if jobs is None:
             self._notify("任务调度器不可用", level="error")
             return None
-        self.bench.reset_cancel()
         try:
             job = submit_workbench(jobs, self.bench, shot_ids=todo,
                                    save_project=True)
@@ -734,6 +801,7 @@ class WorkbenchPanel(QWidget):
         self.bar.setValue(0)
         self.status_detail.setText(f"[{job.status}] 已加入统一任务队列（{job.id}）")
         self._notify(f"已提交任务 {job.id}：{len(todo)} 个镜头")
+        self._sync_job_controls()
         return job
 
     def cancel_task(self) -> bool:
@@ -837,6 +905,7 @@ class WorkbenchPanel(QWidget):
         self._fill_plan_info(bench, st)
         self._fill_job_status(bench)
         self._fill_report(bench)
+        self._sync_job_controls()
 
     def _fill_materials(self, bench: Workbench) -> None:
         self.ref_list.clear()
@@ -922,6 +991,10 @@ class WorkbenchPanel(QWidget):
             self.bar.setValue(int(job.progress or 0))
             self.status_detail.setText(
                 f"[{job.status}] {job.error or '任务已取消：已完成镜头保留，可点击「继续未完成」'}")
+        elif job is not None and job.status == TS.INTERRUPTED:
+            self.bar.setValue(int(job.progress or 0))
+            self.status_detail.setText(
+                f"[{job.status}] {job.message or '程序重启后恢复了项目状态；核对后可继续未完成镜头'}")
         elif st.get("stage") == "cancelled":
             self.status_detail.setText("任务已取消：已完成镜头保留，可点击「继续未完成」")
         elif bench.errors:

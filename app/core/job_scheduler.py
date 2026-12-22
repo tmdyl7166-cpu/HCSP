@@ -533,6 +533,44 @@ class JobScheduler(QObject):
 
     def _on_done(self, job_id: str, result: dict) -> None:
         job = self._find(job_id)
+        if job is not None and job.kind == "ai_workbench":
+            # Defense in depth at the queue boundary: a worker may not report
+            # DONE merely because its Python method returned. Require verified
+            # delivery, a real decodable output, and the matching report file.
+            output = str(result.get("output") or "")
+            report_path = str(result.get("report") or "")
+            try:
+                from .media import probe
+
+                output_ok = bool(output and Path(output).is_file()
+                                 and Path(output).stat().st_size > 0
+                                 and probe(output) is not None)
+            except Exception as exc:
+                output_ok = False
+                output_error = f"{type(exc).__name__}: {exc}"
+            else:
+                output_error = "文件缺失、为空或无法解码"
+            report_ok = False
+            report_error = "报告缺失或交付状态未验证"
+            if report_path:
+                try:
+                    report = json.loads(Path(report_path).read_text("utf-8"))
+                    report_ok = bool(Path(report_path).is_file()
+                                     and report.get("delivery", {}).get("verified"))
+                    if not report_ok:
+                        report_error = "报告中没有 verified=true 的最终交付状态"
+                except Exception as exc:
+                    report_error = f"报告读取/解析失败：{type(exc).__name__}: {exc}"
+            if not bool(result.get("delivered")) or not output_ok or not report_ok:
+                reasons = []
+                if not result.get("delivered"):
+                    reasons.append("工作台未报告交付校验通过")
+                if not output_ok:
+                    reasons.append(f"输出校验失败：{output_error}")
+                if not report_ok:
+                    reasons.append(report_error)
+                self._on_fail(job_id, "工作台任务拒绝标记完成：" + "；".join(reasons))
+                return
         if job:
             job.status = TS.DONE
             job.progress = 100
