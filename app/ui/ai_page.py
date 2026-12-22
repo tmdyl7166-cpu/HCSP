@@ -487,7 +487,7 @@ class AiPage(BasePage):
             btn = QPushButton(item.label)
             btn.setToolTip(f"{item.label}：{item.components_text}｜{item.note}")
             btn.setCheckable(True)
-            btn.setMinimumHeight(20)
+            btn.setFixedHeight(20)
             btn.setStyleSheet("padding: 0px 4px; font-size: 12px;")
             btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_selected(key))
@@ -936,6 +936,13 @@ class AiPage(BasePage):
         if select_layout is not None:
             select_layout.setSpacing(2)
             select_layout.invalidate()
+        select_card = getattr(self, "ai_select_card", None)
+        if select_card is not None:
+            lm = select_card.box.contentsMargins()
+            select_card.box.setContentsMargins(lm.left(), max(2, lm.top() - 4),
+                                               lm.right(), max(2, lm.bottom() - 4))
+            select_card.box.invalidate()
+            select_card.updateGeometry()
         for lay in (getattr(self, "input_lay", None), getattr(self, "ai_tab_lay", None),
                     getattr(self, "right_lay", None)):
             if lay is not None:
