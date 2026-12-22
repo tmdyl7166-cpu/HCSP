@@ -251,11 +251,13 @@ def default_analyze_target(path: str) -> dict:
     return {"ok": False, "kind": "", "error": "不支持的目标素材格式"}
 
 
-def default_executor(shot: ShotSpec, project: "Workbench") -> dict:
+def default_executor(shot: ShotSpec, project: "Workbench", cancel: Callable[[], bool] | None = None) -> dict:
     """默认执行器：传统换脸走 ``assistant.run_image / run_video``。
 
     只处理 ``swap_faces`` 能力；生成式镜头由 ``generative`` 单独处理，
     绝不在这里拿换脸冒充生成结果。
+
+    ``cancel`` 为可选回调；在执行关键步骤前检查，若返回 True 则中断当前操作。
     """
     if shot.capability != CAP_SWAP:
         return {"ok": False, "message": "默认执行器只处理传统换脸；生成式请走生成式服务"}
@@ -699,7 +701,8 @@ class Workbench:
         return bool(self._cancel)
 
     def reexecute_shot(self, shot_id: str,
-                       progress: Callable[[int, str], None] | None = None) -> ShotSpec | None:
+                       progress: Callable[[int, str], None] | None = None,
+                       cancel: Callable[[], bool] | None = None) -> ShotSpec | None:
         """单镜头重新执行（其它镜头不动）。"""
         shot = self.get_shot(shot_id)
         if shot is None:
@@ -708,7 +711,7 @@ class Workbench:
             self.confirmed = True
         self.reset_cancel()
         shot.stale = False
-        self._execute_shot(shot)
+        self._execute_shot(shot, cancel=cancel)
         if progress:
             progress(100, f"镜头 {shot.id} 执行结束：{shot.status_label}")
         self._set_stage(self._final_stage(), "单镜头重新执行结束")
@@ -761,7 +764,7 @@ class Workbench:
             params["restore"] = True
             shot.params = params
         shot.status = "pending"
-        self._execute_shot(shot)
+        self._execute_shot(shot, cancel=self.request_cancel)
         self._set_stage(self._final_stage(), "单镜头返工结束")
         return shot
 
@@ -891,7 +894,7 @@ class Workbench:
             if progress:
                 progress(int(100 * (i - 1) / total),
                          f"执行镜头 {shot.display_name}（{shot.capability_label}）")
-            self._execute_shot(shot)
+            self._execute_shot(shot, cancel=cancel)
             if progress:
                 progress(int(100 * i / total),
                          f"镜头 {shot.display_name}：{shot.status_label}"
@@ -902,14 +905,14 @@ class Workbench:
         self._set_stage(self._final_stage(), "本轮执行结束")
         return self.status()
 
-    def _execute_shot(self, shot: ShotSpec) -> None:
+    def _execute_shot(self, shot: ShotSpec, cancel: Callable[[], bool] | None = None) -> None:
         shot.status = "running"
         shot.attempts += 1
         shot.error = ""
         shot.note(f"第 {shot.attempts} 次执行（{shot.capability_label}）")
         try:
             if shot.capability == CAP_SWAP:
-                result = self._executor(shot, self) or {}
+                result = self._executor(shot, self, cancel=cancel) or {}
             else:
                 result = self._run_generative(shot)
         except Exception as exc:
@@ -954,7 +957,7 @@ class Workbench:
         params["restore"] = True
         shot.params = params
         shot.status = "pending"
-        self._execute_shot(shot)
+        self._execute_shot(shot, cancel=self.request_cancel)
 
     def replan(self, *, shot_ids: list[str] | None = None, note: str = "") -> dict:
         """失败/被阻塞镜头的重新规划：调整参数并重新排队（已完成镜头不动）。
