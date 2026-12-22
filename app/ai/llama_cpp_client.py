@@ -1157,8 +1157,12 @@ def _probe_vision(timeout: float = 120.0) -> tuple[bool, str]:
                 {"type": "image_url", "image_url": {"url": data_url_red}},
             ],
         }]
-        ok_red, msg_red = _request_chat(messages_red, max_tokens=8, temperature=0.0,
-                                        timeout=timeout)
+        msg_red = _request_chat(messages_red, max_tokens=8, temperature=0.0,
+                                timeout=timeout)
+        # 安全检查：确保返回值是 dict
+        if not isinstance(msg_red, dict):
+            _PROBE_VISION_OK = False
+            return False, f"视觉请求返回非字典结果：{type(msg_red).__name__}"
         red_result = _normalize(str(msg_red.get("content") or ""))
 
         # 第二张：纯蓝色图片
@@ -1172,8 +1176,12 @@ def _probe_vision(timeout: float = 120.0) -> tuple[bool, str]:
                 {"type": "image_url", "image_url": {"url": data_url_blue}},
             ],
         }]
-        ok_blue, msg_blue = _request_chat(messages_blue, max_tokens=8, temperature=0.0,
-                                          timeout=timeout)
+        msg_blue = _request_chat(messages_blue, max_tokens=8, temperature=0.0,
+                                 timeout=timeout)
+        # 安全检查：确保返回值是 dict
+        if not isinstance(msg_blue, dict):
+            _PROBE_VISION_OK = False
+            return False, f"视觉请求返回非字典结果：{type(msg_blue).__name__}"
         blue_result = _normalize(str(msg_blue.get("content") or ""))
 
         # 判定标准：
@@ -1918,7 +1926,7 @@ def chat_with_tools(messages: list[dict], tools: list[dict], model: str | None =
         content = _strip_reasoning(str(msg_obj.get("content") or ""))
         raw_calls = _normalize_tool_calls(msg_obj.get("tool_calls") or [])
         if raw_calls:
-            calls = _validate_tool_calls(raw_calls, specs)
+            calls, errors = _validate_tool_calls(raw_calls, specs)
             _clear_error()
             return {"content": content.strip(), "tool_calls": calls}
         parsed = _parse_tool_json(content, specs)

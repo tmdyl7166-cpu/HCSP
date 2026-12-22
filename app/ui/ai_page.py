@@ -2097,13 +2097,14 @@ class AiPage(BasePage):
             opt_txt = "无需额外优化"
         out_ok, out_msg = self._verify_output(out, res.get("kind"))
         check = ("通过" if out_ok else f"未通过：{out_msg}")
-        if out_ok and self.mw.project:
-            try:
-                self.mw.register_output(
-                    "video" if res.get("kind") == "video" else "image", out,
-                    note=f"AI智能合成工作台｜{verdict}｜输出检查通过", type_="final")
-            except Exception as exc:
-                self.log_view.appendPlainText(f"登记输出历史失败：{exc}")
+        # 始终显示输出，无论 project/scene 状态如何
+        # 由 register_output 内部逻辑决定是否也登记项目历史
+        try:
+            self.mw.register_output(
+                "video" if res.get("kind") == "video" else "image", out,
+                note=f"AI智能合成工作台｜{verdict}｜输出检查通过", type_="final")
+        except Exception as exc:
+            self.log_view.appendPlainText(f"登记输出历史失败：{exc}")
         self.res_card.show()
         self.res_text.setText(
             f"结论：{verdict}　相似度最高 {q.get('identity_best')}、平均 {q.get('identity_avg')}　"

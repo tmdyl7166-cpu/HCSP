@@ -1782,35 +1782,49 @@ class MainWindow(QMainWindow):
     def register_output(self, kind: str, path: str, note: str = "",
                         type_: str = "final", folder: str = "",
                         task_id: str = "") -> None:
+        # 1. 先显示输出（无论是否有项目/场景，只要输出路径有效就显示）
+        if path:
+            shown = self.preview.show_output(
+                str(path), "未换脸" if not self.engine.status.swap_ready and kind != "camera" else "",
+                task_id=task_id)
+            if not shown:
+                self.status_message(
+                    "结果显示失败：" + str(self.preview._output_error or "画布无法显示"))
+        else:
+            # 无输出路径时清空画布
+            self.preview.show_output("", "", task_id=task_id)
+
+        # 2. 再登记项目输出历史（仅当项目和场景都存在时才进行）
+        # 此步骤失败不应阻止最终照片显示
         prj, sc = self.project, self.scene
-        if not (prj and sc) or not path:
-            return
-        info = probe(path)
-        p = Path(path)
-        rel = ""
-        try:
-            rel = str(p.parent.relative_to(prj.outputs_dir))
-        except Exception:
-            rel = folder or ""
-        sc.outputs.append({
-            "version": f"v{len(sc.outputs) + 1:03d}",
-            "type": type_,
-            "kind": kind,
-            "name": p.name,
-            "path": str(p),
-            "resolution": f"{info.width}×{info.height}" if info else "—",
-            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "note": note,
-            "folder": rel,
-        })
-        self.mark_dirty()
-        self.refresh_all()
-        shown = self.preview.show_output(
-            str(p), "未换脸" if not self.engine.status.swap_ready and kind != "camera" else "",
-            task_id=task_id)
-        if not shown:
-            self.status_message(
-                "结果显示失败：" + str(self.preview._output_error or "画布无法显示"))
+        if prj and sc and path:
+            try:
+                info = probe(path)
+                p = Path(path)
+                rel = ""
+                try:
+                    rel = str(p.parent.relative_to(prj.outputs_dir))
+                except Exception:
+                    rel = folder or ""
+                sc.outputs.append({
+                    "version": f"v{len(sc.outputs) + 1:03d}",
+                    "type": type_,
+                    "kind": kind,
+                    "name": p.name,
+                    "path": str(p),
+                    "resolution": f"{info.width}×{info.height}" if info else "—",
+                    "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                    "note": note,
+                    "folder": rel,
+                })
+                self.mark_dirty()
+            except Exception as exc:
+                # 登记失败不影响图片显示，仅记录错误
+                note_swallowed("app/ui/main_window.py:register_output register", exc)
+
+        # 如果有项目，刷新 UI
+        if prj:
+            self.refresh_all()
 
     def preview_output(self, path: str) -> None:
         self.preview.show_output(path, "未换脸" if not self.engine.status.swap_ready else "")
