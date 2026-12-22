@@ -105,3 +105,13 @@ python -m tools.test_runner --only test_tracking_fsm
 | `selftest_api_activation.py` | 真实外部 API 密钥与网络 |
 | `selftest_chrome_vcam.py` | 浏览器 + 虚拟摄像头 + 网络 |
 | `_probe_installer_ui.py` / `_verify_w3_release.py` | 构建产物（`dist/`）与安装器实机环境 |
+
+---
+
+## 六、v6.3.2.1 测试整改补充
+
+- 修复工作台回归：`test_ai_workbench` 8 项、`test_workbench_flow` 31 项、`test_workbench_ui` 6 项、`test_security` 18 项全部通过。
+- `test_ai_workbench.py` 假执行器/假生成式服务改为写出真实临时图片/视频，匹配产品输出文件校验；未降低原有断言。
+- `test_workbench_flow.py` 补齐两/三参数执行器真实输出与首轮质量脚本；`test_security.py` 增加本地哈希不得冒充可信哈希断言。
+- `test_camera_lifecycle.py` 阻塞读取用例等待脱离线程在读取返回后退出，消除子进程退出时 QThread 崩溃（rc=-6）。
+- 最终 `test_runner --suite all`：69 项，通过 32，失败 0，错误 0，未执行 37（均为缺少模型/摄像头/Windows/外部网络前提），用例 820。

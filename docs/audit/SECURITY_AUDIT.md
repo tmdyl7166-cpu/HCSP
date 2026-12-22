@@ -60,3 +60,16 @@
 1. 未对第三方下载源做证书固定（只做系统校验 + 随包根证书 + SHA256 校验）。
 2. 外部 API 密钥仅受 DPAPI 保护（同用户可解密，属 Windows 用户级隔离）。
 3. 安装器/卸载器写注册表与删除安装目录的行为未在本环境实测（外部环境验证待办）。
+
+---
+
+## 五、v6.3.2.1 安全整改补充
+
+- `model_download._safe_target()` 在所有平台拒绝 Windows 盘符（`X:...`）与 UNC（`//...`）路径，
+  并继续拒绝 `..`、绝对路径、符号链接与目录逃逸；修复了 POSIX 上盘符路径相对化绕过问题。
+- `model_download.verify(..., require_hash=True)` 严格模式要求清单记录 `hash_source == "trusted_catalog"`；
+  仅本地下载后计算的 `download_observed` 哈希不得作为可信发布哈希通过。
+- `job_scheduler._on_done()` 补齐 `import json`，恢复工作台任务完成前的输出/报告边界校验。
+- 验证：`tools/tests/test_security.py` 18 项通过（含路径穿越、符号链接、可信哈希、本地哈希拒绝、密钥脱敏等）；
+  `tools/static_check.py` 0 error / 29 warnings。
+- 限制：真实模型发布方哈希清单、真实下载源 TLS 与 Windows 安装器/注册表边界仍需在目标环境验收。

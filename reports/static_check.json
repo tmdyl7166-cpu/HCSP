@@ -1,14 +1,13 @@
 {
-  "generated": "2026-12-22 18:11:33",
+  "generated": "2026-12-22 18:16:02",
   "files": 230,
   "lines": 70943,
   "defs": 1591,
   "imports": 1254,
   "errors": 0,
-  "warnings": 30,
+  "warnings": 29,
   "warning_codes": {
-    "swallow": 29,
-    "drive_path": 1
+    "swallow": 29
   },
   "details": [
     {
@@ -44,19 +43,6 @@
       "imports": 7,
       "defs": 84,
       "lines": 2175
-    },
-    {
-      "file": "app/core/model_download.py",
-      "errors": [],
-      "warnings": [
-        "第 453 行硬编码盘符路径"
-      ],
-      "warning_codes": {
-        "drive_path": 1
-      },
-      "imports": 7,
-      "defs": 17,
-      "lines": 491
     },
     {
       "file": "app/ui/camera_page.py",

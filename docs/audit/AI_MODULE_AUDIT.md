@@ -84,3 +84,18 @@ UI(ai_page.py)
 - `tools/tests/test_quality_loop.py`：9 项（含 `AgentOptimizeTest` 验证 `optimize_image` 契约不变）。
 - `tools/tests/test_generative.py`：6 项（默认服务诚实不可用、未知能力不返回成功、传统换脸不在生成式清单）。
 - 既有：`tools/selftest_policy.py` 14 项、`selftest_replan.py`、`selftest_retry_auto.py`（见 `reports/`）。
+
+---
+
+## 五、v6.3.2.1 工作台整改补充
+
+- `ai/workbench.py`：删除重复 `_checkpoint()`；恢复 `executor_accepts_cancel()` 与 `_cancel_predicate()`；
+  `default_executor(shot, project, cancel=None)` 支持启动前取消并返回 `cancelled=True`；
+  `_execute_shot()` 对 2/3 参数执行器按签名调用，取消结果保持 `pending`、不记失败；
+  手动返工清理遗留取消标记，自动返工沿用只读取消判据。
+- 交付校验：`verify_output_file()` 支持显式总帧数/帧率；`deliver()` 无已完成镜头时明确抛出 `WorkbenchError`；
+  最终成片复验使用全部镜头总帧数；`reconcile_after_load()` 直接校验拼接成片与报告一致性。
+- 镜头状态补充 `cancelled/interrupted/save_failed`；重载时 `running → interrupted`；历史记录包含镜头/任务/错误/输出。
+- 验证：`test_ai_workbench` 8 项、`test_workbench_flow` 31 项、`test_workbench_ui` 6 项全部通过
+  （测试替身执行器/生成式；输出文件为真实可解码临时文件）。
+- 限制：生成式本地 FLUX/Wan 仍未接入推理后端；生成式服务不可用时镜头保持 `blocked`，不回退换脸。

@@ -1,13 +1,12 @@
 # 静态检查报告
 
-- 生成时间：2026-12-22 18:11:33
+- 生成时间：2026-12-22 18:16:02
 - 扫描文件：230 个（70943 行）
 - 顶层定义：1591 个 · 导入语句：1254 条
-- 错误：0 · 警告：30
+- 错误：0 · 警告：29
 
 ## 警告分类
 
-- 硬编码盘符路径（drive_path）：1
 - except: pass 吞异常（swallow）：29
 
 ## app/ai/llama_cpp_client.py
@@ -33,9 +32,6 @@
 - 警告：第 404 行 except: pass 吞异常
 - 警告：第 899 行 except: pass 吞异常
 - 警告：第 903 行 except: pass 吞异常
-
-## app/core/model_download.py
-- 警告：第 453 行硬编码盘符路径
 
 ## app/ui/camera_page.py
 - 警告：第 853 行 except: pass 吞异常

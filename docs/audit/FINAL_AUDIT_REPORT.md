@@ -14,15 +14,15 @@
 ## 0. 报告事实（机器校验，禁止手抄）
 
 <!-- REPORT_FACTS_BEGIN -->
-- static_check_files: 226
+- static_check_files: 230
 - static_check_errors: 0
 - static_check_warnings: 29
-- test_items: 65
-- test_passed: 26
-- test_failed: 2
+- test_items: 69
+- test_passed: 32
+- test_failed: 0
 - test_error: 0
 - test_not_run: 37
-- test_cases: 741
+- test_cases: 820
 <!-- REPORT_FACTS_END -->
 
 > 以上数字由 `python -m tools.verify_reports` 与 `reports/static_check.json`、
@@ -314,3 +314,43 @@ UI 未暴露暂停/恢复/优先级；新配置项无界面控件；`planner` �
 
 **结论**：**达到 v6.3.0 源码交付标准**；安装包重建、真实设备/外部 API 验证属于外部环境待办，
 已在 `README.md`、`发布说明.md`、`docs/development/KNOWN_LIMITATIONS.md` 中明确标注。
+
+---
+
+# 第二部分：v6.3.2.1 缺陷整改与验证（2026-12-22）
+
+**基准**：当前 HEAD（v6.3.2.1，Windows CPU-only 目标环境；本次在 Linux 离屏环境验证逻辑与 Qt 界面）。
+**范围**：AI 工作台取消/交付状态、任务调度结果校验、模型路径与可信哈希、摄像头线程测试清理、报告与文档同步。
+
+## 1. 已修复缺陷
+
+| 编号 | 级别 | 位置 | 根因 | 修复与验证 |
+| --- | --- | --- | --- | --- |
+| W-1 | P0 | `app/ai/workbench.py` | 合并丢失取消契约：`default_executor` 不接受 `cancel`、注入执行器无条件传 `cancel`、缺少 `_cancel_predicate`、自动/手动返工取消语义错误 | 恢复 `executor_accepts_cancel()` 按签名兼容 2/3 参数执行器；`default_executor(..., cancel=None)` 启动引擎前取消返回 `cancelled=True`；取消结果镜头回到 `pending` 不记失败；手动返工清理遗留取消标记；自动返工只沿用只读取消判据。`test_workbench_flow.ExecutorCancelContractTest` 全部通过 |
+| W-2 | P0 | `app/ai/workbench.py` | 重复定义 `_checkpoint()`；交付最终复验错误地用首个镜头帧数校验拼接成片；无已完成镜头时交付返回“部分结果”而非明确失败；重新加载项目时把拼接成片误判为无关联镜头 | 删除重复定义；`verify_output_file()` 支持显式总帧数与帧率；`deliver()` 无已完成镜头时抛出带镜头原因的 `WorkbenchError`；`reconcile_after_load()` 直接按记录的 `frames_expected/fps` 校验交付视频。`test_workbench_flow` / `test_workbench_ui` 通过 |
+| W-3 | P1 | `app/ai/workbench.py` | 状态机缺少 `cancelled/interrupted/save_failed` 镜头状态；重载时 `running` 被直接改为 `pending`；历史记录缺少镜头 ID/错误/输出 | 新增状态标签；重载时 `running → interrupted` 并纳入待执行判定；`note()` 记录 `shot_id/task_id/error/output`；保存失败阶段统一为 `save_failed` |
+| S-1 | P0 | `app/core/model_download.py` | `_safe_target()` 在 POSIX 上不识别 Windows 盘符路径（`C:/...`）；严格校验被错误改成无条件 `bad.append` 死代码，导致可信发布哈希校验失效 | 所有平台拒绝 Windows 盘符与 UNC 路径；严格模式仅在 `hash_source == \"trusted_catalog\"` 时放行，`download_observed` 本地哈希明确拒绝。`test_security` 18 项通过 |
+| J-1 | P1 | `app/core/job_scheduler.py` | `_on_done()` 对工作台报告使用 `json.loads` 但未导入 `json`，队列边界校验必定 NameError 并把成功任务拒绝为失败 | 补充 `import json`；`test_workbench_flow.SchedulerIntegrationTest` 全部通过 |
+| C-1 | P1 | `tools/tests/test_camera_lifecycle.py` | 阻塞读取模拟线程在测试进程退出时仍运行，触发 Qt `QThread: Destroyed while thread is still running`（rc=-6） | 测试等待脱离的抓帧线程在阻塞读取返回后自行退出；`test_camera_lifecycle` 12 项通过，不再崩溃 |
+
+## 2. 测试夹具同步（不降低断言）
+
+- `tools/tests/test_ai_workbench.py` 的假执行器/假生成式服务改为在临时目录生成真实可解码图片/视频，以匹配产品新增的输出文件校验；断言保持原有完成状态、评分、返工次数与报告内容检查。
+- `tools/tests/test_workbench_flow.py` 的两参数/三参数执行器契约测试返回真实视频文件；脚本化质量结论仅作用于首轮，返工轮应通过质量。
+- `tools/tests/test_security.py` 为严格哈希通过用例补齐 `hash_source: trusted_catalog`，并新增“本地下载哈希不得当作可信发布哈希”断言。
+
+## 3. 最终验证结果
+
+- `python -m pytest tools/tests -q`：**315 passed, 3 subtests passed**。
+- `python -m tools.test_runner --suite all`：**69 项：通过 32 / 失败 0 / 错误 0 / 未执行 37**，用例 **820**，耗时约 84 秒。
+  - 37 项未执行均为客观前提不满足：缺少随包模型（多数 T2 测试）、未注册虚拟摄像头、需要 Windows/外部网络（`selftest_v623`、`selftest_api_activation`、`selftest_chrome_vcam`）。
+- `python -m tools.static_check`：**230 个文件，0 error，29 warnings**（均为既有 `except: pass` 清理路径）。
+- `python -m tools.verify_versions`：通过（APP_VERSION=6.3.2.1）。
+- `python -m tools.verify_reports --strict-tests`：通过（事实区块与生成报告一致）。
+
+## 4. 剩余限制
+
+1. 本环境为 Linux 离屏容器，未验证真实 Windows 安装器/卸载器、Windows 注册表、OBS/虚拟摄像头驱动、真实摄像头与真实 GPU 推理。
+2. 真实模型（YuNet/ArcFace/Inswapper/GFPGAN）加载与推理、本地 FLUX/Wan 生成未在本环境执行；报告中对应测试为“未执行”，不记为通过。
+3. 默认工作台执行器只能在引擎启动前响应取消；`assistant.run_image/run_video` 尚无帧级取消入口，已在代码注释与文档中如实说明。
+4. 37 项未执行测试保持未执行状态，需在具备模型/摄像头/Windows/外部 API 的验收环境单独执行并记录证据。

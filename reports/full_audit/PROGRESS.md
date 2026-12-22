@@ -163,3 +163,10 @@
 - 实际测试：完整 `tools.tests.test_video_task` 初次 19 项中有一项新增测试因测试自身漏导入 `time` 报错；已修复测试依赖后 19 项通过。随后新增音频 fallback 覆盖，其首测发现 helper 固定 `keep_audio=False` 导致 duplicate kwargs，修复测试 helper 后该新增用例单独通过；需重跑完整文件确认总计 22 项。
 - 真实/Mock 边界：测试用本地合成 64×64 视频实际走本机 CPU 编码/解码路径；invalid temp 和编码器启动错误用受控 mock，仅验证分支逻辑，不代表真实故障设备行为。未使用用户素材或真实音轨。
 - 遗留：真实大视频、复杂变帧率/多音轨/编码器故障环境未验证；音轨 mux 成功路径需有真实带音轨素材验证，当前样本无真实音轨。
+
+### v6.3.2.1 工作台、调度与模型路径整改（本轮完成）
+
+- 修复 AI 工作台取消契约丢失、重复 `_checkpoint`、交付成片复验帧数错误、无已完成镜头交付未明确失败、重载误判拼接成片无关联镜头；补充 `cancelled/interrupted/save_failed` 状态与历史字段。
+- 修复 `job_scheduler` 工作台完成校验缺少 `import json`；修复 `model_download._safe_target()` POSIX 盘符路径绕过与严格可信哈希校验死代码；修复摄像头阻塞读取测试退出崩溃。
+- 实际验证：`python -m pytest tools/tests -q`（315 passed）；`python -m tools.test_runner --suite all`（69 项：通过 32 / 失败 0 / 未执行 37，用例 820）；`python -m tools.static_check`（230 文件，0 error，29 warnings）；`verify_versions` 与 `verify_reports --strict-tests` 通过。
+- 未完成/外部限制：真实 Windows 安装器与注册表、真实摄像头/OBS、真实模型推理与本地 FLUX/Wan 生成不在本环境验证范围；37 项未执行测试保持未执行。

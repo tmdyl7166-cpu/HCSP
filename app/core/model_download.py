@@ -450,8 +450,8 @@ def _file_target(key: str, rel: str) -> Path:
 def _safe_target(root: Path, rel: str) -> Path:
     """解析目录内文件目标，拒绝绝对路径、穿越路径和经链接逃逸的目标。"""
     raw = str(rel).replace("\\", "/")
-    # Reject Windows drive / UNC forms on every platform: Path("C:/x").is_absolute()
-    # is False on POSIX, which would otherwise let a Windows absolute path through.
+    # Reject Windows drive / UNC forms on every platform: is_absolute() is False
+    # for a Windows drive path on POSIX, which would otherwise let it through.
     is_windows_drive = len(raw) >= 2 and raw[0].isalpha() and raw[1] == ":"
     if is_windows_drive or raw.startswith("//"):
         raise ValueError("只允许模型目录内的相对路径")
