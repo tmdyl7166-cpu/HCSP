@@ -25,7 +25,7 @@ from ..ai import llama_cpp_client
 from ..core import ai_presets, hardware, image_ai, model_download, models
 from ..core.settings import settings
 from .common import Pill, label
-from .model_download_dialog import start_analysis_install, start_local_model_download
+from .model_download_dialog import start_local_model_download
 from ..core.error_log import note_swallowed
 
 
@@ -59,15 +59,43 @@ class _PullWorker(QThread):
 
     def run(self) -> None:
         try:
-            ok, msg = llama_cpp_client.pull_model(
-                self.model, self.base,
+            # v6.3.2.1：完整安装（运行时 → 主模型 → mmproj → 本地服务 → 文字/视觉探针）
+            ok, msg = llama_cpp_client.ensure_installed(
                 progress=lambda text, pct, done, total:
                     self.progress.emit(text, pct, done, total),
-                cancel=self._cancel.is_set,
-                expected_gb=self.expected_gb)
+                cancel=self._cancel.is_set)
             self.done.emit(bool(ok), str(msg))
         except Exception as exc:
             self.done.emit(False, f"安装失败：{exc}")
+
+
+class _StatusWorker(QThread):
+    """后台线程检测基础分析 AI 真实状态（不阻塞模型中心界面）。"""
+
+    done = Signal(dict)
+
+    def __init__(self, probe: bool = True, parent=None):
+        super().__init__(parent)
+        self.probe = bool(probe)
+
+    def run(self) -> None:
+        try:
+            status = llama_cpp_client.get_status(probe_inference=self.probe)
+            self.done.emit(dict(status))
+        except Exception as exc:
+            self.done.emit({
+                "runtime_installed": False,
+                "runtime_version": "",
+                "model_file_exists": False,
+                "model_integrity": False,
+                "mmproj_exists": False,
+                "mmproj_integrity": False,
+                "server_running": False,
+                "text_inference_ready": False,
+                "vision_inference_ready": False,
+                "last_error": f"状态检测失败：{exc}",
+                "probed": False,
+            })
 
 
 class ModelCenterDialog(QDialog):
@@ -85,6 +113,8 @@ class ModelCenterDialog(QDialog):
         self.resize(w, h)
         self._worker = None
         self._pull_worker = None
+        self._status_worker: _StatusWorker | None = None
+        self._status: dict = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 14)
         lay.setSpacing(10)
@@ -170,8 +200,12 @@ class ModelCenterDialog(QDialog):
         self.btn_use_preset = QPushButton("测试连接")
         self.btn_use_preset.setObjectName("Ghost")
         self.btn_use_preset.clicked.connect(self._test_local)
+        self.btn_refresh_analysis = QPushButton("刷新 AI 状态")
+        self.btn_refresh_analysis.setObjectName("Ghost")
+        self.btn_refresh_analysis.clicked.connect(self._refresh_status)
         actions.addWidget(self.btn_install_preset)
         actions.addWidget(self.btn_use_preset)
+        actions.addWidget(self.btn_refresh_analysis)
         actions.addStretch(1)
         lf.addRow(actions)
         self.preset_note = label(
@@ -287,94 +321,87 @@ class ModelCenterDialog(QDialog):
         return w
 
     # ------------------------------------------------------------------
-    
-    def _get_model_status(self) -> dict:
-        """获取基础分析 AI 的详细状态字典。
-        
-        返回的字典包含以下键:
-        - "model_file": 文件是否存在
-        - "integrity": SHA256 + GGUF 头完整性
-        - "llama_cpp": llama-cpp-python 是否可用
-        - "loading": 模型是否正在加载/缓存
-        - "text_inference": 文本推理是否可用
-        - "vision_inference": 视觉推理是否可用
-        """
-        from ..ai import llama_cpp_client
-        from ..core import ai_presets
-        
-        result = {
-            "model_file": QWEN3_VL_2B_PATH.exists(),
-            "integrity": False,
-            "llama_cpp": _LLAMA_CPP_AVAILABLE,
-            "loading": False,
-            "text_inference": False,
-            "vision_inference": False,
-        }
-        
-        # 检查文件完整性
-        if result["model_file"]:
-            ok, _ = llama_cpp_client._verify_downloaded_file(
-                QWEN3_VL_2B_PATH, QWEN3_VL_2B_EXPECTED_SIZE, QWEN3_VL_2B_SHA256)
-            result["integrity"] = ok
-        
-        # 检查 llama-cpp 可用性
-        result["llama_cpp"] = _LLAMA_CPP_AVAILABLE
-        
-        # 检查文本推理能力
-        if _LLAMA_CPP_AVAILABLE and QWEN3_VL_2B_PATH.exists() and result["integrity"]:
-            try:
-                # 快速测试 - 不缓存实例
-                import llama_cpp
-                llm = llama_cpp.Llama(
-                    str(QWEN3_VL_2B_PATH), n_ctx=32, n_threads=_llm_threads(), verbose=False)
-                res = llm("test", max_tokens=1, temperature=0.0, echo=False)
-                result["text_inference"] = True
-                # 释放实例
-                del llm
-            except Exception:
-                pass
-        
-        # 视觉推理目前不可用（mmproj 未实现）
-        # 直到官方 Python binding 支持真正的图片输入
-        result["vision_inference"] = False
-        
-        return result
+    # 基础分析 AI 状态：全部来自 llama_cpp_client 公开状态接口（后台线程检测）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _ai_installed(status: dict | None) -> bool:
+        s = status or {}
+        return bool(s.get("runtime_installed") and s.get("model_integrity")
+                    and s.get("mmproj_integrity"))
 
-def _load(self) -> None:
+    def _refresh_status(self, *_args) -> None:
+        """后台线程刷新真实状态，避免打开模型中心时界面卡死。"""
+        if self._status_worker is not None and self._status_worker.isRunning():
+            return
+        self.status_pill.set_kind("info", "检测中…")
+        self.status_hint.setText("正在检测 llama.cpp 运行时、主模型、视觉投影与本地推理服务…")
+        worker = _StatusWorker(probe=True, parent=self)
+        worker.done.connect(self._on_status)
+        self._status_worker = worker
+        worker.start()
+
+    def _on_status(self, status: dict) -> None:
+        self._status = dict(status or {})
+        self._status_worker = None
+        self._apply_status(self._status)
+        self._refresh_local_preset()
+
+    def _apply_status(self, status: dict) -> None:
+        s = status or {}
+        rt_ok = bool(s.get("runtime_installed"))
+        model_exists = bool(s.get("model_file_exists"))
+        model_ok = bool(s.get("model_integrity"))
+        mm_exists = bool(s.get("mmproj_exists"))
+        mm_ok = bool(s.get("mmproj_integrity"))
+        srv = bool(s.get("server_running"))
+        text_ok = bool(s.get("text_inference_ready"))
+        vision_ok = bool(s.get("vision_inference_ready"))
+        probed = bool(s.get("probed"))
+        if not rt_ok:
+            kind, title = "err", "缺少运行时"
+            hint = str(s.get("runtime_error") or "未安装 llama.cpp CPU 运行时")
+            hint += "；点击「安装并使用」自动下载并校验"
+        elif not model_exists:
+            kind, title = "err", "未下载"
+            hint = "主模型文件不存在，点击「安装并使用」自动下载并校验"
+        elif not model_ok:
+            kind, title = "err", "主模型校验失败"
+            hint = str(s.get("model_error") or "主模型文件损坏或不完整")
+        elif not mm_exists:
+            kind, title = "err", "缺少视觉投影"
+            hint = ("缺少 mmproj 视觉投影模型，无法做图片分析；"
+                    "点击「安装并使用」补齐")
+        elif not mm_ok:
+            kind, title = "err", "视觉投影校验失败"
+            hint = str(s.get("mmproj_error") or "mmproj 文件损坏或不完整")
+        elif not srv:
+            kind, title = "warn", "服务未启动"
+            hint = "组件已安装，但本地推理服务未运行；点击「测试连接」启动并验证"
+        elif not text_ok:
+            kind = "warn"
+            title = "文字推理不可用" if probed else "文字推理未验证"
+            hint = "点击「测试连接」用真实推理验证；若仍失败请查看下方原因"
+        elif not vision_ok:
+            kind = "warn"
+            title = "视觉推理不可用" if probed else "视觉推理未验证"
+            hint = "视觉推理尚未成功，暂不显示为就绪；点击「测试连接」验证"
+        else:
+            kind, title = "ok", "已就绪"
+            hint = "llama.cpp 运行时、主模型、视觉投影与本地推理（文字+图片）均已验证"
+        last_error = str(s.get("last_error") or "").strip()
+        if last_error:
+            hint = f"{hint}\n原因：{last_error}"
+        self.status_pill.set_kind(kind, title)
+        self.status_pill.setToolTip(hint)
+        self.status_hint.setText(hint)
+
+    def _load(self) -> None:
         # 硬件画像
         p = hardware.detect()
         self.hw_title.setText(p.summary)
         self.hw_pill.set_kind("ok" if p.tier == "high" else "warn", p.tier_label)
         rec = hardware.recommendation(bool(image_ai.is_api_activated("YL3API")))
         self.hw_detail.setText(rec.detail)
-        # 基础分析 AI 详细状态
-        status = self._get_model_status()
-        
-        # 根据状态确示 Pill kind 和 text
-        if not status["llama_cpp"]:
-            pill_kind = "err"
-            pill_text = "缺少运行时"
-            hint = "请安装 llama-cpp-python" if not status["model_file"] else "模型文件完整但运行时缺失"
-        elif not status["model_file"]:
-            pill_kind = "err"
-            pill_text = "未下载"
-            hint = "模型文件不存在，将在首次启动时自动下载"
-        elif not status["integrity"]:
-            pill_kind = "err"
-            pill_text = "校验失败"
-            hint = "模型文件损坏或不完整"
-        elif not status["text_inference"]:
-            pill_kind = "warn"
-            pill_text = "文字分析不可用"
-            hint = "模型文件完整但推理测试失败（可能内存不足或格式不支持）"
-        else:
-            pill_kind = "ok"
-            pill_text = "已就绪"
-            hint = "llama.cpp 本地推理就绪"
-        
-        self.status_pill.set_kind(pill_kind, pill_text)
-        self.status_pill.setToolTip(hint)
-        self.status_hint.setText(hint)
         stored_model = str(settings.get("ai_analysis_model", "qwen3-vl-2b") or "qwen3-vl-2b")
         self.local_model.clear()
         self.local_model.addItem(stored_model)
@@ -382,7 +409,8 @@ def _load(self) -> None:
         self._refresh_local_preset()
         self._refresh_image_ai_rows()
         self._load_images()
-
+        # 真实状态放到后台线程检测（不阻塞界面）
+        self._refresh_status()
     def _refresh_image_ai_rows(self) -> None:
         for key, info in image_ai.api_status().items():
             row = self.api_rows.get(key)
@@ -436,8 +464,8 @@ def _load(self) -> None:
         preset = self._selected_preset()
         if not preset:
             return
-        names = llama_cpp_client.list_models(base=self.local_base.text().strip())
-        is_installed = ai_presets.installed(preset.tag, names)
+        # 安装判定以真实状态为准：运行时 + 主模型 + mmproj 全部完整才算安装
+        is_installed = self._ai_installed(self._status)
         assessment = ai_presets.assess(
             preset, profile=hardware.detect(), free_gb=ai_presets.free_disk_gb(),
             is_installed=is_installed)
@@ -476,8 +504,7 @@ def _load(self) -> None:
         preset = self._selected_preset()
         if not preset:
             return
-        names = llama_cpp_client.list_models(base=self.local_base.text().strip())
-        is_installed = ai_presets.installed(preset.tag, names)
+        is_installed = self._ai_installed(self._status)
         if is_installed:
             self._test_local()
             return
@@ -542,8 +569,12 @@ def _load(self) -> None:
             self.preset_pill.set_kind("warn", "安装未完成")
             self.status_hint.setText(msg)
             QMessageBox.warning(self, "安装未完成", msg)
-        self._refresh_local_preset()
+        # 安装结束后重新检测真实状态并刷新 AI 页，避免状态停留在旧值
         self._load()
+        try:
+            self.mw.page_ai.refresh()
+        except Exception as exc:
+            note_swallowed('app/ui/model_center.py:_on_pull_done', exc)
 
     # ---- 作图 AI：API 密钥激活 / 本地模型下载 / 基础分析 AI 测试 ----
     def _activate_api(self, key: str) -> None:
@@ -610,6 +641,7 @@ def _load(self) -> None:
         self.status_pill.setToolTip(msg)
         self.status_hint.setText(msg)
         QMessageBox.information(self, "基础分析 AI 测试", msg)
+        self._refresh_status()
 
     def _open_model_settings(self) -> None:
         self.mw.navigate("settings")
@@ -620,6 +652,13 @@ def _load(self) -> None:
             try:
                 self._pull_worker.done.disconnect(self._on_pull_done)
             except Exception as exc:
-                note_swallowed('app/ui/model_center.py:545 ModelCenterDialog.reject', exc)
+                note_swallowed('app/ui/model_center.py:reject', exc)
             self._pull_worker.cancel()
+        worker = self._status_worker
+        if worker is not None and worker.isRunning():
+            try:
+                worker.done.disconnect(self._on_status)
+            except Exception:
+                pass
+            worker.wait(2000)
         super().reject()

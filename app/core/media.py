@@ -25,17 +25,105 @@ def imread_unicode(path: str | Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarra
         return None
 
 
+class MediaWriteError(RuntimeError):
+    """图片写入/校验失败；``reason`` 为可识别的错误类型。"""
+
+    def __init__(self, message: str, reason: str = "write_failed"):
+        super().__init__(message)
+        self.reason = reason
+
+
 def imwrite_unicode(path: str | Path, image: np.ndarray, quality: int | None = None) -> bool:
+    """统一的中文路径图片写入（不校验写后文件，需要严格校验用 write_image_verified）。"""
     try:
-        ext = Path(path).suffix or ".jpg"
+        p = Path(path)
+        if p.parent and not p.parent.exists():
+            p.parent.mkdir(parents=True, exist_ok=True)
+        ext = p.suffix or ".jpg"
+        if image is None or getattr(image, "size", 0) == 0:
+            return False
         params = [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)] if quality else []
         ok, buf = cv2.imencode(ext, image, params)
         if not ok:
             return False
-        buf.tofile(str(path))
+        buf.tofile(str(p))
         return True
     except Exception:
         return False
+
+
+def write_image_verified(path: str | Path, image: np.ndarray,
+                         quality: int | None = None) -> Path:
+    """写入图片并做真实校验：目录创建 → 编码 → 落盘 → 大小>0 → 重新解码。
+
+    任何一步失败都抛出 :class:`MediaWriteError`（含明确 reason），
+    不把 ``cv2.imencode`` 成功当作文件写入成功。兼容 Windows 中文路径。
+    """
+    p = Path(path)
+    if image is None or getattr(image, "size", 0) == 0:
+        raise MediaWriteError(f"没有可写入的图片数据：{p}", "empty_image")
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise MediaWriteError(f"无法创建输出目录 {p.parent}：{exc}", "permission") from exc
+    ext = p.suffix or ".jpg"
+    params = [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)] if quality and ext.lower() in (
+        ".jpg", ".jpeg") else []
+    try:
+        ok, buf = cv2.imencode(ext, image, params)
+    except Exception as exc:
+        raise MediaWriteError(f"图片编码失败（{ext}）：{exc}", "encode_failed") from exc
+    if not ok or buf is None or buf.size == 0:
+        raise MediaWriteError(f"图片编码失败（{ext}）：编码结果为空", "encode_failed")
+    try:
+        buf.tofile(str(p))
+    except PermissionError as exc:
+        raise MediaWriteError(f"输出目录无写权限：{p.parent}（{exc}）", "permission") from exc
+    except OSError as exc:
+        raise MediaWriteError(f"图片写入磁盘失败：{p}（{exc}）", "write_failed") from exc
+    try:
+        if not p.is_file():
+            raise MediaWriteError(f"写入后文件不存在：{p}", "missing")
+        size = p.stat().st_size
+    except MediaWriteError:
+        raise
+    except OSError as exc:
+        raise MediaWriteError(f"写入后无法检查文件：{p}（{exc}）", "permission") from exc
+    if size <= 0:
+        raise MediaWriteError(f"写入后文件为空（0 字节）：{p}", "empty")
+    decoded = imread_unicode(p, cv2.IMREAD_UNCHANGED)
+    if decoded is None or getattr(decoded, "size", 0) == 0:
+        raise MediaWriteError(f"写入后重新解码失败，文件已损坏：{p}", "decode_failed")
+    return p
+
+
+def verify_image_file(path: str | Path) -> tuple[bool, str, str]:
+    """校验一个已存在的图片文件；返回 (是否可用, 中文原因, 错误类型)。
+
+    错误类型：``ok / missing / empty / permission / format``。
+    """
+    p = Path(path)
+    try:
+        if not p.exists():
+            return False, f"路径不存在：{p}", "missing"
+        if p.is_dir():
+            return False, f"路径是目录而不是图片：{p}", "format"
+        if not os.access(str(p), os.R_OK):
+            return False, f"权限错误：无法读取 {p}", "permission"
+        size = p.stat().st_size
+    except PermissionError as exc:
+        return False, f"权限错误：无法访问 {p}（{exc}）", "permission"
+    except OSError as exc:
+        return False, f"无法访问文件 {p}：{exc}", "permission"
+    if size <= 0:
+        return False, f"文件为空（0 字节）：{p}", "empty"
+    try:
+        img = imread_unicode(p, cv2.IMREAD_UNCHANGED)
+    except Exception as exc:
+        return False, f"图片解码异常：{exc}", "format"
+    if img is None or getattr(img, "size", 0) == 0:
+        return False, f"图片无法解码（格式错误或文件损坏）：{p}", "format"
+    return True, f"{img.shape[1]}×{img.shape[0]}", "ok"
 
 
 @dataclass

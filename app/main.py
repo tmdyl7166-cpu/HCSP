@@ -9,7 +9,7 @@ import time
 
 os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
@@ -274,17 +274,34 @@ def main() -> int:
 
     QTimer.singleShot(8000, _stage_artifacts_clean)
 
-    # v6.0.0：首次启动自动安装基础分析 AI（llama.cpp + Qwen3-VL-2B）。
-    # 放到 12 秒后并在后台线程执行：下载失败不影响启动，设置页可重试。
+    # v6.3.2.1：首次启动自动检查/安装基础分析 AI。
+    # 检查运行时 → 主模型 → mmproj → 本地推理服务 → 文字探针 → 图片视觉探针；
+    # 下载与推理全部在后台线程执行，失败不影响主界面启动与使用。
+    class _AiInstallBridge(QObject):
+        done = Signal(bool, str)
+
+    _ai_bridge = _AiInstallBridge()
+
+    def _on_ai_install_done(ok: bool, msg: str) -> None:
+        log(f"基础分析 AI 自动安装：{msg}")
+        try:
+            win.page_ai.refresh()
+        except Exception as exc:
+            note_swallowed("app/main.py:_on_ai_install_done", exc)
+        try:
+            page_settings = getattr(win, "page_settings", None)
+            if page_settings is not None:
+                page_settings.refresh()
+        except Exception as exc:
+            note_swallowed("app/main.py:_on_ai_install_done", exc)
+
+    _ai_bridge.done.connect(_on_ai_install_done)
+
     def _stage_ai_auto_install() -> None:
         if shot_mode:
             return
         try:
             if not settings.get("ai_analysis_auto_install", True):
-                return
-            from app.ai import llama_cpp_client
-            ok, msg = llama_cpp_client.available()
-            if ok:
                 return
         except Exception:
             return
@@ -292,10 +309,28 @@ def main() -> int:
         def work() -> None:
             try:
                 from app.ai import llama_cpp_client
-                ok, msg = llama_cpp_client.ensure_installed()
-                log(f"基础分析 AI 自动安装：{msg}")
+                # 只有全部组件齐全、服务运行且文字+图片推理都验证通过才算完整就绪
+                status = llama_cpp_client.get_status(
+                    verify_hash=True, check_server=True, probe_inference=True)
+                complete = bool(
+                    status.get("runtime_installed")
+                    and status.get("model_file_exists") and status.get("model_integrity")
+                    and status.get("mmproj_exists") and status.get("mmproj_integrity")
+                    and status.get("server_running")
+                    and status.get("text_inference_ready")
+                    and status.get("vision_inference_ready")
+                )
+                if complete:
+                    _ai_bridge.done.emit(
+                        True, "基础分析 AI 已完整安装并通过文字与图片推理验证")
+                    return
+                ok, msg = llama_cpp_client.ensure_installed(
+                    progress=lambda text, pct, done, total:
+                        log(f"基础分析 AI 安装 {pct:.0f}%：{text}"))
+                _ai_bridge.done.emit(bool(ok), str(msg))
             except Exception as exc:
                 log(f"基础分析 AI 自动安装失败：{exc}")
+                _ai_bridge.done.emit(False, f"基础分析 AI 自动安装失败：{exc}")
 
         threading.Thread(target=work, name="ai-auto-install", daemon=True).start()
 
@@ -313,8 +348,14 @@ def main() -> int:
     try:
         return app.exec()
     finally:
-        # 退出清理：先释放单实例命名管道，再清理中间产物，最后强制冲刷设置
+        # 退出清理：先释放单实例命名管道，再回收本地推理服务进程，最后清理中间产物
         _release_single_instance()
+        try:
+            # 关闭程序后不留下孤立的 llama-server 后台进程
+            from app.ai import llama_cpp_client
+            llama_cpp_client.shutdown()
+        except Exception as exc:
+            note_swallowed("app/main.py:main.shutdown_ai_service", exc)
         try:
             if settings.get("artifacts_clean_on_exit", True) and not shot_mode:
                 from app.core import cache

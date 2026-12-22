@@ -449,11 +449,17 @@ def _artifact_dir(out_dir: str, stamp: str) -> str:
 
 
 def _save_image(path: str, img: np.ndarray, quality: int = 95) -> str:
-    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
-    if not ok:
-        raise RuntimeError(f"图片写不出去：{path}")
-    buf.tofile(path)
-    return path
+    """统一走 core.media 的 Unicode 路径写入 + 写后校验，兼容 Windows 中文路径。
+
+    写入失败会抛出带原因的 RuntimeError；不再只根据 cv2.imencode() 成功
+    就认定文件写入成功。
+    """
+    from ..core.media import write_image_verified
+    try:
+        saved = write_image_verified(path, img, quality=quality)
+    except Exception as exc:
+        raise RuntimeError(f"图片写不出去：{path}（{exc}）") from exc
+    return str(saved)
 
 
 def _retry_action(q: dict) -> str:

@@ -13,9 +13,9 @@ from typing import Any
 import cv2
 from PySide6.QtCore import QThread, Signal
 
-from .media import imread_unicode, imwrite_unicode, probe
+from .media import imread_unicode, imwrite_unicode, probe, write_image_verified
 from .paths import APP_ROOT, LOGS_DIR
-from . import audio, video_write
+from . import audio, result_log, video_write
 from ..pipeline.video_task import (
     RESUME_PARAM_KEYS,
     STAGE_AUDIO,
@@ -144,6 +144,8 @@ class _Worker(QThread):
                 return
             self.done.emit(self.job.id, result)
         except Exception as exc:
+            result_log.log_stage(self.job.id, "synthesis_finished",
+                                 status="failed", error=str(exc))
             log_note = ""
             try:
                 LOGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -159,6 +161,11 @@ class _Worker(QThread):
         p = self.job.payload
         src = p["target"]
         out_path = Path(p["out"])
+        task_id = str(self.job.id or "")
+        result_log.log_stage(task_id, "task_started", output_path=str(out_path),
+                             status="started")
+        result_log.log_stage(task_id, "synthesis_started", output_path=str(out_path),
+                             status="running")
         img = imread_unicode(src)
         if img is None:
             raise RuntimeError("无法读取目标图片")
@@ -181,11 +188,16 @@ class _Worker(QThread):
                              interpolation=cv2.INTER_AREA)
         self.tick.emit(self.job.id, 55, "编码输出")
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        ok = imwrite_unicode(out_path, img, quality=self.opts.quality)
-        if not ok:
-            raise RuntimeError("写入输出图片失败")
+        try:
+            saved = write_image_verified(out_path, img, quality=self.opts.quality)
+        except Exception as exc:
+            raise RuntimeError(f"写入输出图片失败：{exc}") from exc
+        result_log.log_stage(task_id, "synthesis_finished", output_path=str(saved),
+                             file_size=saved.stat().st_size,
+                             width=int(img.shape[1]), height=int(img.shape[0]),
+                             status="ok")
         self.tick.emit(self.job.id, 100, "完成")
-        return {"output": str(out_path), "kind": "image",
+        return {"output": str(saved), "kind": "image",
                 "sizes": f"{img.shape[1]}×{img.shape[0]}", "swap": bool(swap_note),
                 "note": swap_note or ("直通输出：画面未做替换" if self.opts.label_note else "")}
 

@@ -18,10 +18,10 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDoubleSpinBox,
                                QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from ..ai import assistant, llama_cpp_client as ollama_client
-from ..core import image_ai, model_download, models
+from ..core import image_ai, model_download, models, result_log
 from ..core.faces import FaceDetector, headshot_from_image
 from ..core.jobs import JobOptions
-from ..core.media import imread_unicode, make_thumbnail
+from ..core.media import imread_unicode, make_thumbnail, verify_image_file
 from ..core.paths import OUTPUTS_DIR, TEMP_DIR, display_text
 from ..core.settings import settings
 from ..core.support import button_guard, require_model_ready
@@ -86,7 +86,8 @@ class _Worker(QThread):
     def __init__(self, source: str, target: str, request: str, out_dir: str,
                  use_ai: bool, person_thumbs: dict[int, str] | None = None, parent=None,
                  force_restore: bool = False, quality_mode: str = "sample",
-                 plan_override: dict | None = None, max_replans: int = 2):
+                 plan_override: dict | None = None, max_replans: int = 2,
+                 task_id: str = ""):
         super().__init__(parent)
         self.source, self.target, self.request = source, target, request
         self.out_dir, self.use_ai = out_dir, use_ai
@@ -95,6 +96,7 @@ class _Worker(QThread):
         self.quality_mode = quality_mode
         self.plan_override = plan_override
         self.max_replans = max_replans
+        self.task_id = str(task_id or "") or result_log.new_task_id("ai_synth")
         self._cancel = False
 
     def cancel(self) -> None:
@@ -102,6 +104,9 @@ class _Worker(QThread):
         self._cancel = True
 
     def run(self) -> None:  # noqa: D401
+        task_id = self.task_id
+        result_log.log_stage(task_id, "task_started", status="started")
+        result_log.log_stage(task_id, "synthesis_started", status="running")
         try:
             def cb(p, m):
                 if self._cancel:
@@ -121,13 +126,23 @@ class _Worker(QThread):
                                           person_thumbs=self.person_thumbs,
                                           plan_override=self.plan_override,
                                           max_replans=self.max_replans)
+            res = dict(res or {})
+            res["task_id"] = task_id
+            out = str(res.get("output") or "")
+            result_log.log_stage(task_id, "synthesis_finished",
+                                 output_path=out, status="ok" if out else "no_output",
+                                 error="" if out else "合成函数未返回输出路径")
             if self._cancel:
                 self.failed.emit("任务已取消（当前推理步骤已结束）")
             else:
                 self.done.emit(res)
         except assistant.Cancelled:
+            result_log.log_stage(task_id, "synthesis_finished", status="cancelled",
+                                 error="任务已取消（用户请求）")
             self.failed.emit("任务已取消（用户请求）")
         except Exception as exc:  # 插件抛错统一回传中文
+            result_log.log_stage(task_id, "synthesis_finished", status="failed",
+                                 error=str(exc))
             self.failed.emit(str(exc))
 
 
@@ -163,21 +178,33 @@ class _OptWorker(QThread):
     failed = Signal(str)
 
     def __init__(self, path: str, *, source_path: str = "", goal: str = "",
-                 out_dir: str = "", use_ai: bool = True, parent=None) -> None:
+                 out_dir: str = "", use_ai: bool = True, parent=None,
+                 task_id: str = "") -> None:
         super().__init__(parent)
         self.path = path
         self.source_path = source_path
         self.goal = goal
         self.out_dir = out_dir
         self.use_ai = use_ai
+        self.task_id = str(task_id or "") or result_log.new_task_id("enhance")
 
     def run(self) -> None:
+        task_id = self.task_id
+        result_log.log_stage(task_id, "task_started", output_path=self.path, status="started")
+        result_log.log_stage(task_id, "synthesis_started", output_path=self.path, status="running")
         try:
-            self.done.emit(assistant.optimize_output(
+            res = dict(assistant.optimize_output(
                 self.path, source_path=self.source_path, goal=self.goal,
                 out_dir=self.out_dir, use_ai=self.use_ai,
-                progress=lambda p, m: self.progress.emit(int(p), str(m))))
+                progress=lambda p, m: self.progress.emit(int(p), str(m))) or {})
+            res["task_id"] = task_id
+            out = str(res.get("output") or "")
+            result_log.log_stage(task_id, "synthesis_finished", output_path=out,
+                                 status="ok" if out else "no_output")
+            self.done.emit(res)
         except Exception as exc:
+            result_log.log_stage(task_id, "synthesis_finished", status="failed",
+                                 error=str(exc))
             self.failed.emit(str(exc))
 
 
@@ -259,20 +286,31 @@ class _ApiGenWorker(QThread):
     done = Signal(bool, str)
     failed = Signal(str)
 
-    def __init__(self, key: str, prompt: str, out_dir: str, parent=None):
+    def __init__(self, key: str, prompt: str, out_dir: str, parent=None,
+                 task_id: str = ""):
         super().__init__(parent)
         self.key = key
         self.prompt = prompt
         self.out_dir = out_dir
+        self.task_id = str(task_id or "") or result_log.new_task_id("api_gen")
 
     def run(self) -> None:
+        task_id = self.task_id
+        result_log.log_stage(task_id, "task_started", status="started")
+        result_log.log_stage(task_id, "synthesis_started", status="running")
         try:
             ok, msg = image_ai.generate_api(self.key, self.prompt, self.out_dir)
+            result_log.log_stage(task_id, "synthesis_finished",
+                                 output_path=str(msg) if ok else "",
+                                 status="ok" if ok else "failed",
+                                 error="" if ok else str(msg))
             if ok:
                 self.done.emit(True, str(msg))
             else:
                 self.done.emit(False, str(msg))
         except Exception as exc:
+            result_log.log_stage(task_id, "synthesis_finished", status="failed",
+                                 error=str(exc))
             self.failed.emit(str(exc))
 
 
@@ -757,6 +795,7 @@ class AiPage(BasePage):
         # ---- 运行态初始化（只能执行一次；以前误放在 resizeEvent 里会重置任务状态）----
         self._sync_ai_btn(True)
         self._result: dict = {}
+        self._task_id = ""
         self._face_detector = None
         self._media_cache: dict = {}
         self._worker: _Worker | None = None
@@ -1617,27 +1656,40 @@ class AiPage(BasePage):
         self.btn_cancel.setEnabled(False)
         self.status.setText(f"正在调用 {api.label if api else key} 生成……")
         self.log_view.appendPlainText(f"作图 AI：{api.label if api else key}（{api.provider if api else ''} 接口）")
-        self._api_worker = _ApiGenWorker(key, text, str(OUTPUTS_DIR), self)
+        self._task_id = result_log.new_task_id("api_gen")
+        self._api_worker = _ApiGenWorker(key, text, str(OUTPUTS_DIR), self,
+                                         task_id=self._task_id)
         self._api_worker.done.connect(self._on_api_done)
         self._api_worker.failed.connect(self._on_api_failed)
         self._api_worker.start()
 
     def _on_api_done(self, ok: bool, msg: str) -> None:
+        task_id = str(getattr(self, "_task_id", "") or "")
         self._api_worker = None
         self._lock_inputs(False)
         self.btn_run.setEnabled(True)
         if not ok:
             self._on_api_failed(msg)
             return
-        out = msg
+        out = str(msg or "").strip()
+        out_ok, out_msg, err_kind = self._verify_output_ex(out, "image")
+        if not out_ok:
+            # 禁止只返回成功消息而不返回真实输出文件
+            result_log.log_stage(task_id, "output_file_verified",
+                                 output_path=out, status="failed", error=out_msg)
+            self.stage_preview.show_output_error(
+                f"API 生成结果检查未通过：[{err_kind}] {out_msg}", "生成失败")
+            self._on_api_failed(f"生成结果未通过检查：[{err_kind}] {out_msg}")
+            return
         self.bar.setValue(100)
         self._result = {"output": out, "kind": "image", "api": True}
         self.res_card.show()
         self.res_text.setText(f"最终效果：{Path(out).name}\n生成方式：API 类型作图 AI")
-        if out and os.path.exists(out):
-            self.stage_preview.show_output(out, "最终效果")
-            self.stage_preview.tabs.setCurrentIndex(2)
-            self.res_img.show()
+        shown = self.stage_preview.show_output(out, "最终效果", task_id=task_id)
+        if not shown:
+            self.log_view.appendPlainText(
+                "结果显示失败：" + str(self.stage_preview._output_error or "画布无法显示"))
+        self.res_img.show()
         self.btn_result.setEnabled(bool(out))
         self.log_view.appendPlainText(f"生成完成：{Path(out).name}")
         self.status.setText(f"生成完成：{Path(out).name}")
@@ -1830,10 +1882,13 @@ class AiPage(BasePage):
         person_thumbs = dict(self._person_thumbs())
 
         def launch(job):
+            task_id = result_log.new_task_id("ai_synth")
+            self._task_id = task_id
             inner = _Worker(src, tgt, self.req.text().strip(), str(OUTPUTS_DIR),
                             self.chk_ai.isChecked(), person_thumbs, self,
                             force_restore=force_restore, quality_mode=quality_mode,
-                            plan_override=plan_snapshot, max_replans=2)
+                            plan_override=plan_snapshot, max_replans=2,
+                            task_id=task_id)
             adapter = _AiJobAdapter(job, inner, self._on_progress, self._on_done,
                                     self._on_failed, self)
             self._worker = adapter
@@ -1872,38 +1927,59 @@ class AiPage(BasePage):
         self.plan_view.setPlainText(json.dumps(
             {"mode": "enhance", "material": Path(path).name,
              "request": self.req.text().strip()}, ensure_ascii=False, indent=2))
+        self._task_id = result_log.new_task_id("enhance")
         self._enhance_worker = _OptWorker(
             path, source_path=path, goal=self.req.text().strip() or "让结果更清晰自然",
-            out_dir=str(OUTPUTS_DIR), use_ai=bool(self.chk_ai.isChecked()), parent=self)
+            out_dir=str(OUTPUTS_DIR), use_ai=bool(self.chk_ai.isChecked()), parent=self,
+            task_id=self._task_id)
         self._enhance_worker.progress.connect(self._on_progress)
         self._enhance_worker.done.connect(self._on_enhance_done)
         self._enhance_worker.failed.connect(self._on_enhance_failed)
         self._enhance_worker.start()
 
     def _on_enhance_done(self, res: dict) -> None:
+        task_id = str(res.get("task_id") or getattr(self, "_task_id", "") or "")
         self._enhance_worker = None
         self._lock_inputs(False)
         self.bar.setValue(100)
         self.btn_run.setText("确认并生成")
         self.btn_run.setEnabled(True)
-        out = str(res.get("output") or "")
+        out = str(res.get("output") or "").strip()
         note = str(res.get("note") or "")
-        if not out and self._preview:
-            out = str(self.row_source.value() or self.row_target.value())
-        self._result = {**res, "output": out, "kind": "image"}
-        self.res_card.show()
-        self.res_text.setText(f"最终效果：{Path(out).name if out else '未生成'}\n本地生成说明：{note}")
-        if out and os.path.exists(out):
-            self.stage_preview.show_output(out, "最终效果")
-            self.stage_preview.tabs.setCurrentIndex(2)
+        if out:
+            result_log.log_stage(task_id, "output_path_received",
+                                 output_path=out, status="received")
+        out_ok, out_msg, err_kind = self._verify_output_ex(out, "image")
+        if out_ok:
+            self._result = {**res, "output": out, "kind": "image", "task_id": task_id}
+            self.res_card.show()
+            self.res_text.setText(
+                f"最终效果：{Path(out).name}\n本地生成说明：{note or '完成'}")
+            shown = self.stage_preview.show_output(out, "最终效果", task_id=task_id)
+            if not shown:
+                self.log_view.appendPlainText(
+                    "结果显示失败：" + str(self.stage_preview._output_error or "画布无法显示"))
             self.res_img.show()
             try:
                 self.mw.register_output("image", out, "AI自动合成工作台｜本地生成", "final")
             except Exception as exc:
                 self.log_view.appendPlainText(f"登记输出历史失败：{exc}")
-        self.btn_result.setEnabled(bool(out))
-        self.status.setText("生成完成")
-        self.log_view.appendPlainText(f"本地生成完成：{note}")
+            self.btn_result.setEnabled(True)
+            self.status.setText("生成完成")
+            self.log_view.appendPlainText(f"本地生成完成：{note or Path(out).name}")
+        else:
+            # 没有真实可读输出路径时不显示“生成完成”
+            self._result = {**res, "output": "", "kind": "image", "task_id": task_id}
+            reason = f"本地生成结果检查未通过：[{err_kind}] {out_msg}"
+            self.stage_preview.show_output_error(reason, "生成失败")
+            self.res_card.show()
+            self.res_text.setText(f"生成失败：{out_msg}")
+            self.btn_result.setEnabled(False)
+            self.status.setText(f"生成失败：{out_msg}")
+            self.log_view.appendPlainText(reason)
+            result_log.log_stage(task_id, "output_file_verified",
+                                 output_path=out, status="failed", error=out_msg)
+            QMessageBox.warning(self, "生成失败", reason)
         self._refresh_image_ai_list()
 
     def _on_enhance_failed(self, msg: str) -> None:
@@ -1921,28 +1997,57 @@ class AiPage(BasePage):
         self.status.setText(msg)
         self.log_view.appendPlainText(f"[{pct:3d}%] {msg}")
 
-    def _verify_output(self, path: str, kind: str | None) -> tuple[bool, str]:
+    def _verify_output_ex(self, path: str, kind: str | None) -> tuple[bool, str, str]:
+        """校验输出文件；返回 (ok, 中文说明, 错误类型)。
+
+        错误类型：ok / missing / empty / permission / format / video。
+        路径不存在、文件为空、格式错误、权限错误分别返回不同错误类型。
+        """
         if not path:
-            return False, "没有生成输出文件"
+            return False, "没有生成输出文件", "missing"
         p = Path(path)
-        if not p.exists() or p.stat().st_size <= 0:
-            return False, "输出文件不存在或为空"
         try:
-            if kind == "video":
+            if not p.exists():
+                return False, f"路径不存在：{p}", "missing"
+            if p.is_dir():
+                return False, f"路径是目录而不是输出文件：{p}", "format"
+            if not os.access(str(p), os.R_OK):
+                return False, f"权限错误：无法读取 {p}", "permission"
+            size = p.stat().st_size
+        except PermissionError as exc:
+            return False, f"权限错误：无法访问 {p}（{exc}）", "permission"
+        except OSError as exc:
+            return False, f"无法访问输出文件 {p}：{exc}", "permission"
+        if size <= 0:
+            return False, f"输出文件为空（0 字节）：{p}", "empty"
+        is_video = (str(kind or "").lower() == "video"
+                    or p.suffix.lower() in {".mp4", ".mov", ".mkv", ".avi",
+                                            ".wmv", ".flv", ".m4v", ".mpg",
+                                            ".mpeg", ".webm"})
+        if is_video:
+            cap = None
+            try:
                 cap = cv2.VideoCapture(str(p))
                 if not cap.isOpened():
-                    return False, "视频无法打开"
+                    return False, f"视频无法打开（格式错误或文件损坏）：{p.name}", "video"
                 frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-                cap.release()
-                if frames <= 0:
-                    return False, "视频没有可读取的画面"
-                return True, f"{frames} 帧"
-            img = imread_unicode(p, cv2.IMREAD_UNCHANGED)
-            if img is None or not getattr(img, "size", 0):
-                return False, "图片无法解码"
-            return True, f"{img.shape[1]}×{img.shape[0]}"
-        except Exception as exc:
-            return False, f"读取失败：{exc}"
+                ok_first, frame = cap.read()
+                if not ok_first or frame is None:
+                    return False, f"视频没有可读取的画面：{p.name}", "video"
+                return True, f"{frames} 帧", "ok"
+            except Exception as exc:
+                return False, f"视频读取失败：{exc}", "video"
+            finally:
+                if cap is not None:
+                    cap.release()
+        ok_img, msg_img, err_kind = verify_image_file(p)
+        if not ok_img:
+            return False, msg_img, err_kind
+        return True, msg_img, "ok"
+
+    def _verify_output(self, path: str, kind: str | None) -> tuple[bool, str]:
+        ok, msg, err_kind = self._verify_output_ex(path, kind)
+        return ok, (msg if ok else f"[{err_kind}] {msg}")
 
     def _on_done(self, res: dict) -> None:
         self._result = res
@@ -2014,10 +2119,22 @@ class AiPage(BasePage):
         if not out_ok:
             QMessageBox.warning(self, "输出检查未通过",
                                 "任务已结束，但输出文件不完整或无法读取：\n" + out_msg)
-        if out and os.path.exists(out):
-            self.stage_preview.show_output(out, "最终输出")
-            self.stage_preview.tabs.setCurrentIndex(2)
+        task_id = str(res.get("task_id") or getattr(self, "_task_id", "") or "")
+        if out:
+            result_log.log_stage(task_id, "output_path_received",
+                                 output_path=str(out), status="received")
+        if out_ok and out and os.path.exists(out):
+            shown = self.stage_preview.show_output(out, "最终输出", task_id=task_id)
+            if not shown:
+                self.log_view.appendPlainText(
+                    "结果显示失败：" + str(self.stage_preview._output_error or "画布无法显示"))
             self.res_img.show()
+        elif out and not out_ok:
+            # 校验失败：不显示“生成成功”，画布直接给出具体原因
+            reason = f"输出检查未通过：{out_msg}"
+            self.stage_preview.show_output_error(reason, "输出检查未通过")
+            result_log.log_stage(task_id, "output_file_verified",
+                                 output_path=str(out), status="failed", error=out_msg)
         self.btn_result.setEnabled(bool(out))
         self.btn_report.setEnabled(bool(res.get("report")))
         self.btn_deep.setEnabled(bool(out) and os.path.exists(str(out or "")))
@@ -2054,9 +2171,13 @@ class AiPage(BasePage):
         out = str(res.get("output") or "")
         note = str(res.get("note") or "")
         calls = res.get("tool_calls") or []
-        if res.get("saved") and out and os.path.exists(out):
-            self.stage_preview.show_output(out, "AI 深度优化")
-            self.stage_preview.tabs.setCurrentIndex(2)
+        task_id = str(res.get("task_id") or "")
+        out_ok, out_msg, _err_kind = self._verify_output_ex(out, "image")
+        if res.get("saved") and out_ok:
+            shown = self.stage_preview.show_output(out, "AI 深度优化", task_id=task_id)
+            if not shown:
+                self.log_view.appendPlainText(
+                    "结果显示失败：" + str(self.stage_preview._output_error or "画布无法显示"))
             self.res_img.show()
             try:
                 self.mw.register_output("image", out, "AI智能合成工作台｜AI 深度优化", "final")
@@ -2067,6 +2188,8 @@ class AiPage(BasePage):
                                   + f"\nAI 深度优化已应用（{res.get('source', '本地规则')}）：{note}")
             self.status.setText(f"AI 深度优化完成：{note}")
         else:
+            if res.get("saved") and not out_ok:
+                self.log_view.appendPlainText(f"AI 深度优化结果检查未通过：{out_msg}")
             self.res_text.setText(self.res_text.full_text()
                                   + f"\nAI 深度优化：没有更好的一版（{note}）")
             self.status.setText("AI 深度优化检查完成，原结果保持不变")

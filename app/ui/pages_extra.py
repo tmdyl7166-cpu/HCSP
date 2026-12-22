@@ -862,7 +862,9 @@ class SettingsPage(BasePage):
         analysis_btns.addStretch(1)
         self.btn_analysis_install = QPushButton("一键安装基础分析 AI")
         self.btn_analysis_install.setObjectName("Primary")
-        self.btn_analysis_install.setToolTip("下载并校验 Qwen3-VL-2B（约 1.11 GB），安装到 Models/llama/")
+        self.btn_analysis_install.setToolTip(
+            "安装 llama.cpp CPU 运行时 + Qwen3-VL-2B 主模型 + 视觉投影 mmproj，"
+            "分别校验 SHA256 并验证文字与图片推理，安装到 Models/llama/")
         self.btn_analysis_install.clicked.connect(self._install_analysis_ai)
         analysis_btns.addWidget(self.btn_analysis_install)
         self.btn_analysis_check = QPushButton("重新检测")
@@ -1743,13 +1745,18 @@ class SettingsPage(BasePage):
 
     # ---- v6.0.0：基础分析 AI（llama.cpp）与作图 AI 配置 ----
     def _install_analysis_ai(self) -> None:
-        ok, msg = llama_cpp_client.available()
-        if ok:
-            QMessageBox.information(self, "基础分析 AI", msg)
+        status = llama_cpp_client.get_status(verify_hash=False, check_server=False)
+        complete = bool(status.get("runtime_installed")
+                        and status.get("model_file_exists") and status.get("model_integrity")
+                        and status.get("mmproj_exists") and status.get("mmproj_integrity"))
+        if complete and status.get("server_running") and status.get("vision_inference_ready"):
+            QMessageBox.information(self, "基础分析 AI", "基础分析 AI 已安装并完成推理验证")
             return
         if not QMessageBox.question(
                 self, "安装基础分析 AI",
-                "将下载 Qwen3-VL-2B（约 1.11 GB）并校验；下载失败不影响程序启动。是否继续？",
+                "将安装 llama.cpp CPU 运行时（约 26 MB）、Qwen3-VL-2B 主模型（约 1.03 GB）"
+                "与视觉投影 mmproj（约 424 MB）并分别校验；已完整的组件不会重复下载。"
+                "下载失败不影响程序启动。是否继续？",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes:
             return
@@ -1758,19 +1765,40 @@ class SettingsPage(BasePage):
         self._check_analysis_ai(silent=True)
 
     def _check_analysis_ai(self, silent: bool = False) -> None:
-        ok, msg = llama_cpp_client.ensure_local_service()
-        if ok:
+        status = llama_cpp_client.get_status(verify_hash=True, check_server=True)
+        installed = bool(status.get("runtime_installed")
+                         and status.get("model_file_exists")
+                         and status.get("model_integrity")
+                         and status.get("mmproj_exists")
+                         and status.get("mmproj_integrity"))
+        verified = bool(status.get("text_inference_ready")
+                        and status.get("vision_inference_ready"))
+        detail = str(status.get("last_error") or "").strip()
+        if installed and verified:
             self.analysis_pill.set_kind("ok", "已就绪")
-            self.analysis_hint.setText(msg)
+            self.analysis_hint.setText(
+                f"llama.cpp 运行时 {status.get('runtime_version')} + 主模型 + 视觉投影（mmproj）"
+                "已安装，文字与图片推理验证通过。")
             self.btn_analysis_install.setText("已安装")
             self.btn_analysis_install.setEnabled(False)
+        elif installed:
+            self.analysis_pill.set_kind("warn", "待验证" if status.get("server_running")
+                                        else "服务未启动")
+            extra = f"原因：{detail}。" if detail else ""
+            self.analysis_hint.setText(
+                extra + "组件已安装，但文字/图片推理尚未验证成功；"
+                "请在「模型中心」点击「测试连接」完成验证，未验证前不会显示为已就绪。")
+            self.btn_analysis_install.setText("修复/重新验证基础分析 AI")
+            self.btn_analysis_install.setEnabled(True)
         else:
             self.analysis_pill.set_kind("warn", "未就绪")
-            self.analysis_hint.setText(msg + "　首次启动会自动下载；也可点「一键安装基础分析 AI」。")
+            extra = f"原因：{detail}。" if detail else ""
+            self.analysis_hint.setText(
+                extra + "首次启动会自动下载并校验；也可点「一键安装基础分析 AI」。")
             self.btn_analysis_install.setText("一键安装基础分析 AI")
             self.btn_analysis_install.setEnabled(True)
         if not silent:
-            self.mw.status_message("基础分析 AI：" + ("已就绪" if ok else "未就绪"))
+            self.mw.status_message("基础分析 AI：" + ("已就绪" if verified else "未就绪"))
 
     def _edit_api_key(self, key: str) -> None:
         """v6.0.1：真实密钥验证（后台线程）→ 通过才激活；接口地址可在「接口设置」修改。"""

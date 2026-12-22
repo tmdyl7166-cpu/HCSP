@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QScrollArea, QMenu,
 )
 
-from ..core import gpu, health, licensing, branding
+from ..core import gpu, health, licensing, branding, result_log
 from ..core.faces import FaceDetector, analyze_source, analyze_target, best_face
 from ..core.jobs import JobOptions, write_sidecar
 from ..core.job_scheduler import JobScheduler
@@ -1519,7 +1519,10 @@ class MainWindow(QMainWindow):
         self.timeline.set_context(sc, t, src, (t or {}).get("thumb", ""))
         latest = next((o for o in reversed(sc.outputs) if o.get("path")), None)
         if latest:
-            self.preview.show_output(latest["path"], "未换脸" if not st.swap_ready else "")
+            # 刷新页面预览时不自动切换页签，避免用户正在看其它对比页时被拉走
+            self.preview.show_output(latest["path"],
+                                     "未换脸" if not st.swap_ready else "",
+                                     switch_tab=False)
 
     def _refresh_chips(self) -> None:
         while self.chips_row.count():
@@ -1716,15 +1719,27 @@ class MainWindow(QMainWindow):
     def _on_jobs_changed(self) -> None:
         self._refresh_jobs_ui()
         for j in self.jobs.jobs:
-            if j.status == "已完成" and j.output and not j.payload.get("_registered"):
+            if j.status == "已完成" and not j.payload.get("_registered"):
+                out = str(j.output or "").strip()
+                result_log.log_stage(j.id, "output_path_received",
+                                     output_path=out, status="received")
+                if not out or not Path(out).is_file() or Path(out).stat().st_size <= 0:
+                    # 任务显示完成但没有真实可读输出文件：不登记、不显示虚假成功
+                    reason = "任务已结束，但没有生成可读取的输出文件"
+                    result_log.log_stage(j.id, "output_file_verified",
+                                         output_path=out, status="failed", error=reason)
+                    self.status_message(reason)
+                    j.payload["_registered"] = True
+                    continue
                 if j.payload.get("_purpose") == "preview":
                     try:
-                        self.register_output("image", j.output, j.note or "换脸预览", "preview")
-                        self.preview.show_output(str(j.output), "")
-                        self.preview.tabs.setCurrentIndex(2)
+                        self.register_output("image", out, j.note or "换脸预览", "preview",
+                                             task_id=j.id)
                         self.status_message("换脸预览已生成")
                     except Exception as exc:
                         self.status_message(f"预览登记失败：{exc}")
+                        result_log.log_stage(j.id, "preview_updated",
+                                             output_path=out, status="failed", error=str(exc))
                 else:
                     self._register_job_output(j)
                 j.payload["_registered"] = True
@@ -1741,7 +1756,7 @@ class MainWindow(QMainWindow):
         out_dir = Path(job.payload.get("out_dir", Path(job.output).parent))
         note = job.note or ""
         self.register_output(job.kind if job.kind != "image" else "image", job.output, note, "final",
-                             folder=out_dir.name)
+                             folder=out_dir.name, task_id=str(job.id or ""))
         meta = {"scene": sc.name, "job_id": job.id, "output": job.output,
                 "params": sc.params, "engine": self.engine.status.backend,
                 "engine_reason": self.engine.status.reason, "finished": job.finished}
@@ -1765,7 +1780,8 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------
     def register_output(self, kind: str, path: str, note: str = "",
-                        type_: str = "final", folder: str = "") -> None:
+                        type_: str = "final", folder: str = "",
+                        task_id: str = "") -> None:
         prj, sc = self.project, self.scene
         if not (prj and sc) or not path:
             return
@@ -1789,7 +1805,12 @@ class MainWindow(QMainWindow):
         })
         self.mark_dirty()
         self.refresh_all()
-        self.preview.show_output(str(p), "未换脸" if not self.engine.status.swap_ready and kind != "camera" else "")
+        shown = self.preview.show_output(
+            str(p), "未换脸" if not self.engine.status.swap_ready and kind != "camera" else "",
+            task_id=task_id)
+        if not shown:
+            self.status_message(
+                "结果显示失败：" + str(self.preview._output_error or "画布无法显示"))
 
     def preview_output(self, path: str) -> None:
         self.preview.show_output(path, "未换脸" if not self.engine.status.swap_ready else "")

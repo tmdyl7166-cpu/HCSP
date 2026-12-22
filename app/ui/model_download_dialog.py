@@ -171,12 +171,14 @@ class AnalysisInstallDialog(QDialog):
         self.ok = False
         self.message = ""
         self._worker: AnalysisInstallWorker | None = None
-        self.setWindowTitle("安装基础分析 AI（Qwen3-VL-2B）")
+        self.setWindowTitle("安装基础分析 AI（llama.cpp 运行时 + Qwen3-VL-2B）")
         self.setMinimumWidth(460)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 14)
         lay.setSpacing(10)
-        lay.addWidget(QLabel("正在下载 Qwen3-VL-2B（llama.cpp 本地推理，约 1.11 GB）"))
+        lay.addWidget(QLabel(
+            "正在安装 llama.cpp CPU 运行时（约 26 MB）、Qwen3-VL-2B 主模型（约 1.03 GB）"
+            "与视觉投影 mmproj（约 424 MB），并验证文字与图片推理"))
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
         self.bar.setValue(0)

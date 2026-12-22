@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QSlider, QStyle, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from ..core import result_log
 from ..core.media import FrameReader, fit_frame, imread_unicode, probe
 from ..core.settings import settings
 from . import theme
@@ -79,9 +80,35 @@ def compose_stage_frame(frame: np.ndarray | None) -> np.ndarray | None:
 
 
 def bgr_to_qimage(frame: np.ndarray) -> QImage:
-    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    h, w, ch = rgb.shape
-    return QImage(rgb.data, w, h, ch * w, QImage.Format.Format_RGB888).copy()
+    """BGR / 灰度 / BGRA numpy 图片 → 拥有独立内存的 QImage。
+
+    兼容横图、竖图、单通道与带 alpha 的 PNG；任何不支持的输入返回空 QImage，
+    由调用方判断 ``isNull()`` 并给出具体原因，而不是让异常吞掉显示。
+    """
+    if frame is None or getattr(frame, "size", 0) == 0:
+        return QImage()
+    try:
+        arr = np.asarray(frame)
+        if arr.ndim == 2:
+            arr = cv2.cvtColor(arr, cv2.COLOR_GRAY2RGB)
+        elif arr.ndim == 3 and arr.shape[2] == 1:
+            arr = cv2.cvtColor(arr[:, :, 0], cv2.COLOR_GRAY2RGB)
+        elif arr.ndim == 3 and arr.shape[2] == 3:
+            arr = cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)
+        elif arr.ndim == 3 and arr.shape[2] == 4:
+            arr = cv2.cvtColor(arr, cv2.COLOR_BGRA2RGB)
+        else:
+            return QImage()
+        arr = np.ascontiguousarray(arr)
+        h, w, ch = arr.shape
+        if h <= 0 or w <= 0:
+            return QImage()
+        # .copy() 让 QImage 拥有独立的数据内存，避免 numpy 数据生命周期导致显示异常
+        return QImage(arr.data, int(w), int(h), int(ch * w),
+                      QImage.Format.Format_RGB888).copy()
+    except Exception as exc:
+        note_swallowed("app/ui/media_view.py:bgr_to_qimage", exc)
+        return QImage()
 
 
 class CanvasBox(QWidget):
@@ -205,6 +232,7 @@ class FrameCanvas(QWidget):
         self._drag_over = False
         self._pix: QPixmap | None = None
         self._frame: np.ndarray | None = None
+        self._render_error = ""
         self._placeholder = placeholder
         self._banner = ""
         self._boxes: list[dict] = []
@@ -288,12 +316,45 @@ class FrameCanvas(QWidget):
         """兼容旧调用：返回当前画面；没有画面时返回空 QPixmap。"""
         return self._pix if self._pix is not None else QPixmap()
 
-    def set_frame(self, frame: np.ndarray | None, caption: str = "") -> None:
+    def set_frame(self, frame: np.ndarray | None, caption: str = "",
+                  task_id: str = "") -> None:
         self._frame = frame
-        self._pix = QPixmap.fromImage(bgr_to_qimage(frame)) if frame is not None else None
+        self._render_error = ""
+        if frame is None or getattr(frame, "size", 0) == 0:
+            self._pix = None
+        else:
+            pix = QPixmap()
+            try:
+                qimg = bgr_to_qimage(frame)
+                if qimg.isNull():
+                    self._render_error = "画面转换失败：无法生成 QImage"
+                else:
+                    pix = QPixmap.fromImage(qimg)
+                    if pix.isNull():
+                        self._render_error = "QImage 已生成，但 QPixmap 为空（画面无法绘制）"
+            except Exception as exc:
+                self._render_error = f"画面转换异常：{exc}"
+                note_swallowed("app/ui/media_view.py:FrameCanvas.set_frame", exc)
+            self._pix = pix if not pix.isNull() else None
+            if task_id:
+                height, width = (frame.shape[0], frame.shape[1]) if getattr(frame, "ndim", 0) >= 2 else (0, 0)
+                result_log.log_stage(
+                    task_id, "pixmap_created",
+                    width=int(width), height=int(height),
+                    status="ok" if self._pix is not None else "failed",
+                    error=self._render_error)
         if caption:
             self._caption = caption
+        # 更新后必须触发重绘，确保输出画布立即显示最新结果
         self.update()
+        try:
+            self.repaint()
+        except Exception:
+            pass
+
+    def render_error(self) -> str:
+        """最近一次 set_frame 失败的具体原因（空串表示正常）。"""
+        return str(getattr(self, "_render_error", "") or "")
 
     def set_overlay(self, boxes: list[dict], selected: list[int], show: bool) -> None:
         self._boxes = boxes or []
@@ -722,6 +783,7 @@ class PreviewArea(QWidget):
         self._cur_frame = 0
         self._output_path = ""
         self._output_tag = ""
+        self._output_error = ""
         self._banner = ""
         self._audio_on = True
 
@@ -873,8 +935,12 @@ class PreviewArea(QWidget):
                            and str(target.get("kind") or "image")
                            == str(old.get("kind") or "image"))
         self.target = target
-        if not same_target:
+        # 刷新素材预览时（target 为 None）不得清除当前有效输出；
+        # 只有切换到“另一个目标素材”才重置输出画布。
+        if target is not None and not same_target:
             self._output_path = ""
+            self._output_tag = ""
+            self._output_error = ""
             self.canvas_output.clear("尚未生成正式输出")
             self.canvas_output.set_tag("")
             self.canvas_compare.set_frames(None, None)
@@ -982,34 +1048,120 @@ class PreviewArea(QWidget):
         self.canvas_compare.set_labels("原始画面",
                                        "合成画面（未换脸）" if text else "合成画面")
 
-    def show_output(self, path: str, tag: str = "") -> None:
-        self._output_path = path
+    def show_output_error(self, message: str, tag: str = "") -> None:
+        """结果显示失败时给出具体原因，不把失败伪装成成功。"""
+        text = str(message or "结果无法显示")
+        self._output_error = text
+        self.canvas_output.clear(text)
+        self.canvas_output.set_tag(tag)
+        self.canvas_output.set_caption(text)
+        self.canvas_output.update()
+
+    def show_output(self, path: str, tag: str = "", task_id: str = "",
+                    switch_tab: bool = True) -> bool:
+        """显示最终输出；返回是否成功显示，并把失败原因写到画布与诊断日志。"""
+        self._output_path = str(path or "")
         self._output_tag = tag
-        if not path or not Path(path).exists():
+        self._output_error = ""
+        if not path:
             self.canvas_output.clear("尚未生成正式输出")
-            return
-        info = probe(path)
-        if info is None:
-            self.canvas_output.clear("输出文件无法读取")
-            return
-        if info.kind == "image":
-            frame = imread_unicode(path)
+            self.canvas_output.set_tag("")
+            return False
+        p = Path(path)
+        if task_id:
+            result_log.log_stage(task_id, "output_path_received",
+                                 output_path=str(p), status="received")
+        if not p.exists():
+            msg = f"输出文件不存在：{p.name}"
+            self.show_output_error(msg, tag)
+            if task_id:
+                result_log.log_stage(task_id, "output_file_verified",
+                                     output_path=str(p), status="failed", error=msg)
+            return False
+        try:
+            size = p.stat().st_size
+        except OSError as exc:
+            msg = f"输出文件无法访问：{p.name}（{exc}）"
+            self.show_output_error(msg, tag)
+            if task_id:
+                result_log.log_stage(task_id, "output_file_verified",
+                                     output_path=str(p), status="failed", error=msg)
+            return False
+        if size <= 0:
+            msg = f"输出文件为空（0 字节）：{p.name}"
+            self.show_output_error(msg, tag)
+            if task_id:
+                result_log.log_stage(task_id, "output_file_verified",
+                                     output_path=str(p), file_size=size,
+                                     status="failed", error=msg)
+            return False
+        if task_id:
+            result_log.log_stage(task_id, "output_file_verified",
+                                 output_path=str(p), file_size=size, status="ok")
+        is_video = p.suffix.lower() in {".mp4", ".mov", ".mkv", ".avi", ".wmv",
+                                        ".flv", ".m4v", ".mpg", ".mpeg", ".webm"}
+        frame = None
+        decode_error = ""
+        if is_video:
+            cap = cv2.VideoCapture(str(p))
+            if cap.isOpened():
+                ok, f = cap.read()
+                frame = f if (ok and f is not None) else None
+            cap.release()
+            if frame is None:
+                decode_error = "输出视频无法打开或没有可读取的画面"
+        else:
+            frame = imread_unicode(p)
+            if frame is None or getattr(frame, "size", 0) == 0:
+                frame = None
+                decode_error = "输出图片无法解码（格式错误或文件损坏）"
+        if frame is None:
+            msg = decode_error or "输出文件无法读取"
+            self.show_output_error(msg, tag)
+            if task_id:
+                result_log.log_stage(task_id, "output_image_decoded",
+                                     output_path=str(p), file_size=size,
+                                     status="failed", error=msg)
+            return False
+        height, width = int(frame.shape[0]), int(frame.shape[1])
+        if task_id:
+            result_log.log_stage(task_id, "output_image_decoded",
+                                 output_path=str(p), file_size=size,
+                                 width=width, height=height, status="ok")
+        if is_video:
+            self.canvas_output.set_fit_mode(None)
+        else:
             # 结果图片必须完整可见；横图不能因全局竖屏 fill 被裁掉两侧。
             self.canvas_output.set_fit_mode("fit")
-        else:
-            cap = cv2.VideoCapture(str(path))
-            ok, frame = cap.read()
-            cap.release()
-            frame = frame if ok else None
-            self.canvas_output.set_fit_mode(None)
-        self.canvas_output.set_frame(frame)
+        cap_text = f"{width}×{height}"
+        if is_video:
+            info = probe(p)
+            if info is not None:
+                cap_text += f" · {info.duration:.1f}s · {info.fps:.2f}fps"
+        caption = f"{p.name} · {cap_text}"
+        self.canvas_output.set_frame(frame, caption, task_id=task_id)
         self.canvas_output.set_tag(tag)
+        if self.canvas_output.pixmap().isNull():
+            msg = (self.canvas_output.render_error()
+                   or "输出文件已读取，但画布无法创建 QPixmap")
+            self.show_output_error(msg, tag)
+            if task_id:
+                result_log.log_stage(task_id, "preview_updated",
+                                     output_path=str(p), file_size=size,
+                                     width=width, height=height,
+                                     status="failed", error=msg)
+            return False
         # v6.2.5：滑动对比——左边是目标素材原图，右边是刚生成的输出
         self.canvas_before_after.set_frames(self._compare_before(), frame)
-        cap_text = f"{info.width}×{info.height}"
-        if info.kind == "video":
-            cap_text += f" · {info.duration:.1f}s · {info.fps:.2f}fps"
-        self.canvas_output.set_caption(f"{Path(path).name} · {cap_text}")
+        self.canvas_output.set_caption(caption)
+        self.canvas_output.update()
+        if switch_tab:
+            self.tabs.setCurrentIndex(2)
+        if task_id:
+            result_log.log_stage(task_id, "preview_updated",
+                                 output_path=str(p), file_size=size,
+                                 width=width, height=height, status="ok")
+        return True
 
     # ------------------------------------------------------------------
     def _setup_audio(self, path: str) -> None:
@@ -1153,9 +1305,9 @@ class PreviewArea(QWidget):
         if index == 3:
             self._render_compare()
         if index == 2 and self._output_path:
-            self.show_output(self._output_path, self._output_tag)
+            self.show_output(self._output_path, self._output_tag, switch_tab=False)
         if index == 4 and self._output_path and self.canvas_before_after.is_empty():
-            self.show_output(self._output_path, self._output_tag)
+            self.show_output(self._output_path, self._output_tag, switch_tab=False)
 
     def _capture_frame(self) -> np.ndarray | None:
         if self._img_frame is not None:
