@@ -625,3 +625,108 @@ class ErrorGovernanceTest(unittest.TestCase):
         self.assertIn("file.test", text)
         self.assertIn("RuntimeError", text)
         error_log.clear()
+
+
+class ExecutorCancelContractTest(WorkbenchTestBase):
+    """执行器签名兼容与取消判据语义（v6.3.2 回归）。
+
+    回归背景：
+    - 曾无条件以 ``executor(shot, project, cancel=...)`` 调用，两参数执行器
+      全部抛 ``TypeError`` 并被记成镜头失败；
+    - 自动返工曾把 ``request_cancel``（动作）当作取消判据传入，一旦执行器
+      调用该回调就会把项目取消标记置位，导致队列中后续镜头被跳过。
+    """
+
+    def two_shots(self, executor, **kw) -> Workbench:
+        wb = Workbench(self.tmp / "out", name="取消契约", executor=executor,
+                       **self.kwargs, **kw)
+        wb.add_reference(str(self.tmp / "ref_a.jpg"))
+        wb.add_target(str(self.tmp / "tgt_v.mp4"))
+        wb.set_request("自然换脸")
+        wb.plan(shot_seconds=0.6)      # 12 帧 / 6 帧每镜头 → 2 个镜头
+        self.assertEqual(len(wb.shots), 2)
+        self.assertTrue(wb.confirm())
+        return wb
+
+    def test_two_arg_executor_is_not_broken_by_cancel_param(self):
+        executor = FakeExecutor()
+        wb = self.two_shots(executor)
+        wb.execute()
+        self.assertEqual([s.status for s in wb.shots], ["done", "done"])
+        for shot in wb.shots:
+            self.assertEqual(shot.error, "")
+
+    def test_three_arg_executor_receives_readonly_predicate(self):
+        seen: dict = {}
+
+        def executor(shot, bench, cancel=None):
+            seen["callable"] = callable(cancel)
+            seen["value"] = None if cancel is None else cancel()
+            return {"ok": True, "quality": {"verdict": "pass"}}
+
+        wb = self.two_shots(executor)
+        wb.execute()
+        self.assertTrue(seen["callable"])
+        self.assertFalse(seen["value"])
+        self.assertEqual([s.status for s in wb.shots], ["done", "done"])
+
+    def test_cancel_in_engine_marks_pending_not_failed(self):
+        def executor(shot, bench, cancel=None):
+            bench.request_cancel()          # 模拟执行期间收到取消请求
+            if cancel():
+                return {"ok": False, "cancelled": True, "message": "已取消：引擎尚未启动"}
+            return {"ok": True, "quality": {"verdict": "pass"}}
+
+        wb = self.two_shots(executor)
+        status = wb.execute()
+        first, second = wb.shots
+        self.assertEqual(first.status, "pending")
+        self.assertEqual(first.error, "")
+        self.assertIn("已取消", first.message)
+        self.assertEqual(first.attempts, 1)
+        self.assertEqual(second.status, "pending")
+        self.assertEqual(second.attempts, 0)
+        self.assertEqual(status["stage"], "cancelled")
+
+    def test_auto_rework_does_not_cancel_remaining_shots(self):
+        executor = FakeExecutor(verdicts={"shot_0001": "retry"})
+        wb = self.two_shots(executor, max_reworks=1)
+        status = wb.execute()
+        self.assertFalse(wb.cancelled)
+        self.assertGreaterEqual(wb.shots[0].rework_count, 1)
+        self.assertEqual([s.status for s in wb.shots], ["done", "done"])
+        self.assertEqual(status["counts"]["done"], 2)
+        self.assertNotEqual(status["stage"], "cancelled")
+
+    def test_manual_rework_clears_stale_flag_and_runs(self):
+        executor = FakeExecutor()
+        wb = self.two_shots(executor)
+        wb.execute()
+        target = wb.shots[0]
+        wb.request_cancel()                 # 遗留取消标记
+        reworked = wb.rework_shot(target.id, reason="测试返工")
+        self.assertIsNotNone(reworked)
+        self.assertEqual(reworked.status, "done")
+        self.assertFalse(wb.cancelled)
+
+    def test_default_executor_honours_cancel_before_engine(self):
+        wb = self.ready(FakeExecutor())
+        wb.reset_cancel()
+        wb.request_cancel()
+        called = {"n": 0}
+        from app.ai import assistant as assistant_mod
+
+        def _should_not_run(*a, **kw):
+            called["n"] += 1
+            raise AssertionError("取消后不得调用引擎入口")
+
+        old = assistant_mod.run_image
+        assistant_mod.run_image = _should_not_run
+        try:
+            result = wb_mod.default_executor(wb.shots[0], wb,
+                                            cancel=wb._cancel_predicate)
+        finally:
+            assistant_mod.run_image = old
+        self.assertFalse(result.get("ok"))
+        self.assertTrue(result.get("cancelled"))
+        self.assertEqual(called["n"], 0)

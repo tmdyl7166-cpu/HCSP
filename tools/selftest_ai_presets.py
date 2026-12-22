@@ -40,8 +40,8 @@ def main() -> int:
           or "基础分析 AI" in ai_presets.PRESETS[0].config_label,
           ai_presets.PRESETS[0].config_label)
     check("体积区间与磁盘余量",
-          ai_presets.PRESETS[0].size_text == "4.0–4.5 GB"
-          and ai_presets.PRESETS[0].required_free_gb == round(4.5 * 1.25, 1),
+          ai_presets.PRESETS[0].size_text == "1.1–1.2 GB"
+          and ai_presets.PRESETS[0].required_free_gb == round(1.2 * 1.25, 1),
           f"{ai_presets.PRESETS[0].size_text} / {ai_presets.PRESETS[0].required_free_gb}")
 
     check("已安装：同名命中", ai_presets.installed("qwen3-vl-2b", ["qwen3-vl-2b"]))

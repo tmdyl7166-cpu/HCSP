@@ -35,7 +35,16 @@ from app.core.realtime import VirtualCamera  # noqa: E402
 
 
 class MockK32:
-    """模拟 kernel32 共享内存 API，用于非真实驱动环境下的代码级验证。"""
+    """模拟 kernel32 共享内存 API，用于非真实驱动环境下的代码级验证。
+
+    句柄语义必须与 Win32 一致：``OpenFileMappingW`` 返回的是**新的**句柄，
+    与 ``CreateFileMappingW`` 创建的映射句柄不是同一个值。若让二者返回相同数值，
+    ``ObsSharedCam.open()`` 里的 ``CloseHandle(打开句柄)`` 会误释放另一个映射的
+    模拟缓冲区，造成测试进程 heap 损坏（曾导致 malloc 崩溃、测试随机报错）。
+    """
+
+    #: 模拟“同名共享内存已存在”时 OpenFileMappingW 返回的独立句柄
+    EXTERNAL_HANDLE = 9001
 
     def __init__(self) -> None:
         self.handle_counter = 0
@@ -75,6 +84,8 @@ class MockK32:
     def CloseHandle(self, *args):
         h = args[0]
         self.closed_handles.add(h)
+        # 只释放本对象创建的映射句柄；外部/未创建句柄关闭必须无副作用，
+        # 否则会把仍在使用的缓冲区释放掉（与 Win32 语义不符，且造成内存损坏）
         self.mappings.pop(h, None)
         self._buffers.pop(h, None)
         return True
@@ -148,7 +159,7 @@ class ObsSharedCamTest(unittest.TestCase):
         original_open = self.mock_k32.impl.OpenFileMappingW
 
         def fake_open(*args):
-            return 1  # 模拟共享内存已存在
+            return MockK32.EXTERNAL_HANDLE  # 模拟共享内存已存在（独立句柄）
         self.mock_k32.impl.OpenFileMappingW = fake_open  # type: ignore[method-assign]
         try:
             with self.assertRaises(RuntimeError):
@@ -212,7 +223,7 @@ class ObsSharedCamTest(unittest.TestCase):
     def test_open_failure_when_mapping_exists(self):
         # 模拟同名共享内存已存在
         def fake_open(*args):
-            return 1
+            return MockK32.EXTERNAL_HANDLE
         self.mock_k32.impl.OpenFileMappingW = fake_open  # type: ignore[method-assign]
         cam = vcam.ObsSharedCam(64, 48, 30)
         with self.assertRaises(RuntimeError):

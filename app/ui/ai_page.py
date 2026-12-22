@@ -423,11 +423,13 @@ class AiPage(BasePage):
             btn.setFixedWidth(92)
             btn.setStyleSheet("padding: 2px 4px; font-size: 12px;")
             btn.clicked.connect(lambda _=False, key=item.key: self._on_ai_type_selected(key))
-            api_row.addWidget(btn, index // 2, index % 2)
+            # v6.3.2.1：5 个 API 类型按 3 列排布（由 3 行降为 2 行），
+            # 避免新增 YL5API 后卡片变高导致 1024×640 / 1280×680 出现页面纵向滚动
+            api_row.addWidget(btn, index // 3, index % 3)
             self.ai_type_buttons[item.key] = btn
         self.ai_select_status = ElidedLabel("请选择用于生成图片或视频的 AI 模型", "Muted2")
-        api_row.addWidget(self.ai_select_status, 0, 2, 2, 1)
-        api_row.setColumnStretch(2, 1)
+        api_row.addWidget(self.ai_select_status, 0, 3, 2, 1)
+        api_row.setColumnStretch(3, 1)
         self.ai_select_layout.addLayout(api_row)
 
         # API 密钥输入区：只保留密钥行；接口地址/模型改为隐藏对象（兼容旧流程）
