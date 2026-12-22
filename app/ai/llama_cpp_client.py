@@ -53,7 +53,7 @@ TRUSTED_CLOUD_HOSTS = {urllib.parse.urlsplit(url).hostname or ""
                        for _name, url, _model in CLOUD_PRESETS if url}
 
 # GGUF 文件头魔数（little-endian "GGUF"）
-GGUF_MAGIC = b"\x46\x46\x55\x47"
+GGUF_MAGIC = b"GGUF"
 
 # 本地 Qwen3-VL-2B 模型存放目录
 from ..core.paths import MODELS_DIR
