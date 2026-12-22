@@ -1,0 +1,6602 @@
+{
+  "generated_at": "2026-12-22T18:01:12.504735+08:00",
+  "scope": "git ls-files -co --exclude-standard; excludes .git and ignored files",
+  "files": [
+    {
+      "path": ".gitattributes",
+      "type": "other",
+      "size_bytes": 68,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "type": "config",
+      "size_bytes": 1553,
+      "module": ".github",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": ".gitignore",
+      "type": "other",
+      "size_bytes": 678,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": ".vscode/settings.json",
+      "type": "config",
+      "size_bytes": 139,
+      "module": ".vscode",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/__init__.py",
+      "type": "source",
+      "size_bytes": 5,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/__init__.py",
+      "type": "source",
+      "size_bytes": 69,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/agent.py",
+      "type": "source",
+      "size_bytes": 16505,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "core",
+        "cv2",
+        "datetime",
+        "json",
+        "numpy",
+        "os",
+        "pipeline"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/assistant.py",
+      "type": "source",
+      "size_bytes": 156309,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "collections",
+        "contextlib",
+        "core",
+        "ctypes",
+        "cv2",
+        "dataclasses",
+        "datetime",
+        "engines",
+        "json",
+        "numpy",
+        "os",
+        "pipeline",
+        "planner",
+        "resource",
+        "sys",
+        "time",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/diagnose.py",
+      "type": "source",
+      "size_bytes": 5188,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "json",
+        "pipeline"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/generative.py",
+      "type": "source",
+      "size_bytes": 12246,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "core",
+        "dataclasses",
+        "enum",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/llama_cpp_client.py",
+      "type": "source",
+      "size_bytes": 86989,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "atexit",
+        "base64",
+        "core",
+        "cv2",
+        "hashlib",
+        "json",
+        "llama_cpp",
+        "numpy",
+        "os",
+        "pathlib",
+        "platform",
+        "re",
+        "shutil",
+        "socket",
+        "struct",
+        "subprocess",
+        "sys",
+        "threading",
+        "time",
+        "urllib",
+        "zipfile",
+        "zlib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/llama_cpp_client.py.new",
+      "type": "other",
+      "size_bytes": 86700,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/ai/planner.py",
+      "type": "source",
+      "size_bytes": 22315,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "core",
+        "dataclasses",
+        "engines",
+        "json",
+        "replanner"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/policy.py",
+      "type": "source",
+      "size_bytes": 10694,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "engines",
+        "re",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/replanner.py",
+      "type": "source",
+      "size_bytes": 18177,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "copy",
+        "core",
+        "dataclasses",
+        "engines",
+        "json",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/toolcall.py",
+      "type": "source",
+      "size_bytes": 9200,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "engines",
+        "numpy",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/workbench.py",
+      "type": "source",
+      "size_bytes": 65092,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "contextlib",
+        "copy",
+        "core",
+        "cv2",
+        "dataclasses",
+        "generative",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "pipeline",
+        "shutil",
+        "threading",
+        "time",
+        "typing",
+        "uuid"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ai/workbench_runner.py",
+      "type": "source",
+      "size_bytes": 7284,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "core",
+        "pathlib",
+        "time",
+        "workbench"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/__init__.py",
+      "type": "source",
+      "size_bytes": 5,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/ai_presets.py",
+      "type": "source",
+      "size_bytes": 6895,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "hardware",
+        "pathlib",
+        "paths",
+        "shutil"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/atomic.py",
+      "type": "source",
+      "size_bytes": 811,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "os",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/audio.py",
+      "type": "source",
+      "size_bytes": 6642,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "atomic",
+        "error_log",
+        "imageio_ffmpeg",
+        "os",
+        "shutil",
+        "subprocess"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/auth_config.py",
+      "type": "source",
+      "size_bytes": 2154,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/branding.py",
+      "type": "source",
+      "size_bytes": 454,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/cache.py",
+      "type": "source",
+      "size_bytes": 12389,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "ai",
+        "error_log",
+        "json",
+        "os",
+        "paths",
+        "shutil",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/envcheck.py",
+      "type": "source",
+      "size_bytes": 7769,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "cv2",
+        "dataclasses",
+        "gpu",
+        "hardware",
+        "os",
+        "paths",
+        "platform",
+        "settings",
+        "shutil",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/error_log.py",
+      "type": "source",
+      "size_bytes": 4190,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "collections",
+        "os",
+        "pathlib",
+        "paths",
+        "threading",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/estimate.py",
+      "type": "source",
+      "size_bytes": 6219,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "math",
+        "settings"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/face_parsing.py",
+      "type": "source",
+      "size_bytes": 19461,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "model_manager",
+        "numpy",
+        "pathlib",
+        "paths",
+        "settings",
+        "threading"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/faces.py",
+      "type": "source",
+      "size_bytes": 28942,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "dataclasses",
+        "media",
+        "numpy",
+        "pathlib",
+        "paths",
+        "settings",
+        "time",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/gpu.py",
+      "type": "source",
+      "size_bytes": 6183,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "error_log",
+        "functools",
+        "model_manager",
+        "os",
+        "shutil",
+        "subprocess",
+        "threading"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/hardware.py",
+      "type": "source",
+      "size_bytes": 13566,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "ctypes",
+        "dataclasses",
+        "error_log",
+        "functools",
+        "gpu",
+        "os",
+        "platform",
+        "subprocess"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/health.py",
+      "type": "source",
+      "size_bytes": 7121,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "ctypes",
+        "error_log",
+        "json",
+        "os",
+        "pathlib",
+        "paths",
+        "shutil",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/help_doc.py",
+      "type": "source",
+      "size_bytes": 719,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "pathlib",
+        "paths",
+        "webbrowser"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/identity.py",
+      "type": "source",
+      "size_bytes": 5873,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "dataclasses",
+        "numpy"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/illumination_match.py",
+      "type": "source",
+      "size_bytes": 12105,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "error_log",
+        "numpy",
+        "settings"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/image_ai.py",
+      "type": "source",
+      "size_bytes": 45847,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "base64",
+        "dataclasses",
+        "json",
+        "pathlib",
+        "paths",
+        "re",
+        "settings",
+        "socket",
+        "ssl",
+        "time",
+        "urllib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/job_scheduler.py",
+      "type": "source",
+      "size_bytes": 30642,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "engines",
+        "error_log",
+        "jobs",
+        "pathlib",
+        "paths",
+        "secret_store",
+        "settings",
+        "task_state",
+        "threading",
+        "time",
+        "uuid"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/jobs.py",
+      "type": "source",
+      "size_bytes": 26202,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "cv2",
+        "dataclasses",
+        "json",
+        "media",
+        "pathlib",
+        "paths",
+        "pipeline",
+        "shutil",
+        "time",
+        "traceback",
+        "typing",
+        "uuid"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/landmarker.py",
+      "type": "source",
+      "size_bytes": 13686,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "error_log",
+        "mediapipe",
+        "numpy",
+        "paths",
+        "settings",
+        "threading"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/licensing.py",
+      "type": "source",
+      "size_bytes": 16281,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "base64",
+        "ctypes",
+        "datetime",
+        "error_log",
+        "hashlib",
+        "hmac",
+        "json",
+        "os",
+        "pathlib",
+        "paths",
+        "platform",
+        "secret_store",
+        "struct",
+        "time",
+        "typing",
+        "uuid",
+        "winreg"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/live_optimizer.py",
+      "type": "source",
+      "size_bytes": 7369,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "dataclasses",
+        "numpy",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/media.py",
+      "type": "source",
+      "size_bytes": 12598,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "dataclasses",
+        "error_log",
+        "numpy",
+        "os",
+        "pathlib",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/model_download.py",
+      "type": "source",
+      "size_bytes": 14531,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "error_log",
+        "hashlib",
+        "json",
+        "pathlib",
+        "paths",
+        "settings",
+        "shutil",
+        "time",
+        "urllib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/model_install.py",
+      "type": "source",
+      "size_bytes": 9820,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "error_log",
+        "model_manager",
+        "numpy",
+        "onnx",
+        "pathlib",
+        "paths",
+        "time",
+        "typing",
+        "urllib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/model_manager.py",
+      "type": "source",
+      "size_bytes": 35506,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "copy",
+        "cv2",
+        "dataclasses",
+        "datetime",
+        "error_log",
+        "gc",
+        "hardware",
+        "json",
+        "onnxruntime",
+        "os",
+        "pathlib",
+        "paths",
+        "settings",
+        "threading",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/model_service.py",
+      "type": "source",
+      "size_bytes": 18030,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "error_log",
+        "model_manager",
+        "pathlib",
+        "paths",
+        "shutil",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/model_specs.py",
+      "type": "source",
+      "size_bytes": 1573,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "error_log",
+        "model_manager",
+        "pathlib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/models.py",
+      "type": "source",
+      "size_bytes": 17783,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "error_log",
+        "hashlib",
+        "json",
+        "model_manager",
+        "pathlib",
+        "paths"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/motion_blur.py",
+      "type": "source",
+      "size_bytes": 2957,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "numpy"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/net_ssl.py",
+      "type": "source",
+      "size_bytes": 2292,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "functools",
+        "pathlib",
+        "paths",
+        "ssl",
+        "urllib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/occlusion.py",
+      "type": "source",
+      "size_bytes": 6827,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "numpy"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/paths.py",
+      "type": "source",
+      "size_bytes": 7034,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "error_log",
+        "hashlib",
+        "os",
+        "pathlib",
+        "re",
+        "shutil",
+        "sys"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/performance_monitor.py",
+      "type": "source",
+      "size_bytes": 15968,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "atexit",
+        "collections",
+        "contextlib",
+        "ctypes",
+        "dataclasses",
+        "datetime",
+        "enum",
+        "error_log",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "paths",
+        "shutil",
+        "subprocess",
+        "subprocess_win",
+        "threading",
+        "time",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/project.py",
+      "type": "source",
+      "size_bytes": 12931,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "error_log",
+        "json",
+        "os",
+        "pathlib",
+        "paths",
+        "shutil",
+        "support",
+        "time",
+        "typing",
+        "uuid"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/quality_assessment.py",
+      "type": "source",
+      "size_bytes": 24009,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "error_log",
+        "math",
+        "numpy"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/quality_expression.py",
+      "type": "source",
+      "size_bytes": 4053,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "numpy"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/realtime.py",
+      "type": "source",
+      "size_bytes": 53485,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "collections",
+        "cv2",
+        "enum",
+        "error_log",
+        "faces",
+        "numpy",
+        "os",
+        "pathlib",
+        "performance_monitor",
+        "pyvirtualcam",
+        "queue",
+        "scene_change",
+        "settings",
+        "swap",
+        "temporal_smoothing",
+        "threading",
+        "time",
+        "tracking"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/resources.py",
+      "type": "source",
+      "size_bytes": 15841,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "ctypes",
+        "datetime",
+        "error_log",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "subprocess",
+        "threading",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/restore_models.py",
+      "type": "source",
+      "size_bytes": 4261,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/result_log.py",
+      "type": "source",
+      "size_bytes": 3222,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "error_log",
+        "json",
+        "pathlib",
+        "paths",
+        "secret_store",
+        "time",
+        "uuid"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/sam2_segmenter.py",
+      "type": "source",
+      "size_bytes": 7872,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "model_manager",
+        "numpy",
+        "pathlib",
+        "paths",
+        "settings",
+        "threading"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/scene_change.py",
+      "type": "source",
+      "size_bytes": 1633,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "numpy"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/scheduler.py",
+      "type": "source",
+      "size_bytes": 20359,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "settings",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/secret_store.py",
+      "type": "source",
+      "size_bytes": 4031,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "base64",
+        "ctypes",
+        "os",
+        "re",
+        "typing"
+      ],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually",
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/settings.py",
+      "type": "source",
+      "size_bytes": 25196,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "atexit",
+        "error_log",
+        "hardware",
+        "json",
+        "os",
+        "pathlib",
+        "paths",
+        "shutil",
+        "support",
+        "threading",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/subprocess_win.py",
+      "type": "source",
+      "size_bytes": 1831,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "os",
+        "subprocess",
+        "sys",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/support.py",
+      "type": "source",
+      "size_bytes": 13908,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "error_log",
+        "functools",
+        "os",
+        "pathlib",
+        "paths",
+        "re",
+        "sys",
+        "threading",
+        "time",
+        "traceback"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/swap.py",
+      "type": "source",
+      "size_bytes": 71086,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "concurrent",
+        "cv2",
+        "dataclasses",
+        "error_log",
+        "functools",
+        "media",
+        "model_manager",
+        "numpy",
+        "os",
+        "pathlib",
+        "paths",
+        "performance_monitor",
+        "settings",
+        "threading",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/swap_models.py",
+      "type": "source",
+      "size_bytes": 6518,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/task_state.py",
+      "type": "source",
+      "size_bytes": 6747,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "atomic",
+        "dataclasses",
+        "error_log",
+        "jobs",
+        "json",
+        "os",
+        "pathlib",
+        "paths",
+        "task_status",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/task_status.py",
+      "type": "source",
+      "size_bytes": 4378,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/temporal_smoothing.py",
+      "type": "source",
+      "size_bytes": 6282,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "error_log",
+        "numpy"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/tracking.py",
+      "type": "source",
+      "size_bytes": 42383,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "enum",
+        "faces",
+        "numpy",
+        "settings",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/upscaler.py",
+      "type": "source",
+      "size_bytes": 7575,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "model_manager",
+        "numpy",
+        "pathlib",
+        "paths",
+        "settings",
+        "threading"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/vcam.py",
+      "type": "source",
+      "size_bytes": 17780,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "ctypes",
+        "cv2",
+        "error_log",
+        "numpy",
+        "os",
+        "pathlib",
+        "paths",
+        "pygrabber",
+        "struct",
+        "threading",
+        "time",
+        "winreg"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/core/video_write.py",
+      "type": "source",
+      "size_bytes": 10836,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "cv2",
+        "error_log",
+        "functools",
+        "numpy",
+        "os",
+        "paths",
+        "subprocess",
+        "support",
+        "tempfile",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/engines/__init__.py",
+      "type": "source",
+      "size_bytes": 32,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/engines/base.py",
+      "type": "source",
+      "size_bytes": 6253,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "core",
+        "dataclasses",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/engines/external.py",
+      "type": "source",
+      "size_bytes": 11176,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "base",
+        "core",
+        "cv2",
+        "hashlib",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "shutil",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "time",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/engines/registry.py",
+      "type": "source",
+      "size_bytes": 46207,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "base",
+        "core",
+        "cv2",
+        "external",
+        "itertools",
+        "numpy",
+        "time",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/main.py",
+      "type": "source",
+      "size_bytes": 15555,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "core",
+        "ctypes",
+        "cv2",
+        "os",
+        "sys",
+        "threading",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/pipeline/__init__.py",
+      "type": "source",
+      "size_bytes": 147,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "ledger"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/pipeline/ledger.py",
+      "type": "source",
+      "size_bytes": 6023,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "core",
+        "datetime",
+        "json",
+        "os",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/pipeline/quality_loop.py",
+      "type": "source",
+      "size_bytes": 9671,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "numpy",
+        "time",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/pipeline/shot_plan.py",
+      "type": "source",
+      "size_bytes": 15552,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "dataclasses",
+        "json",
+        "pathlib",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/pipeline/video_task.py",
+      "type": "source",
+      "size_bytes": 22722,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "core",
+        "cv2",
+        "dataclasses",
+        "hashlib",
+        "json",
+        "pathlib",
+        "shutil",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/resources/certs/AmazonRootCA1.pem",
+      "type": "other",
+      "size_bytes": 1208,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icon.png",
+      "type": "ui-resource",
+      "size_bytes": 247181,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icon_256.png",
+      "type": "ui-resource",
+      "size_bytes": 76651,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icon_64.png",
+      "type": "ui-resource",
+      "size_bytes": 6354,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icons/ai.svg",
+      "type": "ui-resource",
+      "size_bytes": 337,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icons/ar.svg",
+      "type": "ui-resource",
+      "size_bytes": 278,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icons/camera.svg",
+      "type": "ui-resource",
+      "size_bytes": 274,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icons/outputs.svg",
+      "type": "ui-resource",
+      "size_bytes": 302,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icons/overview.svg",
+      "type": "ui-resource",
+      "size_bytes": 391,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/icons/settings.svg",
+      "type": "ui-resource",
+      "size_bytes": 861,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/licenses/manifest.json",
+      "type": "config",
+      "size_bytes": 2037,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/qrcode.png.jpg",
+      "type": "ui-resource",
+      "size_bytes": 90606,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/resources/功能说明书.html",
+      "type": "ui-resource",
+      "size_bytes": 36631,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "app/ui/__init__.py",
+      "type": "source",
+      "size_bytes": 5,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/activation_dialog.py",
+      "type": "source",
+      "size_bytes": 13759,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "core"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/ai_page.py",
+      "type": "source",
+      "size_bytes": 114201,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "ai",
+        "api_activation",
+        "common",
+        "copy",
+        "core",
+        "cv2",
+        "engines",
+        "json",
+        "media_view",
+        "model_download_dialog",
+        "os",
+        "pages",
+        "pathlib",
+        "studio",
+        "workbench_panel"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/api_activation.py",
+      "type": "source",
+      "size_bytes": 12704,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "core"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/ar_page.py",
+      "type": "source",
+      "size_bytes": 41367,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "ai",
+        "common",
+        "core",
+        "media_view",
+        "os",
+        "pages",
+        "pathlib",
+        "studio",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/camera_page.py",
+      "type": "source",
+      "size_bytes": 58596,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "ai",
+        "common",
+        "core",
+        "cv2",
+        "media_view",
+        "os",
+        "pages",
+        "pathlib",
+        "queue",
+        "studio",
+        "time"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/common.py",
+      "type": "source",
+      "size_bytes": 29160,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "pathlib",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/hubs.py",
+      "type": "source",
+      "size_bytes": 2389,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "common",
+        "pages"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/inspector.py",
+      "type": "source",
+      "size_bytes": 20329,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "common",
+        "core"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/layout_tokens.py",
+      "type": "source",
+      "size_bytes": 5608,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/main_window.py",
+      "type": "source",
+      "size_bytes": 93042,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "activation_dialog",
+        "ai_page",
+        "ar_page",
+        "common",
+        "copy",
+        "core",
+        "inspector",
+        "json",
+        "media_view",
+        "os",
+        "pages",
+        "pages_extra",
+        "pathlib",
+        "shutil",
+        "sys",
+        "time",
+        "timeline"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/media_view.py",
+      "type": "source",
+      "size_bytes": 58124,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "core",
+        "cv2",
+        "numpy",
+        "pathlib",
+        "typing"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/model_center.py",
+      "type": "source",
+      "size_bytes": 30985,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "ai",
+        "api_activation",
+        "common",
+        "core",
+        "model_download_dialog",
+        "threading"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/model_download_dialog.py",
+      "type": "source",
+      "size_bytes": 9638,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "ai",
+        "core",
+        "threading"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/pages.py",
+      "type": "source",
+      "size_bytes": 41665,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "common",
+        "core",
+        "model_center",
+        "pathlib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/pages_extra.py",
+      "type": "source",
+      "size_bytes": 134868,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "ai",
+        "api_activation",
+        "camera_page",
+        "common",
+        "core",
+        "cv2",
+        "media_view",
+        "model_center",
+        "model_download_dialog",
+        "pages",
+        "pathlib",
+        "time",
+        "zlib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/studio.py",
+      "type": "source",
+      "size_bytes": 12951,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "common"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/theme.py",
+      "type": "source",
+      "size_bytes": 20398,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "core"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/timeline.py",
+      "type": "source",
+      "size_bytes": 9142,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "pathlib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "app/ui/workbench_panel.py",
+      "type": "source",
+      "size_bytes": 44700,
+      "module": "app",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "ai",
+        "common",
+        "core",
+        "pathlib"
+      ],
+      "potential_risk": [
+        "application code; see module-focused audit and static checks"
+      ]
+    },
+    {
+      "path": "assets/demo/source_face.jpg",
+      "type": "ui-resource",
+      "size_bytes": 307441,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/demo/target_group.jpg",
+      "type": "ui-resource",
+      "size_bytes": 174730,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/screenshots/ai_page.png",
+      "type": "ui-resource",
+      "size_bytes": 103927,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/screenshots/camera.png",
+      "type": "ui-resource",
+      "size_bytes": 152272,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/screenshots/overview.jpg",
+      "type": "ui-resource",
+      "size_bytes": 165547,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/screenshots/persons.jpg",
+      "type": "ui-resource",
+      "size_bytes": 169921,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/screenshots/workspace.jpg",
+      "type": "ui-resource",
+      "size_bytes": 193182,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/testset/blur.jpg",
+      "type": "ui-resource",
+      "size_bytes": 33194,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/testset/frontal.jpg",
+      "type": "ui-resource",
+      "size_bytes": 64228,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/testset/glasses.jpg",
+      "type": "ui-resource",
+      "size_bytes": 61059,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/testset/low_light.jpg",
+      "type": "ui-resource",
+      "size_bytes": 38191,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/testset/occlusion.jpg",
+      "type": "ui-resource",
+      "size_bytes": 57222,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/testset/README.md",
+      "type": "documentation",
+      "size_bytes": 681,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/testset/side_face.jpg",
+      "type": "ui-resource",
+      "size_bytes": 56001,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "assets/testset/small_face.jpg",
+      "type": "ui-resource",
+      "size_bytes": 20685,
+      "module": "assets",
+      "runtime_use": "conditional",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "check_models.py",
+      "type": "source",
+      "size_bytes": 94,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "json"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/optimization_suggestions.md",
+      "type": "documentation",
+      "size_bytes": 46013,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v4.8.0_优化修复方案.md",
+      "type": "documentation",
+      "size_bytes": 15152,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v4.9.0_卡顿与布局优化.md",
+      "type": "documentation",
+      "size_bytes": 11363,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v5.0.1_中间产物清理.md",
+      "type": "documentation",
+      "size_bytes": 6914,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v5.0.1_本地运行优化记录.md",
+      "type": "documentation",
+      "size_bytes": 18476,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v5.0.1_真机缺陷修复记录.md",
+      "type": "documentation",
+      "size_bytes": 9574,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v5.1.0_启动授权与本地性能优化.md",
+      "type": "documentation",
+      "size_bytes": 8665,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v5.2.0_AI工作台功能验证与修正报告.md",
+      "type": "documentation",
+      "size_bytes": 10726,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v5.2.0_工作台布局重构报告.md",
+      "type": "documentation",
+      "size_bytes": 32854,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/v6.1_project_update_optimization_plan.md",
+      "type": "documentation",
+      "size_bytes": 14262,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/云端API自动列出模型.md",
+      "type": "documentation",
+      "size_bytes": 4892,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/发布落地操作手册_v5.2.1.md",
+      "type": "documentation",
+      "size_bytes": 42371,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/换脸画质升级-v4.6.md",
+      "type": "documentation",
+      "size_bytes": 11657,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/最终落地要求说明_v5.2.1.md",
+      "type": "documentation",
+      "size_bytes": 55170,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/海外实时摄像头适配验收.md",
+      "type": "documentation",
+      "size_bytes": 4820,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/源码级审计报告_v5.2.1.md",
+      "type": "documentation",
+      "size_bytes": 43837,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/第二轮独立审计报告_v5.0.1.md",
+      "type": "documentation",
+      "size_bytes": 11194,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/跨设备兼容与AI自动推荐.md",
+      "type": "documentation",
+      "size_bytes": 6120,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/进度与差距评估_历史版_v5.2.0及以前.md",
+      "type": "documentation",
+      "size_bytes": 42340,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/问题2-AI调度重规划验收.md",
+      "type": "documentation",
+      "size_bytes": 10619,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/问题5-视频流水线验收.md",
+      "type": "documentation",
+      "size_bytes": 6353,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/问题8-显存准入与并发调度验收.md",
+      "type": "documentation",
+      "size_bytes": 6681,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/archive/项目健康报告_v5.0.1.md",
+      "type": "documentation",
+      "size_bytes": 11517,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "yes",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/activation.png",
+      "type": "ui-resource",
+      "size_bytes": 79140,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/auto_01.png",
+      "type": "ui-resource",
+      "size_bytes": 189067,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/auto_02.png",
+      "type": "ui-resource",
+      "size_bytes": 97820,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/auto_03.png",
+      "type": "ui-resource",
+      "size_bytes": 52622,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/installer_gate.png",
+      "type": "ui-resource",
+      "size_bytes": 45126,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/installer_gate_v44_after_install.png",
+      "type": "ui-resource",
+      "size_bytes": 38937,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/installer_gate_v44_new.png",
+      "type": "ui-resource",
+      "size_bytes": 44062,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/installer_gate_v44_packaged.png",
+      "type": "ui-resource",
+      "size_bytes": 47037,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/installer_gate_v45.png",
+      "type": "ui-resource",
+      "size_bytes": 36353,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/logo.png",
+      "type": "ui-resource",
+      "size_bytes": 247181,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/main_license_bar.png",
+      "type": "ui-resource",
+      "size_bytes": 77825,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/main_window.png",
+      "type": "ui-resource",
+      "size_bytes": 77825,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/overseas_07.png",
+      "type": "ui-resource",
+      "size_bytes": 195066,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/overseas_07b.png",
+      "type": "ui-resource",
+      "size_bytes": 199254,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/overseas_chrome_vcam.jpg",
+      "type": "ui-resource",
+      "size_bytes": 1203,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/presets_01.png",
+      "type": "ui-resource",
+      "size_bytes": 121664,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/presets_02.png",
+      "type": "ui-resource",
+      "size_bytes": 102735,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/presets_03.png",
+      "type": "ui-resource",
+      "size_bytes": 99466,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/ui_v45_ai.png",
+      "type": "ui-resource",
+      "size_bytes": 127425,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/ui_v45_ar.png",
+      "type": "ui-resource",
+      "size_bytes": 73878,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/ui_v45_camera.png",
+      "type": "ui-resource",
+      "size_bytes": 136893,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/ui_v45_outputs.png",
+      "type": "ui-resource",
+      "size_bytes": 88315,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/ui_v45_overview.png",
+      "type": "ui-resource",
+      "size_bytes": 112192,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/ui_v45_packaged_overview.png",
+      "type": "ui-resource",
+      "size_bytes": 101266,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/assets/ui_v45_settings.png",
+      "type": "ui-resource",
+      "size_bytes": 116307,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/AI_MODULE_AUDIT.md",
+      "type": "documentation",
+      "size_bytes": 6737,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/ARCHITECTURE_AUDIT.md",
+      "type": "documentation",
+      "size_bytes": 8395,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/CORE_MODULE_AUDIT.md",
+      "type": "documentation",
+      "size_bytes": 7621,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/ENGINE_MODULE_AUDIT.md",
+      "type": "documentation",
+      "size_bytes": 4331,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/FINAL_AUDIT_REPORT.md",
+      "type": "documentation",
+      "size_bytes": 27379,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/PIPELINE_MODULE_AUDIT.md",
+      "type": "documentation",
+      "size_bytes": 5903,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/SECURITY_AUDIT.md",
+      "type": "documentation",
+      "size_bytes": 6438,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/SOURCE_INVENTORY.md",
+      "type": "documentation",
+      "size_bytes": 47223,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/TEST_MODULE_AUDIT.md",
+      "type": "documentation",
+      "size_bytes": 8630,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/audit/UI_MODULE_AUDIT.md",
+      "type": "documentation",
+      "size_bytes": 4836,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/development/KNOWN_LIMITATIONS.md",
+      "type": "documentation",
+      "size_bytes": 5618,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/development/MODULE_REFACTORING_PLAN.md",
+      "type": "documentation",
+      "size_bytes": 5579,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/development/TESTING_STRATEGY.md",
+      "type": "documentation",
+      "size_bytes": 5858,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/development/V6.3.0_CHANGELOG.md",
+      "type": "documentation",
+      "size_bytes": 4610,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/development/V6.3.0_DEVELOPMENT_PLAN.md",
+      "type": "documentation",
+      "size_bytes": 3599,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/development/V6.3.1_CHANGELOG.md",
+      "type": "documentation",
+      "size_bytes": 8417,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/backend_matrix.json",
+      "type": "config",
+      "size_bytes": 2993,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/baseline_ort.json",
+      "type": "config",
+      "size_bytes": 6514,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/degradation.json",
+      "type": "config",
+      "size_bytes": 2286,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/gfpgan_gate.json",
+      "type": "config",
+      "size_bytes": 1134,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/identity_multifactor.json",
+      "type": "config",
+      "size_bytes": 2643,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/m1_regression.json",
+      "type": "config",
+      "size_bytes": 14761,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/ort_last_run.json",
+      "type": "config",
+      "size_bytes": 10477,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/performance_monitor.json",
+      "type": "config",
+      "size_bytes": 1058,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/realtime_fps.json",
+      "type": "config",
+      "size_bytes": 1571,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/realtime_tracking.json",
+      "type": "config",
+      "size_bytes": 1717,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/session_lifecycle.json",
+      "type": "config",
+      "size_bytes": 794,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/performance/startup_layout.json",
+      "type": "config",
+      "size_bytes": 1922,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/README.md",
+      "type": "documentation",
+      "size_bytes": 9511,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/v6/v6.0.0_final_state.md",
+      "type": "documentation",
+      "size_bytes": 37693,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/v6/v6.1_optimization_record.md",
+      "type": "documentation",
+      "size_bytes": 14421,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/v6/v6.2.1_optimization_record.md",
+      "type": "documentation",
+      "size_bytes": 14043,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/v6/v6.2.2_optimization_record.md",
+      "type": "documentation",
+      "size_bytes": 9218,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/v6/v6.2.3_optimization_record.md",
+      "type": "documentation",
+      "size_bytes": 15360,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/v6/v6.2.5_optimization_record.md",
+      "type": "documentation",
+      "size_bytes": 8770,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/使用说明.md",
+      "type": "documentation",
+      "size_bytes": 31098,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/内置化与离线交付.md",
+      "type": "documentation",
+      "size_bytes": 9351,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/前后端接口文档.md",
+      "type": "documentation",
+      "size_bytes": 48998,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/安装与授权.md",
+      "type": "documentation",
+      "size_bytes": 9505,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/性能与画质基线.md",
+      "type": "documentation",
+      "size_bytes": 33550,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/手动验证清单.md",
+      "type": "documentation",
+      "size_bytes": 72606,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/打包与发布.md",
+      "type": "documentation",
+      "size_bytes": 47498,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/整体重构验收报告.md",
+      "type": "documentation",
+      "size_bytes": 18317,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/本地模型预设与安装.md",
+      "type": "documentation",
+      "size_bytes": 9802,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/界面布局优化.md",
+      "type": "documentation",
+      "size_bytes": 35328,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/界面布局重构方案_v6.2.md",
+      "type": "documentation",
+      "size_bytes": 83132,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/进度与差距评估.md",
+      "type": "documentation",
+      "size_bytes": 70805,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "docs/里程碑记录.md",
+      "type": "documentation",
+      "size_bytes": 200598,
+      "module": "docs",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "EULA.md",
+      "type": "documentation",
+      "size_bytes": 3317,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "install_virtualcam.bat",
+      "type": "script-or-build",
+      "size_bytes": 730,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "installer/app_installer.py",
+      "type": "source",
+      "size_bytes": 51668,
+      "module": "installer",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "ctypes",
+        "json",
+        "os",
+        "pathlib",
+        "queue",
+        "shutil",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "threading",
+        "time",
+        "tkinter",
+        "webbrowser",
+        "winreg"
+      ],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "installer/uninstaller.py",
+      "type": "source",
+      "size_bytes": 17752,
+      "module": "installer",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "ctypes",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "tkinter",
+        "winreg"
+      ],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "LICENSE",
+      "type": "other",
+      "size_bytes": 1091,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "Models/.gitkeep",
+      "type": "other",
+      "size_bytes": 0,
+      "module": "Models",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/app.spec",
+      "type": "config",
+      "size_bytes": 1954,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/app_onedir.spec",
+      "type": "config",
+      "size_bytes": 2380,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/build_release.py",
+      "type": "source",
+      "size_bytes": 12330,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "argparse",
+        "hashlib",
+        "imageio_ffmpeg",
+        "json",
+        "os",
+        "pathlib",
+        "re",
+        "shutil",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/installer.spec",
+      "type": "config",
+      "size_bytes": 1974,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/requirements-build.txt",
+      "type": "documentation",
+      "size_bytes": 97,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/uninstaller.spec",
+      "type": "config",
+      "size_bytes": 1260,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/version_app.txt",
+      "type": "documentation",
+      "size_bytes": 786,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/version_installer.txt",
+      "type": "documentation",
+      "size_bytes": 817,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/version_uninstaller.txt",
+      "type": "documentation",
+      "size_bytes": 793,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "packaging/yl.ico",
+      "type": "ui-resource",
+      "size_bytes": 117829,
+      "module": "packaging",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "README.md",
+      "type": "documentation",
+      "size_bytes": 38474,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "reports/coverage_summary.md",
+      "type": "documentation",
+      "size_bytes": 5812,
+      "module": "reports",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "reports/regression_report.md",
+      "type": "documentation",
+      "size_bytes": 4024,
+      "module": "reports",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "reports/static_check.json",
+      "type": "config",
+      "size_bytes": 2729,
+      "module": "reports",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "reports/static_check.md",
+      "type": "documentation",
+      "size_bytes": 1780,
+      "module": "reports",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "reports/test_results.json",
+      "type": "config",
+      "size_bytes": 947,
+      "module": "reports",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "reports/test_summary.md",
+      "type": "documentation",
+      "size_bytes": 927,
+      "module": "reports",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "requirements.txt",
+      "type": "documentation",
+      "size_bytes": 359,
+      "module": "repository-root",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "run.bat",
+      "type": "script-or-build",
+      "size_bytes": 689,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "run_console.bat",
+      "type": "script-or-build",
+      "size_bytes": 585,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "run_tests.bat",
+      "type": "script-or-build",
+      "size_bytes": 226,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "run_tests.py",
+      "type": "source",
+      "size_bytes": 394,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "subprocess",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "setup.bat",
+      "type": "script-or-build",
+      "size_bytes": 3863,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "tools/__init__.py",
+      "type": "source",
+      "size_bytes": 5,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/_bench_infer_tmp.py",
+      "type": "source",
+      "size_bytes": 948,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "app",
+        "numpy",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/_smoke_layout.py",
+      "type": "source",
+      "size_bytes": 1345,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/bench_realtime.py",
+      "type": "source",
+      "size_bytes": 7949,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "argparse",
+        "cv2",
+        "datetime",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/bench_restore_quality.py",
+      "type": "source",
+      "size_bytes": 3943,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/bench_stages.py",
+      "type": "source",
+      "size_bytes": 1801,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/bench_startup.py",
+      "type": "source",
+      "size_bytes": 5436,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "argparse",
+        "datetime",
+        "json",
+        "os",
+        "pathlib",
+        "statistics",
+        "subprocess",
+        "sys",
+        "tempfile",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/bench_swap_quality.py",
+      "type": "source",
+      "size_bytes": 4172,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/env_check.py",
+      "type": "source",
+      "size_bytes": 772,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/fetch_models.py",
+      "type": "source",
+      "size_bytes": 3931,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/gen_source_inventory.py",
+      "type": "source",
+      "size_bytes": 6489,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "ast",
+        "pathlib",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/install_restore_model.py",
+      "type": "source",
+      "size_bytes": 8258,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "cv2",
+        "numpy",
+        "pathlib",
+        "sys",
+        "time",
+        "urllib"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/install_swap_model.py",
+      "type": "source",
+      "size_bytes": 9956,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "pathlib",
+        "sys",
+        "time",
+        "urllib"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/install_virtualcam.py",
+      "type": "source",
+      "size_bytes": 5233,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "ctypes",
+        "pathlib",
+        "sys",
+        "winreg"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/make_demo.py",
+      "type": "source",
+      "size_bytes": 6415,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "pathlib",
+        "shutil",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/make_icon.py",
+      "type": "source",
+      "size_bytes": 1269,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PIL",
+        "__future__",
+        "pathlib"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/make_test_assets.py",
+      "type": "source",
+      "size_bytes": 7692,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/perf_baseline.py",
+      "type": "source",
+      "size_bytes": 3417,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "argparse",
+        "json",
+        "numpy",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/run_m1_regression.py",
+      "type": "source",
+      "size_bytes": 6330,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "datetime",
+        "json",
+        "os",
+        "pathlib",
+        "psutil",
+        "shutil",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_ai.py",
+      "type": "source",
+      "size_bytes": 2157,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "os",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_ai_page.py",
+      "type": "source",
+      "size_bytes": 6572,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_ai_presets.py",
+      "type": "source",
+      "size_bytes": 3747,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_analysis.py",
+      "type": "source",
+      "size_bytes": 10022,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "numpy",
+        "os",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_api_activation.py",
+      "type": "source",
+      "size_bytes": 14764,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "base64",
+        "http",
+        "json",
+        "os",
+        "shutil",
+        "sys",
+        "tempfile",
+        "threading"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_audio.py",
+      "type": "source",
+      "size_bytes": 5425,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "os",
+        "subprocess",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_backend.py",
+      "type": "source",
+      "size_bytes": 6811,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "collections",
+        "datetime",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "re",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_cancel.py",
+      "type": "source",
+      "size_bytes": 5478,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_chrome_vcam.py",
+      "type": "source",
+      "size_bytes": 6882,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "base64",
+        "cv2",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "socket",
+        "struct",
+        "subprocess",
+        "sys",
+        "threading",
+        "time",
+        "urllib"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_degradation.py",
+      "type": "source",
+      "size_bytes": 10583,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "time",
+        "types",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_diagnose.py",
+      "type": "source",
+      "size_bytes": 2884,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_fallback.py",
+      "type": "source",
+      "size_bytes": 3202,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_gfpgan_gate.py",
+      "type": "source",
+      "size_bytes": 2506,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_hardware.py",
+      "type": "source",
+      "size_bytes": 3682,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_identity.py",
+      "type": "source",
+      "size_bytes": 2902,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_layout_fit.py",
+      "type": "source",
+      "size_bytes": 7937,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_micro.py",
+      "type": "source",
+      "size_bytes": 11781,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "hashlib",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_model_hotswap.py",
+      "type": "source",
+      "size_bytes": 5076,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "hashlib",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_no_scroll.py",
+      "type": "source",
+      "size_bytes": 4869,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_occlusion_gate.py",
+      "type": "source",
+      "size_bytes": 3458,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "numpy",
+        "os",
+        "pathlib",
+        "perf_baseline",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_opt.py",
+      "type": "source",
+      "size_bytes": 8676,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "sys",
+        "tempfile"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_ort_perf.py",
+      "type": "source",
+      "size_bytes": 14897,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "ctypes",
+        "datetime",
+        "gc",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "statistics",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_perf_p0.py",
+      "type": "source",
+      "size_bytes": 17908,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "ctypes",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_performance_monitor.py",
+      "type": "source",
+      "size_bytes": 5422,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_person.py",
+      "type": "source",
+      "size_bytes": 7042,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "glob",
+        "json",
+        "numpy",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_pipeline.py",
+      "type": "source",
+      "size_bytes": 8844,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_policy.py",
+      "type": "source",
+      "size_bytes": 5158,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "re",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_quality.py",
+      "type": "source",
+      "size_bytes": 6101,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_queue.py",
+      "type": "source",
+      "size_bytes": 4803,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_realtime.py",
+      "type": "source",
+      "size_bytes": 5028,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_realtime_tracking.py",
+      "type": "source",
+      "size_bytes": 7138,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_replan.py",
+      "type": "source",
+      "size_bytes": 7972,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_report.py",
+      "type": "source",
+      "size_bytes": 4589,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "glob",
+        "json",
+        "os",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_resume.py",
+      "type": "source",
+      "size_bytes": 7011,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "glob",
+        "json",
+        "os",
+        "shutil",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_retry_auto.py",
+      "type": "source",
+      "size_bytes": 3891,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "glob",
+        "json",
+        "os",
+        "shutil",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_rework.py",
+      "type": "source",
+      "size_bytes": 3816,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "glob",
+        "hashlib",
+        "json",
+        "os",
+        "shutil",
+        "sys",
+        "types"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_scene_change.py",
+      "type": "source",
+      "size_bytes": 1954,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "perf_baseline",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_serial_queue.py",
+      "type": "source",
+      "size_bytes": 6336,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_session_lifecycle.py",
+      "type": "source",
+      "size_bytes": 3424,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_swap.py",
+      "type": "source",
+      "size_bytes": 3233,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_temporal.py",
+      "type": "source",
+      "size_bytes": 3551,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "numpy",
+        "os",
+        "pathlib",
+        "perf_baseline",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_tracking.py",
+      "type": "source",
+      "size_bytes": 9306,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "hashlib",
+        "json",
+        "numpy",
+        "os",
+        "shutil",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_ui_layout_v2.py",
+      "type": "source",
+      "size_bytes": 6317,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_ui_new.py",
+      "type": "source",
+      "size_bytes": 12959,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_v61.py",
+      "type": "source",
+      "size_bytes": 19034,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "numpy",
+        "os",
+        "sys",
+        "tempfile",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_v621.py",
+      "type": "source",
+      "size_bytes": 19348,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "contextlib",
+        "cv2",
+        "numpy",
+        "os",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_v623.py",
+      "type": "source",
+      "size_bytes": 12977,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "base64",
+        "http",
+        "json",
+        "os",
+        "shutil",
+        "sys",
+        "tempfile",
+        "threading"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_v625.py",
+      "type": "source",
+      "size_bytes": 12165,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_vcam.py",
+      "type": "source",
+      "size_bytes": 2983,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_vcam_app.py",
+      "type": "source",
+      "size_bytes": 3143,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "threading",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_video_ai.py",
+      "type": "source",
+      "size_bytes": 4279,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/selftest_vram.py",
+      "type": "source",
+      "size_bytes": 12099,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/shots.py",
+      "type": "source",
+      "size_bytes": 2611,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "argparse",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/shots_auth.py",
+      "type": "source",
+      "size_bytes": 810,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/shots_auto.py",
+      "type": "source",
+      "size_bytes": 1832,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/shots_presets.py",
+      "type": "source",
+      "size_bytes": 1894,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/smoke_test.py",
+      "type": "source",
+      "size_bytes": 5625,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/stamp_model_hashes.py",
+      "type": "source",
+      "size_bytes": 5630,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "argparse",
+        "datetime",
+        "hashlib",
+        "json",
+        "pathlib",
+        "shutil",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/stamp_vendor_hash.py",
+      "type": "source",
+      "size_bytes": 2992,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "hashlib",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/static_check.py",
+      "type": "source",
+      "size_bytes": 10778,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "argparse",
+        "ast",
+        "json",
+        "pathlib",
+        "re",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/test_runner.py",
+      "type": "source",
+      "size_bytes": 33219,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "cv2",
+        "dataclasses",
+        "importlib",
+        "json",
+        "os",
+        "pathlib",
+        "re",
+        "subprocess",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/__init__.py",
+      "type": "source",
+      "size_bytes": 101,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_ai_workbench.py",
+      "type": "source",
+      "size_bytes": 14715,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_camera_lifecycle.py",
+      "type": "source",
+      "size_bytes": 11840,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time",
+        "types",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_generative.py",
+      "type": "source",
+      "size_bytes": 4818,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_image_ai_api.py",
+      "type": "source",
+      "size_bytes": 12621,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "io",
+        "json",
+        "os",
+        "pathlib",
+        "socket",
+        "sys",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_llama_cpp_download.py",
+      "type": "source",
+      "size_bytes": 14540,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "hashlib",
+        "io",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "threading",
+        "unittest",
+        "urllib"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_llama_runtime_status.py",
+      "type": "source",
+      "size_bytes": 21331,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "hashlib",
+        "io",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile",
+        "unittest",
+        "zipfile"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_model_service.py",
+      "type": "source",
+      "size_bytes": 5183,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_quality_loop.py",
+      "type": "source",
+      "size_bytes": 8108,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_realtime_liveswapper.py",
+      "type": "source",
+      "size_bytes": 14003,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time",
+        "types",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_realtime_queue_perf.py",
+      "type": "source",
+      "size_bytes": 8489,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "time",
+        "types",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_redetect_state_machine.py",
+      "type": "source",
+      "size_bytes": 17359,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "types",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_security.py",
+      "type": "source",
+      "size_bytes": 6467,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "tools",
+        "types",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_shot_plan.py",
+      "type": "source",
+      "size_bytes": 10754,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_synthesis_result_display.py",
+      "type": "source",
+      "size_bytes": 12069,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_task_manager.py",
+      "type": "source",
+      "size_bytes": 9384,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "time",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_task_ui.py",
+      "type": "source",
+      "size_bytes": 8644,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "time",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_tracking_fsm.py",
+      "type": "source",
+      "size_bytes": 15655,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_video_task.py",
+      "type": "source",
+      "size_bytes": 16129,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_virtual_camera.py",
+      "type": "source",
+      "size_bytes": 10171,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "ctypes",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "threading",
+        "time",
+        "types",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_workbench_flow.py",
+      "type": "source",
+      "size_bytes": 27871,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "cv2",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "threading",
+        "time",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/tests/test_workbench_ui.py",
+      "type": "source",
+      "size_bytes": 15401,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "time",
+        "tools",
+        "unittest"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_probe_ar_preview.py",
+      "type": "source",
+      "size_bytes": 1874,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "hashlib",
+        "numpy",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_probe_cache_clean.py",
+      "type": "source",
+      "size_bytes": 2456,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_probe_installer_ui.py",
+      "type": "source",
+      "size_bytes": 2539,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "installer",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_probe_license.py",
+      "type": "source",
+      "size_bytes": 2237,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "installer",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_ai_video.py",
+      "type": "source",
+      "size_bytes": 3336,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_ai_workbench.py",
+      "type": "source",
+      "size_bytes": 9509,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "cv2",
+        "json",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_ar_manual.py",
+      "type": "source",
+      "size_bytes": 6655,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_v501.py",
+      "type": "source",
+      "size_bytes": 6851,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_v501_fixes.py",
+      "type": "source",
+      "size_bytes": 9748,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "installer",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile",
+        "tkinter"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_v501_win.py",
+      "type": "source",
+      "size_bytes": 5692,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "installer",
+        "json",
+        "os",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_v600.py",
+      "type": "source",
+      "size_bytes": 12276,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_v601.py",
+      "type": "source",
+      "size_bytes": 10159,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "json",
+        "os",
+        "pathlib",
+        "sys",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_w1_layout.py",
+      "type": "source",
+      "size_bytes": 5208,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "installer",
+        "json",
+        "pathlib",
+        "shutil",
+        "sys",
+        "tempfile"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/_verify_w3_release.py",
+      "type": "source",
+      "size_bytes": 6580,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PyInstaller",
+        "__future__",
+        "app",
+        "ctypes",
+        "hashlib",
+        "pathlib",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/legacy/selftest_auto_provider.py",
+      "type": "source",
+      "size_bytes": 5137,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "os",
+        "sys",
+        "types"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/legacy/selftest_cloud_models.py",
+      "type": "source",
+      "size_bytes": 12830,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "PySide6",
+        "__future__",
+        "app",
+        "http",
+        "json",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "threading",
+        "time"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verification/README.md",
+      "type": "documentation",
+      "size_bytes": 1335,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verify_bundled_assets.py",
+      "type": "source",
+      "size_bytes": 8970,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "app",
+        "argparse",
+        "json",
+        "pathlib",
+        "runpy",
+        "subprocess",
+        "sys",
+        "tools"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verify_reports.py",
+      "type": "source",
+      "size_bytes": 5434,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "argparse",
+        "json",
+        "pathlib",
+        "re",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "tools/verify_versions.py",
+      "type": "source",
+      "size_bytes": 2706,
+      "module": "tools",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "__future__",
+        "pathlib",
+        "re",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "validation/compile_check.py",
+      "type": "source",
+      "size_bytes": 830,
+      "module": "validation",
+      "runtime_use": "no/unknown",
+      "test_use": "yes",
+      "historical_or_temporary": "no",
+      "external_import_roots": [
+        "os",
+        "py_compile",
+        "sys"
+      ],
+      "potential_risk": []
+    },
+    {
+      "path": "vendor/obs-virtualcam/COPYING",
+      "type": "other",
+      "size_bytes": 18431,
+      "module": "vendor",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "vendor/obs-virtualcam/obs-virtualcam-module64.dll",
+      "type": "binary-or-model",
+      "size_bytes": 239888,
+      "module": "vendor",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "opaque binary/model; content not statically reviewed"
+      ]
+    },
+    {
+      "path": "vendor/obs-virtualcam/README.md",
+      "type": "documentation",
+      "size_bytes": 4082,
+      "module": "vendor",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "vendor/obs-virtualcam/sha256.txt",
+      "type": "documentation",
+      "size_bytes": 263,
+      "module": "vendor",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "vendor/obs-virtualcam/virtualcam-install.bat",
+      "type": "script-or-build",
+      "size_bytes": 1393,
+      "module": "vendor",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "vendor/obs-virtualcam/virtualcam-uninstall.bat",
+      "type": "script-or-build",
+      "size_bytes": 752,
+      "module": "vendor",
+      "runtime_use": "yes",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": [
+        "executes system/process or handles sensitive state; review manually"
+      ]
+    },
+    {
+      "path": "yl.jpg",
+      "type": "ui-resource",
+      "size_bytes": 55702,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "代码签名说明.md",
+      "type": "documentation",
+      "size_bytes": 2914,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "发布说明.md",
+      "type": "documentation",
+      "size_bytes": 44332,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "回滚步骤.md",
+      "type": "documentation",
+      "size_bytes": 8557,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "安装器GUI全流程验证记录.md",
+      "type": "documentation",
+      "size_bytes": 8822,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "新机器验收说明.md",
+      "type": "documentation",
+      "size_bytes": 8999,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "第三方与模型声明.md",
+      "type": "documentation",
+      "size_bytes": 6751,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    },
+    {
+      "path": "隐私说明.md",
+      "type": "documentation",
+      "size_bytes": 3825,
+      "module": "repository-root",
+      "runtime_use": "no/unknown",
+      "test_use": "no",
+      "historical_or_temporary": "no",
+      "external_import_roots": [],
+      "potential_risk": []
+    }
+  ]
+}

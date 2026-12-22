@@ -50,15 +50,17 @@ def verify_versions() -> None:
     import re
 
     paths_py = (ROOT / "app" / "core" / "paths.py").read_text("utf-8")
-    match = re.search(r'APP_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"', paths_py)
+    match = re.search(
+        r'APP_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)"', paths_py)
     if not match:
         raise SystemExit("无法从 app/core/paths.py 解析 APP_VERSION")
     version = match.group(1)
     parts = [int(x) for x in version.split(".")]
-    if len(parts) != 3:
-        raise SystemExit(f"APP_VERSION 必须为 x.y.z：{version}")
-    expected_tuple = f"({parts[0]}, {parts[1]}, {parts[2]}, 0)"
-    expected_text = f"{version}.0"
+    if len(parts) not in (3, 4):
+        raise SystemExit(f"APP_VERSION 必须为 x.y.z 或 x.y.z.w：{version}")
+    parts += [0] * (4 - len(parts))
+    expected_tuple = f"({parts[0]}, {parts[1]}, {parts[2]}, {parts[3]})"
+    expected_text = ".".join(str(x) for x in parts)
     problems: list[str] = []
     for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
         path = PACKAGING / name
@@ -96,7 +98,11 @@ def verify_bundled_assets() -> None:
     for key, block in sorted((manifest.get("models") or {}).items()):
         for ver in block.get("versions") or []:
             rel = str(ver.get("path") or "")
-            path = ROOT / "Models" / rel.replace("\\", "/").removeprefix("Models/")
+            normalized = rel.replace("\\", "/").removeprefix("Models/")
+            path = (ROOT / "Models" / normalized).resolve()
+            if not path.is_relative_to((ROOT / "Models").resolve()):
+                problems.append(f"{key}: 版本路径越出 Models 目录：{rel}")
+                continue
             if not path.is_file():
                 problems.append(f"{key}: 文件缺失 {rel}")
                 continue
@@ -214,6 +220,16 @@ def _flatten_onedir() -> None:
     print(f"      onedir 依赖目录已平铺：{internal.name}", flush=True)
 
 
+def _prepare_output_dir(path: Path) -> Path | None:
+    """Preserve any prior build output instead of recursively deleting it."""
+    backup = None
+    if path.exists():
+        backup = path.with_name(f"{path.name}.previous_{time.time_ns()}")
+        path.replace(backup)
+    path.mkdir(parents=True, exist_ok=True)
+    return backup
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="构建 Windows 安装包")
     parser.add_argument("--layout", choices=("onefile", "onedir"), default="onefile",
@@ -229,10 +245,7 @@ def main() -> int:
         print("预检通过；未执行构建。", flush=True)
         return 0
     for path in (BUILD, PAYLOAD, DIST):
-        shutil.rmtree(path, ignore_errors=True)
-    BUILD.mkdir(parents=True, exist_ok=True)
-    PAYLOAD.mkdir(parents=True)
-    DIST.mkdir(parents=True)
+        _prepare_output_dir(path)
     log = BUILD / "release.log"
     log.write_text("NightSpirit AI Face Studio build log\n", encoding="utf-8")
 

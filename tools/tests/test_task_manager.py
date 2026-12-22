@@ -108,6 +108,35 @@ class TaskStatusTest(unittest.TestCase):
         self.assertIsInstance(opts, JobOptions)
 
 
+class TaskStateFailureTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="hcsp_task_state_fail_"))
+
+    def test_corrupt_state_is_preserved_before_next_successful_save(self):
+        path = self.tmp / "state.json"
+        original = b'{"jobs": [ this is damaged data '
+        path.write_bytes(original)
+        store = JobStateStore(path)
+        self.assertEqual(store.load(), [])
+        self.assertTrue(store.load_error)
+        job = Job(id="new", title="new task", kind="image", status=TS.QUEUED)
+        self.assertTrue(store.save([job], {job.id: JobOptions()}))
+        backups = list(self.tmp.glob("state.json.corrupt_*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), original)
+        self.assertEqual(store.load()[0]["id"], "new")
+
+    def test_serialization_failure_keeps_previous_state_file(self):
+        path = self.tmp / "state.json"
+        path.write_text('{"jobs": []}', "utf-8")
+        before = path.read_bytes()
+        store = JobStateStore(path)
+        job = Job(id="bad", title="temporary", kind="image", status=TS.QUEUED)
+        job.title = object()  # JSON 不支持：写入必须失败，旧状态不得被覆盖
+        self.assertFalse(store.save([job], {}))
+        self.assertEqual(path.read_bytes(), before)
+
+
 class SchedulerOrderTest(unittest.TestCase):
     def setUp(self):
         self.app = QCoreApplication.instance() or QCoreApplication([])

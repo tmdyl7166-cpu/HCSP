@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .atomic import replace_with_retry
 from .paths import PROJECTS_DIR
 from .error_log import note_swallowed
 
@@ -232,11 +233,18 @@ class Project:
             except Exception as exc:
                 note_swallowed('app/core/project.py:231 Project._atomic_write_json', exc)
         tmp = path.with_suffix(path.suffix + ".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        tmp.replace(path)
+        try:
+            with tmp.open("w", encoding="utf-8") as f:
+                json.dump(obj, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            replace_with_retry(str(tmp), str(path))
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError as exc:
+                note_swallowed("app/core/project.py:Project._atomic_write_json.tmp", exc,
+                               level="warning")
 
     def save(self) -> bool:
         try:
@@ -247,7 +255,8 @@ class Project:
                 self.save_scene(sc)
             self.dirty = False
             return True
-        except Exception:
+        except Exception as exc:
+            note_swallowed("app/core/project.py:Project.save", exc, level="warning")
             return False
 
     def save_scene(self, scene: Scene) -> None:
@@ -277,7 +286,8 @@ def create_project(name: str, parent: Path | None = None) -> Project:
     prj.scenes.append(Scene(id=new_id("scene"), name="场景 01", mode="video"))
     prj.active_scene = prj.scenes[0].id
     prj.ensure_dirs()
-    prj.save()
+    if not prj.save():
+        raise OSError(f"项目目录已创建，但初始项目文件保存失败：{root}")
     return prj
 
 
@@ -304,6 +314,8 @@ def load_project(path: str | Path) -> Project:
                 data = None
     if data is None:
         raise ValueError(f"项目文件损坏且无备份可恢复：{p}")
+    if not isinstance(data, dict):
+        raise ValueError(f"项目文件格式错误（顶层不是对象）：{p}")
     root = p.parent
     prj = Project(
         id=data.get("id") or new_id("prj"),
@@ -321,9 +333,27 @@ def load_project(path: str | Path) -> Project:
     if sdir.exists():
         for f in sorted(sdir.glob("*.json")):
             try:
-                prj.scenes.append(Scene.from_dict(json.loads(f.read_text("utf-8"))))
-            except Exception:
+                scene_data = json.loads(f.read_text("utf-8"))
+                if not isinstance(scene_data, dict):
+                    raise ValueError("场景文件顶层不是对象")
+                prj.scenes.append(Scene.from_dict(scene_data))
                 continue
+            except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError,
+                    AttributeError) as primary_exc:
+                backup = f.with_suffix(f.suffix + ".bak")
+                try:
+                    scene_data = json.loads(backup.read_text("utf-8"))
+                    if not isinstance(scene_data, dict):
+                        raise ValueError("备份场景文件顶层不是对象")
+                    prj.scenes.append(Scene.from_dict(scene_data))
+                    from .support import log
+
+                    log(f"[project] 场景文件损坏，已从 {backup.name} 恢复")
+                except (OSError, UnicodeError, json.JSONDecodeError, TypeError,
+                        ValueError, AttributeError) as backup_exc:
+                    raise ValueError(
+                        f"场景文件损坏且无有效备份，未跳过该场景：{f} "
+                        f"（原文件：{primary_exc}；备份：{backup_exc}）") from primary_exc
     if not prj.scenes:
         prj.scenes.append(Scene(id=new_id("scene"), name="场景 01", mode="video"))
     if not prj.scene(prj.active_scene):

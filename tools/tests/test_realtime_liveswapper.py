@@ -137,6 +137,12 @@ class LiveSwapperIntegrationTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.app.processEvents()
 
+    def test_stop_immediately_after_start_is_not_overwritten(self):
+        sw = build_swapper()
+        sw.start()
+        sw.stop()
+        self.assertFalse(sw.isRunning(), "stop() must win a start/run-entry race")
+
     # ---- 1. 人脸正常连续出现 ----
     def test_continuous_face_is_swapped_every_frame(self):
         engine = FakeEngine()

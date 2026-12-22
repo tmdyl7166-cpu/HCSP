@@ -110,7 +110,18 @@ LLAMA_RUNTIME_ROOT = LLAMA_MODELS_DIR / "runtime"
 LLAMA_RUNTIME_DIR = LLAMA_RUNTIME_ROOT / LLAMA_RUNTIME_VERSION
 LLAMA_SERVER_EXE = "llama-server.exe"
 LLAMA_SERVER_PATH = LLAMA_RUNTIME_DIR / LLAMA_SERVER_EXE
+_RUNTIME_REQUIRED_DLLS = (
+    "ggml.dll", "ggml-cpu-cannonlake.dll", "ggml-cpu-cascadelake.dll",
+    "ggml-cpu-cooperlake.dll", "ggml-cpu-haswell.dll", "ggml-cpu-ivybridge.dll",
+    "ggml-cpu-piledriver.dll", "ggml-cpu-sandybridge.dll",
+    "ggml-cpu-sapphirerapids.dll", "ggml-cpu-skylakex.dll", "ggml-rpc.dll",
+)
 LLAMA_RUNTIME_MIN_PYTHON = (3, 10)
+
+
+def runtime_required_dlls() -> tuple[str, ...]:
+    """Required DLL list shared by runtime validation and packaging tests."""
+    return _RUNTIME_REQUIRED_DLLS
 
 # 下载重试配置
 _DOWNLOAD_MAX_RETRIES = 3
@@ -541,12 +552,8 @@ def runtime_validate() -> tuple[bool, str]:
         return False, "llama-server.exe 文件为空（0 字节）"
     # 检查必要 DLL
     dll_dir = server.parent
-    dll_names = ["ggml.dll", "ggml-cpu-cannonlake.dll", "ggml-cpu-cascadelake.dll",
-                 "ggml-cpu-cooperlake.dll", "ggml-cpu-haswell.dll", "ggml-cpu-ivybridge.dll",
-                 "ggml-cpu-piledriver.dll", "ggml-cpu-sandybridge.dll", "ggml-cpu-sapphirerapids.dll",
-                 "ggml-cpu-skylakex.dll", "ggml-rpc.dll"]
     missing: list[str] = []
-    for dll_name in dll_names:
+    for dll_name in runtime_required_dlls():
         dll_path = dll_dir / dll_name
         if not dll_path.is_file():
             missing.append(dll_name)
@@ -674,6 +681,13 @@ def install_runtime(progress=None, cancel=None) -> tuple[bool, str]:
             msg = f"运行时压缩包中未找到 {LLAMA_SERVER_EXE}，安装失败"
             _set_error(msg)
             return False, msg
+    missing_dlls = [name for name in runtime_required_dlls()
+                    if not (server_dir / name).is_file()]
+    if missing_dlls:
+        shutil.rmtree(staging, ignore_errors=True)
+        msg = "运行时压缩包缺少必要 DLL：" + ", ".join(missing_dlls)
+        _set_error(msg)
+        return False, msg
     # 若正式目录已存在且包含可用 llama-server.exe，则保留已有版本，不覆盖
     if LLAMA_RUNTIME_DIR.is_file() or LLAMA_RUNTIME_DIR.is_dir():
         # 检查现有目录是否包含有效 llama-server.exe
@@ -689,30 +703,54 @@ def install_runtime(progress=None, cancel=None) -> tuple[bool, str]:
                     pass
                 _clear_error()
                 return True, f"llama.cpp CPU 运行时 {LLAMA_RUNTIME_VERSION} 已安装（保留原有版本）"
-    # 否则，用新版本覆盖
+    # Preserve an unusable prior runtime as a sibling backup until the new one
+    # passes post-install validation. Never delete the only previous copy first.
+    backup_dir = LLAMA_RUNTIME_ROOT / (
+        f".backup_{LLAMA_RUNTIME_VERSION}_{int(time.time() * 1000) % 100000}")
+    moved_old = False
     try:
         if LLAMA_RUNTIME_DIR.exists():
-            shutil.rmtree(LLAMA_RUNTIME_DIR, ignore_errors=True)
+            LLAMA_RUNTIME_DIR.replace(backup_dir)
+            moved_old = True
         LLAMA_RUNTIME_DIR.parent.mkdir(parents=True, exist_ok=True)
         server_dir.replace(LLAMA_RUNTIME_DIR)
     except OSError as exc:
+        if moved_old and backup_dir.exists() and not LLAMA_RUNTIME_DIR.exists():
+            try:
+                backup_dir.replace(LLAMA_RUNTIME_DIR)
+            except OSError as restore_exc:
+                msg = (f"新运行时安装失败：{exc}；旧运行时恢复失败：{restore_exc}，"
+                       f"旧运行时保留在 {backup_dir}")
+                _set_error(msg)
+                return False, msg
         shutil.rmtree(staging, ignore_errors=True)
         msg = f"无法将运行时移动到正式目录 {LLAMA_RUNTIME_DIR}：{exc}"
         _set_error(msg)
         return False, msg
-    try:
-        zip_dst.unlink(missing_ok=True)
-    except OSError:
-        pass
     ok, msg = runtime_validate()
     if not ok:
         msg = f"运行时安装后校验失败：{msg}"
         _set_error(msg)
-        # 尝试恢复：如果新安装失败，尝试保留旧版本（如果存在）
-        if LLAMA_RUNTIME_DIR.is_file() or LLAMA_RUNTIME_DIR.is_dir():
-            # 保留现有文件不做处理，让用户手动处理
-            pass
+        try:
+            if LLAMA_RUNTIME_DIR.is_dir():
+                shutil.rmtree(LLAMA_RUNTIME_DIR)
+            else:
+                LLAMA_RUNTIME_DIR.unlink(missing_ok=True)
+            if moved_old and backup_dir.exists():
+                backup_dir.replace(LLAMA_RUNTIME_DIR)
+        except OSError as restore_exc:
+            if moved_old:
+                msg += f"；旧运行时恢复失败并保留在 {backup_dir}：{restore_exc}"
+            else:
+                msg += f"；无效新运行时清理失败：{restore_exc}"
+            _set_error(msg)
+        shutil.rmtree(staging, ignore_errors=True)
         return False, msg
+    try:
+        zip_dst.unlink(missing_ok=True)
+    except OSError as exc:
+        note_swallowed('app/ai/llama_cpp_client.py:install_runtime.archive_cleanup', exc)
+    shutil.rmtree(staging, ignore_errors=True)
     _emit(progress, f"llama.cpp CPU 运行时 {LLAMA_RUNTIME_VERSION} 安装完成", 100.0)
     _clear_error()
     return True, f"llama.cpp CPU 运行时 {LLAMA_RUNTIME_VERSION} 安装完成"
@@ -1717,19 +1755,17 @@ def _validate_tool_calls(calls: list[dict], specs: dict[str, dict]) -> tuple[lis
     """校验工具名与参数格式；未知工具/非法参数被丢弃并记录原因。
 
     返回值：(validated_calls, errors)
-    - 只要出现任何校验问题（未知工具、缺少 required、参数类型错误、未知参数），
-      该次调用全部被丢弃，不再Partially append。
-    - 只有当所有工具调用均通过校验时，才返回有效列表。
+    - 未知参数和类型错误参数逐项忽略并记录，不把其余合法参数一并丢弃；
+    - 未知工具或缺少必填参数的调用整体丢弃。
     """
     global _LAST_TOOL_ERRORS
     validated: list[dict] = []
     errors: list[str] = []
-    all_ok = True
     for call in calls:
+        call_ok = True
         name = str(call.get("name") or "").strip()
         if name not in specs:
             errors.append(f"未知工具：{name or '空'}")
-            all_ok = False
             continue
         args = call.get("arguments")
         if args is None:
@@ -1739,33 +1775,28 @@ def _validate_tool_calls(calls: list[dict], specs: dict[str, dict]) -> tuple[lis
                 args = json.loads(args) if args.strip() else {}
             except json.JSONDecodeError:
                 errors.append(f"{name} 参数不是合法 JSON")
-                all_ok = False
                 continue
         if not isinstance(args, dict):
             errors.append(f"{name} 参数不是对象")
-            all_ok = False
             continue
         props = specs[name].get("properties") or {}
         clean: dict = {}
         for key, value in args.items():
             if key not in props:
                 errors.append(f"{name}.{key} 是未知参数，已忽略")
-                all_ok = False
                 continue
             ok, val, why = _coerce_arg(props.get(key) or {}, value)
             if not ok:
                 errors.append(f"{name}.{key} 参数格式错误：{why}")
-                all_ok = False
                 continue
             clean[key] = val
         for req in specs[name].get("required") or []:
             if req not in clean:
                 errors.append(f"{name} 缺少必填参数 {req}")
-                all_ok = False
-        if all_ok:
+                call_ok = False
+        if call_ok:
             validated.append({"id": str(call.get("id") or f"call_{len(validated)}"),
                               "name": name, "arguments": clean})
-        # 即使本次调用有问题，也继续检查后续调用，但不会将本次加入 validated
     _LAST_TOOL_ERRORS = errors
     return validated, errors
 

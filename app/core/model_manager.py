@@ -22,6 +22,7 @@ from typing import Any
 from . import models
 from .paths import LOGS_DIR, MODELS_DIR
 from .error_log import note_swallowed
+from .atomic import replace_with_retry
 
 
 @dataclass(frozen=True)
@@ -175,12 +176,25 @@ def _resolve(path: str | Path) -> Path:
         parts = list(p.parts)
         if "Models" in parts or "models" in parts:
             rel = _portable_rel(p)
-            return MODELS_DIR / rel.removeprefix("Models/")
+            rel = rel.removeprefix("Models/")
+            target = Path(rel)
+            if target.is_absolute() or ".." in target.parts:
+                raise ModelError(f"模型路径越界：{raw}")
+            resolved = (MODELS_DIR / target).resolve()
+            if not resolved.is_relative_to(MODELS_DIR.resolve()):
+                raise ModelError(f"模型路径越界：{raw}")
+            return resolved
         return p if p.exists() else MODELS_DIR / p.name
     rel = raw.replace("\\", "/")
     if rel.startswith("Models/"):
         rel = rel[len("Models/"):]
-    return MODELS_DIR / rel
+    target = Path(rel)
+    if target.is_absolute() or ".." in target.parts:
+        raise ModelError(f"模型路径越界：{raw}")
+    resolved = (MODELS_DIR / target).resolve()
+    if not resolved.is_relative_to(MODELS_DIR.resolve()):
+        raise ModelError(f"模型路径越界：{raw}")
+    return resolved
 
 
 def _now() -> str:
@@ -280,6 +294,16 @@ class ModelManager:
                 try:
                     data = json.loads(self.manifest_path.read_text("utf-8"))
                 except Exception:
+                    # Preserve corrupt user version metadata before bootstrapping;
+                    # never silently replace the only copy.
+                    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                    backup = self.manifest_path.with_name(
+                        f"{self.manifest_path.name}.corrupt_{stamp}.bak")
+                    try:
+                        backup.write_bytes(self.manifest_path.read_bytes())
+                    except OSError as exc:
+                        raise ModelError(
+                            f"模型版本清单损坏且无法备份，已停止覆盖：{exc}") from exc
                     data = {}
             else:
                 data = {}
@@ -294,8 +318,15 @@ class ModelManager:
         self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
         self._data["updated"] = _now()
         tmp = self.manifest_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(self._data, ensure_ascii=False, indent=2), "utf-8")
-        tmp.replace(self.manifest_path)
+        try:
+            tmp.write_text(json.dumps(self._data, ensure_ascii=False, indent=2), "utf-8")
+            replace_with_retry(tmp, self.manifest_path)
+        except Exception:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError as exc:
+                note_swallowed('app/core/model_manager.py:ModelManager._write', exc)
+            raise
 
     def reload(self) -> dict:
         with self._lock:
@@ -626,15 +657,27 @@ class ModelManager:
                 return {"ok": False, "rolled_back": True, "active": old,
                         "previous": old, "message": message, "error": str(exc)}
             with self._lock:
+                old_data = copy.deepcopy(self._data)
+                old_active = dict(self._active)
                 self._sessions[(key, new_version)] = obj
-                self._active[key] = new_version
-                # 代数递增：通知持有 Session 的引擎（SwapEngine 的输入名缓存等）失效
-                self._generation += 1
                 # 持久化选择：否则重启后版本会悄悄回到旧值，active_path 也会指向旧文件
                 block = self._data.get("models", {}).get(key)
                 if block is not None and str(block.get("current") or "") != new_version:
                     block["current"] = new_version
-                    self._write()
+                    try:
+                        self._write()
+                    except Exception:
+                        self._data = old_data
+                        self._active = old_active
+                        self._sessions.pop((key, new_version), None)
+                        message = f"热更换状态无法保存，保留当前版本 {old}"
+                        self._log("failed", key, old, new_version, message)
+                        return {"ok": False, "rolled_back": True, "active": old,
+                                "previous": old, "message": message,
+                                "error": "manifest_write_failed"}
+                self._active[key] = new_version
+                # 代数递增：通知持有 Session 的引擎（SwapEngine 的输入名缓存等）失效
+                self._generation += 1
                 old_obj = self._sessions.get((key, old))
                 if old and old_obj is not None:
                     self._fallback[key] = (old, old_obj)
@@ -655,8 +698,13 @@ class ModelManager:
                 return False
             if str(self._active.get(key) or block.get("current")) == str(version):
                 return False
+            old_data = copy.deepcopy(self._data)
             versions.remove(victim)
-            self._write()
+            try:
+                self._write()
+            except Exception:
+                self._data = old_data
+                raise
             self._log("removed", key, str(version), "", "已移除未通过校验的版本")
             return True
 
@@ -671,6 +719,8 @@ class ModelManager:
         必须写真实字节数，否则更小体积的模型会被判成“未安装”。
         """
         with self._lock:
+            old_data = copy.deepcopy(self._data)
+            old_active = dict(self._active)
             block = self._data.get("models", {}).get(key)
             if not isinstance(block, dict):
                 raise ModelError(f"清单里没有模型 {key}")
@@ -698,7 +748,12 @@ class ModelManager:
             if set_current:
                 block["current"] = str(version)
                 self._active[key] = str(version)
-            self._write()
+            try:
+                self._write()
+            except Exception:
+                self._data = old_data
+                self._active = old_active
+                raise
             self._log("registered", key, self.current(key), str(version),
                       f"登记版本 {version} → {rel}（family={family or '按文件名推断'}）")
             return copy.deepcopy(entry)
@@ -710,14 +765,21 @@ class ModelManager:
             if not fb:
                 return {"ok": False, "active": active, "message": "没有可回滚的上一版本"}
             old_version, old_obj = fb
+            old_data = copy.deepcopy(self._data)
+            old_active = dict(self._active)
             self._active[key] = old_version
             self._sessions[(key, old_version)] = old_obj
-            # 回滚同样改变 active 版本，递增代数让引擎缓存失效
-            self._generation += 1
             block = self._data.get("models", {}).get(key)
             if block is not None:
                 block["current"] = old_version
-                self._write()
+                try:
+                    self._write()
+                except Exception as exc:
+                    self._data = old_data
+                    self._active = old_active
+                    return {"ok": False, "active": active,
+                            "message": f"回滚状态无法保存，保留当前版本：{exc}"}
+            self._generation += 1
             self._fallback.pop(key, None)
             self._prune_key_sessions(key, {old_version})
             self._log("rolled_back", key, active, old_version, reason)

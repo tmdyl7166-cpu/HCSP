@@ -14,6 +14,8 @@ import os
 import sys
 import tempfile
 import unittest
+import io
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,6 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.core import model_download, secret_store, subprocess_win  # noqa: E402
+from app.core import error_log, support  # noqa: E402
 from app.core.model_service import ModelService, _inside_models  # noqa: E402
 
 
@@ -49,6 +52,30 @@ class SecretRedactionTest(unittest.TestCase):
         masked = secret_store.masked("sk-1234567890abcdef")
         self.assertIn("…", masked)
         self.assertNotIn("567890a", masked)
+
+    def test_support_error_text_redacts_nonstandard_key_assignment(self):
+        secret = "sensitive-value-123456"
+        message = support.friendly_error(RuntimeError(f"request failed api_key={secret}"))
+        self.assertNotIn(secret, message)
+        self.assertIn("api_key=***", message)
+
+    def test_swallowed_errors_are_redacted_in_memory_and_file(self):
+        secret = "sensitive-value-123456"
+        log_path = self.tmp_path / "swallowed.log"
+        error_log.clear()
+        error_log.configure(log_path)
+        try:
+            error_log.note_swallowed("test", RuntimeError(f"token={secret}"))
+            self.assertNotIn(secret, str(error_log.recent()))
+            self.assertIn("token=***", str(error_log.recent()))
+            self.assertNotIn(secret, log_path.read_text("utf-8"))
+            self.assertIn("token=***", log_path.read_text("utf-8"))
+        finally:
+            error_log.configure(None)
+            error_log.clear()
+
+    def setUp(self) -> None:
+        self.tmp_path = Path(tempfile.mkdtemp(prefix="hcsp_redact_"))
 
 
 class ModelVerifyAndPathGuardTest(unittest.TestCase):
@@ -92,6 +119,68 @@ class ModelVerifyAndPathGuardTest(unittest.TestCase):
                                      "size": self.file.stat().st_size}})
         ok, msg = model_download.verify("gen", require_hash=True)
         self.assertTrue(ok, msg)
+
+    def test_generation_model_target_rejects_path_traversal(self):
+        with self.assertRaises(ValueError):
+            model_download._safe_target(self.tmp, "../outside.bin")
+        with self.assertRaises(ValueError):
+            model_download._safe_target(self.tmp, "C:/outside.bin")
+
+    def test_generation_model_target_rejects_symlink_component(self):
+        root = self.tmp / "symlink-root"
+        root.mkdir()
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        try:
+            (root / "weights.bin").symlink_to(outside / "weights.bin")
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"当前 Windows 环境不允许创建测试符号链接：{exc}")
+        with self.assertRaises(ValueError):
+            model_download._safe_target(root, "weights.bin")
+
+    def test_generation_model_remove_preserves_unrelated_files(self):
+        root = self.tmp / "user-selected-model-folder"
+        root.mkdir()
+        weights = root / "weights.bin"
+        weights.write_bytes(b"model")
+        unrelated = root / "user-notes.txt"
+        unrelated.write_text("keep", "utf-8")
+        manifest = root / model_download.MANIFEST_NAME
+        manifest.write_text('{"key":"gen","files":{}}', "utf-8")
+        fake_model = SimpleNamespace(key="gen", label="测试模型",
+                                     files=(("weights.bin", "https://example.invalid/model"),))
+        with (patch.object(model_download, "get", return_value=fake_model),
+              patch.object(model_download, "model_dir", return_value=root),
+              patch.object(model_download, "_sync_flag")):
+            ok, message = model_download.remove("gen")
+        self.assertTrue(ok, message)
+        self.assertFalse(weights.exists())
+        self.assertFalse(manifest.exists())
+        self.assertEqual(unrelated.read_text("utf-8"), "keep")
+        self.assertTrue(root.is_dir())
+
+    def test_download_restarts_when_server_ignores_range_request(self):
+        root = self.tmp / "resume-model"
+        root.mkdir()
+        destination = root / "weights.bin"
+        destination.with_name("weights.bin.part").write_bytes(b"old partial")
+        fake_model = SimpleNamespace(key="gen", label="测试模型", components=("unit",),
+                                     files=(("weights.bin", "https://example.invalid/model"),))
+
+        class FullResponse(io.BytesIO):
+            status = 200
+            headers = {"Content-Length": "5"}
+
+        opener = SimpleNamespace(open=lambda request, timeout: FullResponse(b"fresh"))
+        with (patch.object(model_download, "get", return_value=fake_model),
+              patch.object(model_download, "model_dir", return_value=root),
+              patch.object(model_download, "_load_manifest", return_value={}),
+              patch.object(model_download, "_OPENER", opener),
+              patch.object(model_download, "_sync_flag")):
+            ok, message = model_download.download("gen")
+        self.assertTrue(ok, message)
+        self.assertEqual(destination.read_bytes(), b"fresh")
+        self.assertFalse(destination.with_name("weights.bin.part").exists())
 
     def test_inside_models_guard(self):
         self.assertFalse(_inside_models(Path("/etc/passwd")))

@@ -30,6 +30,12 @@ from ..core.support import button_guard, require_model_ready
 from ..core.error_log import note_swallowed
 
 
+# A native VideoCapture.read() can remain blocked after stop() on some drivers.
+# Keep its QThread alive until Qt reports completion instead of destroying a
+# running QThread with its page.
+_KEEP_ALIVE_GRABBERS: set[QThread] = set()
+
+
 def _is_solid_placeholder(frame) -> bool:
     """输入画面是否整帧近乎纯色（虚拟机无物理摄像头时，VirtualBox Webcam 等会输出纯蓝占位）。"""
     try:
@@ -88,9 +94,16 @@ class _DeviceScanWorker(QThread):
                 continue
             cap = cv2.VideoCapture(i, cv2.CAP_DSHOW)
             ok = False
-            if cap.isOpened():
-                ok, _ = cap.read()
-            cap.release()
+            try:
+                if cap.isOpened():
+                    ok, _ = cap.read()
+            except Exception:
+                ok = False
+            finally:
+                try:
+                    cap.release()
+                except Exception as exc:
+                    note_swallowed('app/ui/camera_page.py:_DeviceScanWorker.run', exc)
             if ok:
                 found.append((i, name))
         if found:
@@ -134,10 +147,10 @@ class _FrameGrabber(QThread):
         super().__init__(parent)
         self.cap = cap
         self._video_mode = video_mode
-        self._run = False
+        # Set before start(): stop() may be called before run() begins.
+        self._run = True
 
     def run(self) -> None:
-        self._run = True
         while self._run and self.cap is not None:
             try:
                 ok, frame = self.cap.read()
@@ -154,9 +167,9 @@ class _FrameGrabber(QThread):
                         pass
                 time.sleep(0.01)
 
-    def stop(self) -> None:
+    def stop(self, timeout_ms: int = 3000) -> bool:
         self._run = False
-        self.wait(3000)
+        return not self.isRunning() or self.wait(timeout_ms)
 
 
 class CameraPage(BasePage):
@@ -744,6 +757,7 @@ class CameraPage(BasePage):
                 return
             cap = cv2.VideoCapture(str(self._video_path))
             if not cap.isOpened():
+                cap.release()
                 self.mw.status_message("目标视频打开失败，文件可能已损坏或格式不受支持")
                 return
             self.status.setText("目标视频已开始播放（循环）")
@@ -758,6 +772,7 @@ class CameraPage(BasePage):
                 return
             cap = cv2.VideoCapture(int(idx), cv2.CAP_DSHOW)
             if not cap.isOpened():
+                cap.release()
                 self.mw.status_message("摄像头打开失败，可能被其他程序占用")
                 return
             # 采集端调优：把内部缓冲压到 1 帧，避免缓存积压导致画面延迟；
@@ -821,7 +836,24 @@ class CameraPage(BasePage):
         # 停止后台抓帧线程
         grabber = getattr(self, "_grabber", None)
         if grabber is not None:
-            grabber.stop()
+            stopped = grabber.stop(3000)
+            if not stopped:
+                # Releasing capture is the available way to interrupt a native
+                # blocking read. Some drivers still do not return promptly.
+                cap = getattr(self, "cap", None)
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception as exc:
+                        note_swallowed('app/ui/camera_page.py:CameraPage.stop', exc)
+                stopped = grabber.stop(1000)
+            if not stopped:
+                try:
+                    grabber.setParent(None)
+                except RuntimeError:
+                    pass
+                _KEEP_ALIVE_GRABBERS.add(grabber)
+                grabber.finished.connect(lambda g=grabber: _KEEP_ALIVE_GRABBERS.discard(g))
             self._grabber = None
         # 清空抓帧队列
         while True:
@@ -832,7 +864,10 @@ class CameraPage(BasePage):
         if getattr(self, "_scan_worker", None) is not None and self._scan_worker.isRunning():
             self._scan_worker.wait(3000)
         if getattr(self, "cap", None) is not None:
-            self.cap.release()
+            try:
+                self.cap.release()
+            except Exception as exc:
+                note_swallowed('app/ui/camera_page.py:CameraPage.stop', exc)
             self.cap = None
         if self.live is not None:
             self.live.stop()

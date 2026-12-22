@@ -166,9 +166,16 @@ class VideoTaskState:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_suffix(target.suffix + ".tmp")
-            tmp.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=2),
-                           "utf-8")
-            replace_with_retry(str(tmp), str(target))
+            try:
+                tmp.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=2),
+                               "utf-8")
+                replace_with_retry(str(tmp), str(target))
+            finally:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError as exc:
+                    note_swallowed("app/pipeline/video_task.py:VideoTaskState.save.tmp", exc,
+                                   level="warning")
             return True
         except Exception:
             return False

@@ -165,9 +165,15 @@ class ModelService:
 
     def _generation_record(self, item: model_download.GenerationModel) -> ModelRecord:
         root = model_download.model_dir(item.key)
-        files = [(rel, model_download._file_target(item.key, rel))
-                 for rel, _url in item.files]
-        installed = bool(files) and all(p.is_file() for _rel, p in files)
+        files: list[tuple[str, Path]] = []
+        path_error = ""
+        for rel, _url in item.files:
+            try:
+                files.append((rel, model_download._file_target(item.key, rel)))
+            except ValueError as exc:
+                path_error = str(exc)
+        installed = bool(files) and not path_error and len(files) == len(item.files) \
+            and all(p.is_file() for _rel, p in files)
         size_mb = 0.0
         for _rel, p in files:
             try:
@@ -186,7 +192,9 @@ class ModelService:
                            "note": item.note},
             size_mb=round(size_mb, 1), license="", license_status="not_applicable",
             hot_swap=False, versions=[],
-            notes=item.note, reason="" if installed else "尚未下载",
+            notes=item.note, reason=("" if installed else
+                                     f"模型目录路径无效：{path_error}" if path_error else
+                                     "尚未下载"),
         )
 
     def registry(self) -> list[dict]:
@@ -332,7 +340,28 @@ class ModelService:
                 moved = str(dst)
         except OSError as exc:
             return {"ok": False, "id": model_id, "message": f"备份失败，已放弃卸载：{exc}"}
-        self._mm.remove_version(model_id, target)
+        try:
+            removed = self._mm.remove_version(model_id, target)
+        except Exception as exc:
+            removed = False
+            remove_error = str(exc)
+        else:
+            remove_error = "版本清单未确认删除"
+        if not removed:
+            # The model file was moved only to protect it with a backup. If the
+            # manifest commit fails, restore the original location so it cannot
+            # remain silently registered as a missing file.
+            if moved:
+                try:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(moved, str(path))
+                except OSError as exc:
+                    return {"ok": False, "id": model_id, "version": target,
+                            "backup": moved,
+                            "message": (f"版本清单更新失败：{remove_error}；原文件恢复失败：{exc}，"
+                                        f"文件备份保留在 {moved}")}
+            return {"ok": False, "id": model_id, "version": target,
+                    "message": f"版本清单更新失败，已恢复原文件：{remove_error}"}
         return {"ok": True, "id": model_id, "version": target, "backup": moved,
                 "message": f"已卸载 {model_id} 版本 {target}（备份在 {moved or '无文件'}）"}
 
@@ -347,8 +376,14 @@ class ModelService:
             if gen is None:
                 return {"ok": False, "id": model_id, "missing": [],
                         "message": f"未知模型：{model_id}"}
-            missing = [rel for rel, _url in gen.files
-                       if not model_download._file_target(model_id, rel).is_file()]
+            missing = []
+            for rel, _url in gen.files:
+                try:
+                    present = model_download._file_target(model_id, rel).is_file()
+                except ValueError:
+                    present = False
+                if not present:
+                    missing.append(rel)
             return {"ok": not missing, "id": model_id, "missing": missing,
                     "message": "依赖齐全" if not missing else "缺少：" + "、".join(missing)}
         missing: list[str] = []

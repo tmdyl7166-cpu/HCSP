@@ -23,6 +23,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .secret_store import redact_secrets
+
 MAX_RECENT = 500
 
 _LOCK = threading.Lock()
@@ -63,12 +65,12 @@ def note_swallowed(where: str, exc: BaseException | str | None = None, *,
                    level: str = "debug") -> None:
     """记录一次“允许继续”的异常；绝不抛异常，绝不阻塞。"""
     global _TOTAL
-    key = str(where or "unknown")
+    key = redact_secrets(str(where or "unknown"))
     if isinstance(exc, BaseException):
         detail = f"{type(exc).__name__}: {exc}"
     else:
         detail = str(exc or "")
-    detail = detail[:300]
+    detail = redact_secrets(detail)[:300]
     entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "where": key,
              "detail": detail, "level": str(level or "debug")}
     with _LOCK:

@@ -23,6 +23,9 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{10,}\b"), "AIza***"),
     (re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._\-]{8,}"), r"\1***"),
     (re.compile(r"(?i)([?&](?:key|api_key|access_token)=)[^&\s]+"), r"\1***"),
+    (re.compile(r"(?i)(x-api-key\s*:\s*)[^\r\n]+"), r"\1***"),
+    (re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|client[_-]?secret|password|token)\s*[:=]\s*['\"]?[^\s,'\";&]+"),
+     r"\1=***"),
 )
 
 

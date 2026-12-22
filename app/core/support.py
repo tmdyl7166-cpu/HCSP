@@ -16,6 +16,7 @@ import traceback
 from pathlib import Path
 
 from .paths import APP_VERSION, LOGS_DIR
+from .secret_store import redact_secrets
 
 LOG_FILE = LOGS_DIR / "app.log"
 MAX_BYTES = 1_500_000
@@ -49,7 +50,7 @@ def _sanitize(text: str) -> str:
     out = out.replace("license.dat", "<授权文件>")
     out = out.replace("first_run.pass", "<通行证>")
     out = _HASH_RE.sub("<哈希>", out)
-    return out
+    return redact_secrets(out)
 
 
 def log(text: str) -> None:
@@ -99,7 +100,7 @@ def friendly_error(exc: BaseException | str) -> str:
         return "操作已取消。"
     if not text:
         return "操作没有完成，请重试；如果反复出现，请打开日志文件夹反馈。"
-    return f"操作没有完成：{text}"
+    return redact_secrets(f"操作没有完成：{text}")
 
 
 _DIALOG_LOCK = threading.Lock()

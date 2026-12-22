@@ -11,8 +11,11 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 os.environ.pop("HCSP_HOME", None)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -24,6 +27,7 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 from app.core.jobs import Job, JobOptions, _Worker  # noqa: E402
+from app.core import audio  # noqa: E402
 from app.pipeline.video_task import (  # noqa: E402
     STAGE_CANCELLED,
     STAGE_DONE,
@@ -73,6 +77,65 @@ class VideoTaskStateTest(unittest.TestCase):
         self.assertEqual(loaded.rework[0]["attempt"], 2)
         self.assertEqual(loaded.quality["overall"], 0.82)
         self.assertEqual(loaded.summary()["segments_done"], 1)
+
+    def test_concat_rejects_invalid_temp_without_replacing_existing_output(self):
+        source = self.tmp / "segment.mp4"
+        source.write_bytes(b"segment")
+        output = self.tmp / "existing.mp4"
+        output.write_bytes(b"previous valid output")
+
+        def fake_run(cmd, **_kwargs):
+            Path(cmd[-1]).write_bytes(b"invalid output")
+            return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+        with (patch.object(audio, "ffmpeg_exe", return_value="ffmpeg"),
+              patch.object(audio.subprocess, "run", side_effect=fake_run),
+              patch.object(audio, "probe", return_value={"video": False,
+                                                          "audio": False,
+                                                          "duration": 0.0})):
+            ok, _message = audio.concat_videos([str(source)], str(output))
+        self.assertFalse(ok)
+        self.assertEqual(output.read_bytes(), b"previous valid output")
+        self.assertFalse(Path(str(output) + ".part.mp4").exists())
+
+    def test_mux_rejects_invalid_temp_without_replacing_existing_output(self):
+        video = self.tmp / "video.mp4"
+        video.write_bytes(b"video")
+        source = self.tmp / "source.mp4"
+        source.write_bytes(b"source")
+        output = self.tmp / "existing.mp4"
+        output.write_bytes(b"previous valid output")
+
+        def fake_run(cmd, **_kwargs):
+            Path(cmd[-1]).write_bytes(b"invalid output")
+            return SimpleNamespace(returncode=0, stderr="", stdout="")
+
+        probe_results = iter((
+            {"audio": True, "video": True, "duration": 1.0},
+            {"audio": False, "video": True, "duration": 1.0},
+            {"audio": False, "video": False, "duration": 0.0},
+        ))
+        with (patch.object(audio, "ffmpeg_exe", return_value="ffmpeg"),
+              patch.object(audio.subprocess, "run", side_effect=fake_run),
+              patch.object(audio, "probe", side_effect=lambda _path: next(probe_results))):
+            ok, _message = audio.mux_audio(str(video), str(source), str(output))
+        self.assertFalse(ok)
+        self.assertEqual(output.read_bytes(), b"previous valid output")
+        self.assertFalse(Path(str(output) + ".part.mp4").exists())
+
+    def test_failed_atomic_save_keeps_old_checkpoint_and_removes_temp(self):
+        out = self.tmp / "out.mp4"
+        ckpt = VideoTaskState.path_for(out)
+        state = VideoTaskState(task_id="old", input_path="in", output_path=str(out))
+        self.assertTrue(state.save(ckpt))
+        previous = ckpt.read_bytes()
+        state.task_id = "new"
+        from unittest.mock import patch
+        with patch("app.pipeline.video_task.replace_with_retry",
+                   side_effect=OSError("controlled replace failure")):
+            self.assertFalse(state.save(ckpt))
+        self.assertEqual(ckpt.read_bytes(), previous)
+        self.assertFalse(ckpt.with_suffix(".task.json.tmp").exists())
 
     def test_matches_rejects_changed_params(self):
         state = VideoTaskState(task_id="t", input_path="in.mp4", output_path="out.mp4",
@@ -132,7 +195,9 @@ class VideoPipelineTest(unittest.TestCase):
     def _run(self, out: Path, **opts):
         job = Job(id="job_test", title="视频测试", kind="video",
                   payload={"target": str(self.src), "out": str(out)})
-        options = JobOptions(engine_mode="passthrough", keep_audio=False, **opts)
+        options_data = {"engine_mode": "passthrough", "keep_audio": False}
+        options_data.update(opts)
+        options = JobOptions(**options_data)
         return _Worker(job, options)._run_video()
 
     def test_segmented_export_and_cleanup(self):
@@ -146,6 +211,15 @@ class VideoPipelineTest(unittest.TestCase):
         self.assertTrue(result["task"]["quality"]["output_valid"])
         self.assertFalse(VideoTaskState.path_for(out).exists())
         self.assertFalse(out.with_name(out.stem + "_segments").exists())
+
+    def test_audio_fallback_publishes_valid_video_over_existing_output(self):
+        out = self.tmp / "audio_fallback.mp4"
+        out.write_bytes(b"older output")
+        result = self._run(out, segment_frames=10, keep_audio=True)
+        self.assertTrue(out.exists())
+        self.assertNotEqual(out.read_bytes(), b"older output")
+        self.assertTrue(result["task"]["quality"]["output_valid"])
+        self.assertIn("无声视频", result["note"])
 
     def test_resume_skips_done_segment(self):
         out = self.tmp / "resume.mp4"
@@ -203,6 +277,41 @@ class VideoPipelineTest(unittest.TestCase):
         loaded = VideoTaskState.load(ckpt)
         self.assertEqual(loaded.stage, STAGE_CANCELLED)
         self.assertFalse(out.exists(), "取消的任务不应留下半成品成片")
+
+    def test_checkpoint_save_failure_stops_before_processing(self):
+        from unittest.mock import patch
+
+        out = self.tmp / "no_checkpoint.mp4"
+        with patch.object(VideoTaskState, "save", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "无法保存视频续跑断点"):
+                self._run(out, segment_frames=10)
+        self.assertFalse(out.exists())
+        self.assertFalse(VideoTaskState.path_for(out).exists())
+
+    def test_capture_is_released_when_encoder_creation_fails(self):
+        from unittest.mock import patch
+
+        class Capture:
+            released = False
+
+            def release(self):
+                self.released = True
+
+        worker = _Worker(Job(id="job_encoder_fail", title="encoder fail", kind="video",
+                             payload={"target": str(self.src), "out": str(self.tmp / "out.mp4")}),
+                         JobOptions(engine_mode="passthrough", keep_audio=False))
+        capture = Capture()
+        worker._open_at = lambda _src, _target: (capture, 0)
+        task = VideoTaskState(task_id="t", input_path=str(self.src),
+                              output_path=str(self.tmp / "out.mp4"))
+        with patch("app.core.jobs.video_write.open_writer",
+                   side_effect=RuntimeError("controlled encoder startup failure")):
+            with self.assertRaisesRegex(RuntimeError, "encoder startup failure"):
+                worker._encode_segment(str(self.src), self.tmp / "segment.mp4", 0, 1,
+                                       0, 1, (64, 64), 10.0, task,
+                                       self.tmp / "out.task.json", None, None,
+                                       time.time(), 1)
+        self.assertTrue(capture.released)
 
 
     # ------------------------------------------------------------------

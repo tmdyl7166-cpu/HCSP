@@ -72,17 +72,11 @@ class _MediaTest(unittest.TestCase):
         self.assertTrue(ok, msg)
 
     def test_write_permission_denied(self):
-        if hasattr(os, "geteuid") and os.geteuid() == 0:
-            self.skipTest("root 用户忽略目录权限")
-        folder = self.tmp / "只读目录"
-        folder.mkdir()
-        os.chmod(folder, 0o500)
-        try:
+        folder = self.tmp / "拒绝写入目录"
+        with mock.patch.object(Path, "mkdir", side_effect=PermissionError("denied")):
             with self.assertRaises(MediaWriteError) as ctx:
                 write_image_verified(folder / "out.jpg", _image())
-            self.assertEqual(ctx.exception.reason, "permission")
-        finally:
-            os.chmod(folder, 0o700)
+        self.assertEqual(ctx.exception.reason, "permission")
 
     def test_verify_empty_and_corrupt(self):
         empty = self.tmp / "empty.jpg"

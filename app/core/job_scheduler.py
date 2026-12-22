@@ -420,7 +420,12 @@ class JobScheduler(QObject):
         for row in rows:
             try:
                 job, opts = job_from_record(row)
-            except Exception:
+            except Exception as exc:
+                if self._state:
+                    self._state.mark_load_error(
+                        f"至少一条任务记录无法解析：{type(exc).__name__}: {exc}")
+                note_swallowed("app/core/job_scheduler.py:JobScheduler._restore", exc,
+                               level="warning")
                 continue
             if not job.id:
                 continue
@@ -442,7 +447,8 @@ class JobScheduler(QObject):
         if not force and now - self._last_persist < 1.0:
             return
         self._last_persist = now
-        self._state.save(self.jobs, self._opts)
+        if not self._state.save(self.jobs, self._opts):
+            self.log.emit("任务状态保存失败；上次成功保存的状态文件保持不变")
 
     def retry(self, job_id: str, patch: dict | None = None) -> bool:
         """把失败/中断任务按其原顺序回到队尾；不重复执行正在跑的任务。"""

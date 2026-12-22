@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import hardware, net_ssl
 from .paths import MODELS_DIR
+from .atomic import replace_with_retry
 from .settings import settings
 from .error_log import note_swallowed
 
@@ -154,7 +155,7 @@ def model_dir(key: str) -> Path:
 
 
 def manifest_path(key: str) -> Path:
-    return model_dir(key) / MANIFEST_NAME
+    return _safe_target(model_dir(key), MANIFEST_NAME)
 
 
 def _sha256_file(path: Path) -> str:
@@ -191,7 +192,11 @@ def verify(key: str, *, require_hash: bool = False) -> tuple[bool, str]:
     missing: list[str] = []
     bad: list[str] = []
     for rel, _url in item.files:
-        target = _file_target(key, rel)
+        try:
+            target = _file_target(key, rel)
+        except ValueError:
+            bad.append(f"{rel}（路径超出模型目录或经过符号链接）")
+            continue
         if not target.is_file():
             missing.append(rel)
             continue
@@ -261,13 +266,18 @@ def download(key: str, progress=None, cancel=None) -> tuple[bool, str]:
     if not item:
         return False, f"未知的本地模型：{key}"
     root = model_dir(key)
+    if root.is_symlink():
+        return False, f"模型目录不能是符号链接：{root}"
     root.mkdir(parents=True, exist_ok=True)
     manifest = _load_manifest(key)
     files_meta = dict(manifest.get("files") or {})
     plan = [(rel, url) for rel, url in item.files]
     total_files = len(plan)
     for index, (rel, url) in enumerate(plan, start=1):
-        dest = _file_target(key, rel)
+        try:
+            dest = _file_target(key, rel)
+        except ValueError as exc:
+            return False, f"模型文件路径无效（{rel}）：{exc}"
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = dest.with_name(dest.name + ".part")
         if dest.is_file():
@@ -291,6 +301,16 @@ def download(key: str, progress=None, cancel=None) -> tuple[bool, str]:
             resp = _OPENER.open(req, timeout=60)
         except Exception as exc:
             return False, f"无法连接模型下载源（{rel}）：{exc}"
+        # 续传请求被服务端忽略时，响应是完整的 200。不能把完整响应追加到
+        # .part 尾部，否则会把重复数据登记为一个“完整”且自洽的模型文件。
+        status = getattr(resp, "status", None)
+        if status is None:
+            try:
+                status = resp.getcode()
+            except (AttributeError, OSError):
+                status = None
+        if start and status != 206:
+            start = 0
         try:
             length = int(resp.headers.get("Content-Length") or 0)
         except Exception:
@@ -329,7 +349,10 @@ def download(key: str, progress=None, cancel=None) -> tuple[bool, str]:
     manifest["components"] = list(item.components)
     manifest["installed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     manifest["files"] = files_meta
-    _save_manifest(key, manifest)
+    try:
+        _save_manifest(key, manifest)
+    except OSError as exc:
+        return False, f"模型文件已下载，但安装清单写入失败：{exc}"
     ok, msg = verify(key)
     if not ok:
         return False, msg
@@ -338,34 +361,88 @@ def download(key: str, progress=None, cancel=None) -> tuple[bool, str]:
 
 
 def remove(key: str) -> tuple[bool, str]:
-    """删除已下载的本地模型（用户主动卸载）。"""
+    """只删除目录清单登记的模型文件，不递归删除用户指定目录中的其他内容。
+
+    模型目录支持用户配置到 Models/ 以外；因此卸载不能把整个目录当作
+    应用私有目录。仅处理目录清单声明的文件、对应续传临时文件和本模型清单。
+    """
     item = get(key)
     if not item:
         return False, f"未知的本地模型：{key}"
     root = model_dir(key)
     try:
-        if root.exists():
-            shutil.rmtree(root, ignore_errors=True)
+        if root.is_symlink():
+            return False, f"拒绝卸载符号链接模型目录：{root}"
+        manifest = _load_manifest(key)
+        declared_key = str(manifest.get("key") or "")
+        if declared_key and declared_key != item.key:
+            return False, f"拒绝卸载：模型清单属于 {declared_key}，不是 {item.key}"
+        targets = [_file_target(key, rel) for rel, _url in item.files]
+        manifest_target = _safe_target(root, MANIFEST_NAME)
+        for target in (*targets,):
+            for candidate in (target, target.with_name(target.name + ".part")):
+                if candidate.is_symlink():
+                    return False, f"拒绝卸载符号链接文件：{candidate}"
+                if candidate.is_file():
+                    candidate.unlink()
+        if manifest_target.is_symlink():
+            return False, f"拒绝卸载符号链接清单：{manifest_target}"
+        if manifest_target.is_file():
+            manifest_target.unlink()
+        # 只刪空的模型专属子目录；遇到用户文件时保留目录及其内容。
+        if root.is_dir():
+            for directory in sorted((p for p in root.rglob("*") if p.is_dir()),
+                                    key=lambda p: len(p.parts), reverse=True):
+                if not directory.is_symlink():
+                    try:
+                        directory.rmdir()
+                    except OSError:  # noqa: swallow - 非空或短暂占用目录必须保留
+                        pass
+            try:
+                root.rmdir()
+            except OSError:  # noqa: swallow - 用户仍有文件时保留模型目录
+                pass
         _sync_flag(key, False)
-        return True, f"{item.label} 已删除"
-    except Exception as exc:
+        return True, f"{item.label} 模型文件已卸载；目录中其他文件（如有）已保留"
+    except (OSError, ValueError) as exc:
         return False, f"删除失败：{exc}"
 
 
 def _file_target(key: str, rel: str) -> Path:
-    return model_dir(key) / rel.replace("\\", "/")
+    return _safe_target(model_dir(key), rel)
+
+
+def _safe_target(root: Path, rel: str) -> Path:
+    """解析目录内文件目标，拒绝绝对路径、穿越路径和经链接逃逸的目标。"""
+    relative = Path(str(rel).replace("\\", "/"))
+    if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
+        raise ValueError("只允许模型目录内的相对路径")
+    if root.is_symlink():
+        raise ValueError("模型目录不能是符号链接")
+    cursor = root
+    for part in relative.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise ValueError(f"模型路径不能经过符号链接：{cursor}")
+    base = root.resolve()
+    target = (base / relative).resolve(strict=False)
+    if target != base and base not in target.parents:
+        raise ValueError("目标路径超出模型目录")
+    return target
 
 
 def _load_manifest(key: str) -> dict:
-    path = manifest_path(key)
     try:
+        path = manifest_path(key)
         data = json.loads(path.read_text("utf-8"))
         return data if isinstance(data, dict) else {}
-    except Exception:
+    except (OSError, ValueError, json.JSONDecodeError):
         return {}
 
 
 def _save_manifest(key: str, data: dict) -> None:
     path = manifest_path(key)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
+    replace_with_retry(str(tmp), str(path))

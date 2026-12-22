@@ -67,6 +67,11 @@ class _FakeProc:
     def wait(self, timeout=None):
         return self.returncode or 0
 
+    def communicate(self, timeout=None):
+        if self.returncode is None:
+            self.returncode = self._exit_code
+        return b"llama.cpp b13597", b""
+
 
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -141,6 +146,15 @@ class _Base(unittest.TestCase):
 
 
 class RuntimeTest(_Base):
+    def _runtime_zip(self, omit: str = "") -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("llama-server.exe", b"MZ" + b"\x00" * 500)
+            for name in client.runtime_required_dlls():
+                if name != omit:
+                    zf.writestr(name, b"dll")
+        return buf.getvalue()
+
     def test_runtime_missing(self):
         ok, msg = client.runtime_validate()
         self.assertFalse(ok)
@@ -157,11 +171,7 @@ class RuntimeTest(_Base):
         self.assertIn("不是 Windows", msg)
 
     def test_runtime_install_success_and_no_repeat_download(self):
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("llama-server.exe", b"MZ" + b"\x00" * 500)
-            zf.writestr("ggml.dll", b"dll")
-        zip_data = buf.getvalue()
+        zip_data = self._runtime_zip()
         client.LLAMA_RUNTIME_EXPECTED_SIZE = len(zip_data)
         client.LLAMA_RUNTIME_SHA256 = _sha(zip_data)
         calls = {"n": 0}
@@ -171,20 +181,55 @@ class RuntimeTest(_Base):
             return _MockResponse(zip_data, headers={
                 "Content-Length": str(len(zip_data))})
 
-        with mock.patch.object(client, "runtime_platform_problem", return_value=""), \
-                mock.patch.object(net_ssl, "urlopen", side_effect=fake_urlopen):
-            ok, msg = client.install_runtime()
-        self.assertTrue(ok, msg)
-        self.assertTrue(client.LLAMA_SERVER_PATH.is_file())
-        self.assertEqual(calls["n"], 1)
-        self.assertTrue(client.runtime_installed())
-        # 重复安装不应再次下载
-        with mock.patch.object(client, "runtime_platform_problem", return_value=""), \
-                mock.patch.object(net_ssl, "urlopen",
-                                  side_effect=AssertionError("不应重复下载")):
-            ok2, msg2 = client.install_runtime()
+        with mock.patch.object(client.subprocess, "Popen",
+                               return_value=_FakeProc(exit_code=0)):
+            with mock.patch.object(client, "runtime_platform_problem", return_value=""), \
+                    mock.patch.object(net_ssl, "urlopen", side_effect=fake_urlopen):
+                ok, msg = client.install_runtime()
+            self.assertTrue(ok, msg)
+            self.assertTrue(client.LLAMA_SERVER_PATH.is_file())
+            self.assertEqual(calls["n"], 1)
+            self.assertTrue(client.runtime_installed())
+            # 重复安装不应再次下载
+            with mock.patch.object(client, "runtime_platform_problem", return_value=""), \
+                    mock.patch.object(net_ssl, "urlopen",
+                                      side_effect=AssertionError("不应重复下载")):
+                ok2, msg2 = client.install_runtime()
         self.assertTrue(ok2, msg2)
         self.assertEqual(calls["n"], 1)
+
+    def test_bad_runtime_payload_preserves_existing_directory(self):
+        zip_data = self._runtime_zip(omit="ggml.dll")
+        old = client.LLAMA_RUNTIME_DIR / "user-preserved.marker"
+        client.LLAMA_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+        old.write_bytes(b"old runtime content")
+        client.LLAMA_RUNTIME_EXPECTED_SIZE = len(zip_data)
+        client.LLAMA_RUNTIME_SHA256 = _sha(zip_data)
+        response = _MockResponse(zip_data, headers={"Content-Length": str(len(zip_data))})
+        with mock.patch.object(client, "runtime_validate", return_value=(False, "old invalid")), \
+                mock.patch.object(client, "runtime_platform_problem", return_value=""), \
+                mock.patch.object(net_ssl, "urlopen", return_value=response):
+            ok, msg = client.install_runtime()
+        self.assertFalse(ok)
+        self.assertIn("ggml.dll", msg)
+        self.assertEqual(old.read_bytes(), b"old runtime content")
+
+    def test_post_install_validation_failure_restores_old_directory(self):
+        zip_data = self._runtime_zip()
+        old = client.LLAMA_RUNTIME_DIR / "user-preserved.marker"
+        client.LLAMA_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+        old.write_bytes(b"old runtime content")
+        client.LLAMA_RUNTIME_EXPECTED_SIZE = len(zip_data)
+        client.LLAMA_RUNTIME_SHA256 = _sha(zip_data)
+        response = _MockResponse(zip_data, headers={"Content-Length": str(len(zip_data))})
+        with mock.patch.object(client, "runtime_validate", side_effect=[
+                (False, "old invalid"), (False, "new invalid")]), \
+                mock.patch.object(client, "runtime_platform_problem", return_value=""), \
+                mock.patch.object(net_ssl, "urlopen", return_value=response):
+            ok, msg = client.install_runtime()
+        self.assertFalse(ok)
+        self.assertIn("new invalid", msg)
+        self.assertEqual(old.read_bytes(), b"old runtime content")
 
 
 class ModelStatusTest(_Base):
@@ -267,12 +312,15 @@ class ServiceTest(_Base):
         runtime_dir = client.LLAMA_RUNTIME_DIR
         runtime_dir.mkdir(parents=True, exist_ok=True)
         client.LLAMA_SERVER_PATH.write_bytes(b"MZ" + b"\x00" * 128)
+        for name in client.runtime_required_dlls():
+            (runtime_dir / name).write_bytes(b"dll")
 
     def test_service_start_failure_shows_reason(self):
         self._prep_runtime_and_model()
         with mock.patch.object(client, "_choose_port", return_value=12345), \
                 mock.patch.object(client.subprocess, "Popen",
-                                  return_value=_FakeProc(exit_code=1)):
+                                  return_value=_FakeProc(exit_code=1)), \
+                mock.patch.object(client, "runtime_validate", return_value=(True, "")):
             ok, msg = client.start_local_service(wait_seconds=5)
         self.assertFalse(ok)
         self.assertIn("退出码 1", msg)
@@ -294,6 +342,7 @@ class ServiceTest(_Base):
         with mock.patch.object(client, "_choose_port", return_value=12346), \
                 mock.patch.object(client.subprocess, "Popen",
                                   return_value=_FakeProc(exit_code=None)), \
+                mock.patch.object(client, "runtime_validate", return_value=(True, "")), \
                 mock.patch.object(client, "_server_healthy",
                                   return_value=(True, "")):
             ok, msg = client.start_local_service(wait_seconds=5)
@@ -366,10 +415,16 @@ class InferenceTest(_Base):
     def test_repeated_status_probe_does_not_reload_model(self):
         self._prepare_model(_gguf_bytes(256), _gguf_bytes(128))
         calls = {"n": 0}
+        vision_calls = {"n": 0}
 
         def fake_chat(messages, **kwargs):
             calls["n"] += 1
-            return {"content": "ok 红色"}
+            content = messages[0]["content"]
+            if isinstance(content, list):
+                vision_calls["n"] += 1
+                color = "红色" if vision_calls["n"] == 1 else "蓝色"
+                return {"content": color}
+            return {"content": "ok"}
 
         with mock.patch.object(client, "runtime_validate", return_value=(True, "")), \
                 mock.patch.object(client, "server_running", return_value=True), \
@@ -381,8 +436,8 @@ class InferenceTest(_Base):
         self.assertTrue(s1["text_inference_ready"], s1.get("last_error"))
         self.assertTrue(s1["vision_inference_ready"], s1.get("last_error"))
         self.assertTrue(s2["vision_inference_ready"])
-        self.assertEqual(n1, 2)   # 文字 + 图片各一次
-        self.assertEqual(n2, 2)   # 第二次状态检测复用缓存，不重复推理
+        self.assertEqual(n1, 3)   # 文字 + 红图 + 蓝图各一次
+        self.assertEqual(n2, 3)   # 第二次状态检测复用缓存，不重复推理
 
     def test_vision_not_ready_without_probe_success(self):
         self._prepare_model(_gguf_bytes(256), _gguf_bytes(128))
@@ -490,9 +545,9 @@ class ToolCallTest(_Base):
             {"function": {"name": "blend_fusion",
                           "arguments": {"feather": "abc"}}}])
         specs = client._tool_specs(self.TOOLS)
-        out = client._validate_tool_calls(calls, specs)
+        out, errors = client._validate_tool_calls(calls, specs)
         self.assertEqual(out[0]["arguments"], {})
-        self.assertTrue(any("参数格式错误" in x for x in client.last_tool_errors()))
+        self.assertTrue(any("参数格式错误" in x for x in errors))
 
 
 if __name__ == "__main__":

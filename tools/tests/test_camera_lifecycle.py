@@ -39,7 +39,7 @@ import numpy as np  # noqa: E402
 from PySide6.QtCore import QCoreApplication  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from app.ui.camera_page import CameraPage  # noqa: E402
+from app.ui.camera_page import CameraPage, _FrameGrabber  # noqa: E402
 
 
 class FakeCapture:
@@ -203,6 +203,15 @@ class CameraLifecycleTest(unittest.TestCase):
             self.page.toggle()
         self.assertIsNone(self.page.cap, "打开失败时 cap 应为 None")
         self.assertFalse(self.page.timer.isActive())
+        self.assertTrue(fake_cap.released, "打开失败也应释放 VideoCapture")
+
+    def test_stop_before_thread_run_is_not_undone_by_run(self):
+        cap = FakeCapture(0)
+        grabber = _FrameGrabber(cap)
+        self.assertTrue(grabber.stop())
+        grabber.start()
+        self.assertTrue(grabber.wait(1000))
+        self.assertFalse(grabber.isRunning(), "run() 不得覆盖已请求的停止状态")
 
     def test_read_failure(self):
         fake_cap = FakeCapture(0, open_ok=True, read_ok=False)
@@ -228,6 +237,8 @@ class CameraLifecycleTest(unittest.TestCase):
             self.page.toggle()
             self.assertEqual(call_count[0], 1)
             self.page.stop()
+            from app.core.support import button_guard_reset
+            button_guard_reset("camera_toggle")
             self.page.toggle()
             self.assertEqual(call_count[0], 2)
         self.page.stop()
@@ -285,6 +296,9 @@ class CameraLifecycleTest(unittest.TestCase):
             self.assertFalse(cap1.released)
             self.page.stop()
             self.assertTrue(cap1.released, "切换前应释放旧设备")
+            from app.core.support import button_guard_reset
+            button_guard_reset("camera_toggle")
+            self.page.device_combo.setCurrentIndex(1)
             self.page.toggle()
             self.assertIs(self.page.cap, cap2)
         self.page.stop()

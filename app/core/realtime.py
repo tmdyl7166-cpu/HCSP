@@ -268,6 +268,7 @@ class LiveSwapper(QThread):
         # 彻底避免“保持多帧后再比对上一帧（此时人脸并不在框里）”的误判。
         self._track_refs: dict[int, tuple[np.ndarray, tuple[float, float, float, float]]] = {}
         self._last_tracking: TrackingState = TrackingState.DETECTING
+
         self._tracking_info: dict = {}
         self._error_count = 0
         self._adaptive_errors = 0
@@ -319,6 +320,12 @@ class LiveSwapper(QThread):
         self._parse_arg: bool | None = None
         self._illum_arg: float | None = None
         self._adaptive_info: dict = {}
+
+    def start(self, priority=QThread.Priority.InheritPriority) -> None:
+        # Publish the running intent before Qt schedules run(); stop() may race
+        # with the worker's first instruction and must never be overwritten.
+        self._running = True
+        super().start(priority)
 
     def _default_side(self) -> int:
         """最长边策略：离线 1920；实时按设备自动（CPU 480 / CUDA 720）。
@@ -459,7 +466,6 @@ class LiveSwapper(QThread):
 
     # ---- 线程体 ----
     def run(self) -> None:
-        self._running = True
         # 一次性预热：Session 创建移出帧循环，失败也不让实时线程带着半初始化状态跑。
         if not self.engine.prewarm(include_restore=self._restore):
             self._error = f"实时换脸预热失败：{self.engine.status.detail or self.engine._last_error}"

@@ -39,7 +39,23 @@ class _MockResponse:
 
 
 def _patch_urlopen(response: _MockResponse):
-    return patch.object(net_ssl, "urlopen", return_value=response)
+    # probe_api uses urllib's opener directly; patch the correct seam so these
+    # tests can never send the fake credentials to a real provider.
+    return patch.object(image_ai, "_open_json", return_value=_result(response))
+
+
+def _result(response: _MockResponse) -> dict:
+    return {
+        "status": response.status,
+        "body": response._body.getvalue(),
+        "error": f"HTTP {response.status}" if response.status >= 400 else "",
+        "reason": "",
+    }
+
+
+def call_count_update(counter: dict[str, int]) -> int:
+    counter["n"] += 1
+    return counter["n"]
 
 
 class ApiConfigTest(unittest.TestCase):
@@ -168,7 +184,9 @@ class ApiConfigTest(unittest.TestCase):
         import socket
         def raise_oserror(*a, **k):
             raise OSError("Network is unreachable")
-        with patch.object(net_ssl, "urlopen", side_effect=raise_oserror):
+        with patch.object(image_ai, "_open_json", return_value={
+                "status": 0, "body": b"", "error": "Network is unreachable",
+                "reason": "Network is unreachable"}):
             res = image_ai.probe_api("YL3API", "sk-key")
         self.assertFalse(res["ok"])
         self.assertEqual(res["kind"], "network")
@@ -176,7 +194,8 @@ class ApiConfigTest(unittest.TestCase):
     def test_timeout(self):
         def raise_timeout(*a, **k):
             raise TimeoutError("timed out")
-        with patch.object(net_ssl, "urlopen", side_effect=raise_timeout):
+        with patch.object(image_ai, "_open_json", return_value={
+                "status": 0, "body": b"", "error": "timed out", "reason": "timeout"}):
             res = image_ai.probe_api("YL3API", "sk-key")
         self.assertFalse(res["ok"])
         self.assertEqual(res["kind"], "network")
@@ -199,14 +218,10 @@ class ApiConfigTest(unittest.TestCase):
             "data": [{"url": "https://example.com/image.png"}]
         }).encode("utf-8")
         img_data = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
-        def urlopen_side_effect(req, *a, **k):
-            url = req.full_url if hasattr(req, 'full_url') else str(req)
-            if "images/generations" in url:
-                return _MockResponse(body, status=200,
-                                     headers={"Content-Type": "application/json"})
-            return _MockResponse(img_data, status=200,
-                                 headers={"Content-Type": "image/png"})
-        with patch.object(net_ssl, "urlopen", side_effect=urlopen_side_effect):
+        with (patch.object(image_ai, "_open_json",
+                           return_value={"status": 200, "body": body,
+                                         "error": "", "reason": ""}),
+              patch.object(image_ai, "_download_bytes", return_value=img_data)):
             ok, msg = image_ai._generate_gpt(
                 "https://api.openai.com/v1",
                 image_ai.get_api("YL3API"),
@@ -247,7 +262,9 @@ class ApiConfigTest(unittest.TestCase):
         def download_side_effect(url, timeout=60.0):
             return img_data
 
-        with patch.object(net_ssl, "urlopen", side_effect=urlopen_side_effect):
+        with patch.object(image_ai, "_open_json", side_effect=lambda *a, **k: {
+                "status": 200, "body": create_body if call_count_update(call_count) == 1
+                else poll_body, "error": "", "reason": ""}):
             with patch.object(image_ai, "_download_bytes", side_effect=download_side_effect):
                 ok, msg = image_ai._generate_alibaba_cloud(
                     "https://dashscope.aliyuncs.com/api/v1",
@@ -284,7 +301,9 @@ class ApiConfigTest(unittest.TestCase):
             return _MockResponse(poll_body, status=200,
                                  headers={"Content-Type": "application/json"})
 
-        with patch.object(net_ssl, "urlopen", side_effect=urlopen_side_effect):
+        with patch.object(image_ai, "_open_json", side_effect=lambda *a, **k: {
+                "status": 200, "body": create_body if call_count_update(call_count) == 1
+                else poll_body, "error": "", "reason": ""}):
             ok, msg = image_ai._generate_alibaba_cloud(
                 "https://dashscope.aliyuncs.com/api/v1",
                 image_ai.get_api("YL5API"),

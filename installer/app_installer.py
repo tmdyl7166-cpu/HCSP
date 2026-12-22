@@ -231,16 +231,26 @@ def _copy_models_with_progress(src: Path, dst: Path, start: int, end: int,
     total = max(1, total)
     done = 0
     copied_count = 0
+    if dst.is_symlink():
+        raise RuntimeError(f"拒绝通过符号链接写入模型目录：{dst}")
     dst.mkdir(parents=True, exist_ok=True)
+    dst_root = dst.resolve()
     for path in files:
         rel = path.relative_to(src)
         out = dst / rel
+        cursor = dst
+        for part in rel.parts[:-1]:
+            cursor = cursor / part
+            if cursor.is_symlink():
+                raise RuntimeError(f"拒绝通过符号链接写入模型：{cursor}")
+        if out.is_symlink() or not out.parent.resolve().is_relative_to(dst_root):
+            raise RuntimeError(f"拒绝模型目标越界：{out}")
         try:
             size = path.stat().st_size
         except OSError:
             continue
         try:
-            if out.exists() and out.stat().st_size == size:
+            if out.is_file() and out.stat().st_size == size and _files_equal(path, out):
                 done += size
                 report(start + int((end - start) * done / total),
                        f"人脸模型已存在，跳过：{path.name}")
@@ -269,6 +279,22 @@ def _copy_models_with_progress(src: Path, dst: Path, start: int, end: int,
             tmp.unlink(missing_ok=True)
     report(end, f"人脸合成模型已就绪（{len(files)} 个文件）")
     return copied_count
+
+
+def _files_equal(left: Path, right: Path) -> bool:
+    """Compare bytes, not just size: same-size stale/corrupt models must repair."""
+    try:
+        if left.stat().st_size != right.stat().st_size:
+            return False
+        with left.open("rb") as a, right.open("rb") as b:
+            while True:
+                ca, cb = a.read(4 * 1024 * 1024), b.read(4 * 1024 * 1024)
+                if ca != cb:
+                    return False
+                if not ca:
+                    return True
+    except OSError:
+        return False
 
 
 def _copy_tree_with_progress(src: Path, dst: Path, start: int, end: int,
@@ -326,12 +352,21 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
         raise FileNotFoundError(f"安装载荷缺失：{app_src.name}")
     if not uninstall_src.exists():
         raise FileNotFoundError(f"安装载荷缺失：{uninstall_src.name}")
+    auth_names = ("license.dat", "license.tmp", "first_run.pass")
+    auth_dir = target / "Settings"
+    auth_snapshot: dict[str, bytes] = {}
+    for name in auth_names:
+        auth_path = auth_dir / name
+        try:
+            if auth_path.is_file():
+                auth_snapshot[name] = auth_path.read_bytes()
+        except OSError as exc:
+            raise RuntimeError(f"无法安全读取现有授权状态 {auth_path}：{exc}") from exc
     report(2, "正在准备安装目录…")
     target.mkdir(parents=True, exist_ok=True)
 
-    # 重装必须先清掉旧授权，确保重新走 TOTP + 激活码。
-    report(5, "正在清理旧授权…")
-    licensing.delete_license_at(target)
+    # Keep existing authorization intact until every payload copy has succeeded.
+    report(5, "正在准备授权更新…")
     for name, src, start, end in (
         (APP_EXE, app_src, 8, 52),
         (UNINSTALL_EXE, uninstall_src, 52, 56),
@@ -382,27 +417,46 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
         report(98, "正在写入卸载信息…")
         _write_registry(target)
 
-    # 授权最后写入并立即自检：直接校验安装目录下的 Settings/license.dat，
-    # 不再依赖调用方事后再写一次（历史缺陷正是安装完成后 license 丢失）。
-    if gate is not None:
-        mode, code = gate
-        if mode == "permanent":
-            ok, msg = licensing.activate_at(target, code)
-            if not ok:
-                raise RuntimeError(msg)
-            ok, msg = licensing.license_status_at(target)
-            if not ok:
-                raise RuntimeError(f"永久授权写入后校验失败：{msg}")
-            report(99, "永久授权已写入并校验通过。")
-        elif mode == "totp":
-            ok, msg = licensing.create_first_run_pass(target)
-            if not ok:
-                raise RuntimeError(msg)
-            report(99, "首次启动通行证已写入。")
+    # Reinstallation still requires fresh activation, but only after payload
+    # staging succeeded. Restore the previous auth files if the new gate fails.
+    licensing.delete_license_at(target)
+    try:
+        if gate is not None:
+            mode, code = gate
+            if mode == "permanent":
+                ok, msg = licensing.activate_at(target, code)
+                if not ok:
+                    raise RuntimeError(msg)
+                ok, msg = licensing.license_status_at(target)
+                if not ok:
+                    raise RuntimeError(f"永久授权写入后校验失败：{msg}")
+                report(99, "永久授权已写入并校验通过。")
+            elif mode == "totp":
+                ok, msg = licensing.create_first_run_pass(target)
+                if not ok:
+                    raise RuntimeError(msg)
+                report(99, "首次启动通行证已写入。")
+            else:
+                raise RuntimeError(f"未知授权方式：{mode}")
         else:
-            raise RuntimeError(f"未知授权方式：{mode}")
-    else:
-        report(99, "安装文件写入完成。")
+            report(99, "安装文件写入完成。")
+    except Exception:
+        for name in auth_names:
+            auth_path = auth_dir / name
+            previous = auth_snapshot.get(name)
+            try:
+                if previous is None:
+                    auth_path.unlink(missing_ok=True)
+                else:
+                    temp = auth_path.with_name(auth_path.name + ".restore.tmp")
+                    try:
+                        temp.write_bytes(previous)
+                        temp.replace(auth_path)
+                    finally:
+                        temp.unlink(missing_ok=True)
+            except OSError as exc:
+                note_swallowed('installer/app_installer.py:install.restore_auth', exc)
+        raise
     return {"ok": True, "target": str(target), "version": APP_VERSION,
             "models_bundled": models_bundled, "layout": layout}
 

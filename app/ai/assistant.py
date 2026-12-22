@@ -14,6 +14,7 @@ from collections import Counter
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 import cv2
@@ -1516,6 +1517,7 @@ def resume_video(out_dir: str, stamp: str, progress: Progress = _noop) -> dict:
         raise FileNotFoundError(f"找不到续跑记录：{path}")
     with open(path, "r", encoding="utf-8") as f:
         state = json.load(f)
+    _validate_resume_paths(out_dir, stamp, state)
     if state.get("status") == "done":
         return {"kind": "video", "output": state.get("output"), "report": state.get("report"),
                 "resumed": False, "frames": state.get("done_frames"), "pipeline": "",
@@ -1644,6 +1646,45 @@ def find_resumable(out_dir: str) -> list[dict]:
 # --------------------------------------------------------------------------
 def _state_path(out_dir: str, stamp: str) -> str:
     return os.path.join(out_dir, f"resume_{stamp}.json")
+
+
+def _validate_resume_paths(out_dir: str, stamp: str, state: dict) -> None:
+    """Fail closed on state-controlled paths before reading or deleting artifacts."""
+    if not isinstance(state, dict):
+        raise RuntimeError("续跑状态格式无效")
+    out_root = Path(out_dir).expanduser().resolve()
+    artifact_root = out_root / f"artifacts_{stamp}"
+    segment_root = artifact_root / "segments"
+
+    def require_inside(value: object, root: Path, field: str) -> None:
+        raw = str(value or "").strip()
+        if not raw:
+            raise RuntimeError(f"续跑状态缺少{field}路径")
+        try:
+            resolved = Path(raw).expanduser().resolve()
+            resolved.relative_to(root.resolve())
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise RuntimeError(f"续跑{field}路径越出任务目录，已拒绝：{raw}") from exc
+
+    segments = state.get("segments") or []
+    if not isinstance(segments, list):
+        raise RuntimeError("续跑状态的分片列表格式无效")
+    for index, segment in enumerate(segments):
+        if not isinstance(segment, dict):
+            raise RuntimeError(f"续跑状态第 {index + 1} 个分片记录无效")
+        require_inside(segment.get("path"), segment_root, "分片")
+    samples = state.get("samples") or []
+    if not isinstance(samples, list):
+        raise RuntimeError("续跑状态的抽检帧列表格式无效")
+    for index, sample in enumerate(samples):
+        if not isinstance(sample, dict):
+            raise RuntimeError(f"续跑状态第 {index + 1} 个抽检帧记录无效")
+        require_inside(sample.get("path"), artifact_root, "抽检帧")
+    if state.get("status") == "done":
+        for field in ("output", "report"):
+            value = state.get(field)
+            if value:
+                require_inside(value, out_root, field)
 
 
 def _save_state(path: str, state: dict) -> None:

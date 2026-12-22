@@ -15,6 +15,7 @@ from PySide6.QtCore import QThread, Signal
 
 from .media import imread_unicode, imwrite_unicode, probe, write_image_verified
 from .paths import APP_ROOT, LOGS_DIR
+from .atomic import replace_with_retry
 from . import audio, result_log, video_write
 from ..pipeline.video_task import (
     RESUME_PARAM_KEYS,
@@ -211,6 +212,11 @@ class _Worker(QThread):
         except Exception:
             return ""
 
+    @staticmethod
+    def _save_checkpoint(task: VideoTaskState, path: Path) -> None:
+        if not task.save(path):
+            raise RuntimeError(f"无法保存视频续跑断点：{path}；请检查磁盘空间和写入权限")
+
     def _open_at(self, src: str, target: int):
         """打开视频并定位到指定帧；seek 不精确时退回顺序读取，保证分段边界不丢帧。"""
         cap = cv2.VideoCapture(str(src))
@@ -246,13 +252,15 @@ class _Worker(QThread):
         try:
             for path in paths:
                 cap = cv2.VideoCapture(str(path))
-                while True:
-                    ok, frame = cap.read()
-                    if not ok or frame is None:
-                        break
-                    writer.write(frame)
-                    n += 1
-                cap.release()
+                try:
+                    while True:
+                        ok, frame = cap.read()
+                        if not ok or frame is None:
+                            break
+                        writer.write(frame)
+                        n += 1
+                finally:
+                    cap.release()
         finally:
             writer.release()
         if n <= 0:
@@ -266,9 +274,14 @@ class _Worker(QThread):
         """编码单个分段（续跑/局部返工的最小单位），返回 (写入帧数, 换脸帧数)。"""
         w, h = size
         cap, read_idx = self._open_at(str(src), seg_start)
-        writer = video_write.open_writer(str(seg_path), out_fps, size)
+        try:
+            writer = video_write.open_writer(str(seg_path), out_fps, size)
+        except Exception:
+            cap.release()
+            raise
         if not writer.isOpened():
             cap.release()
+            writer.release()
             raise RuntimeError("视频编码器初始化失败")
         seg_written = 0
         swapped = 0
@@ -306,7 +319,7 @@ class _Worker(QThread):
                     now = time.time()
                     if now - self._last_ckpt > 2.0:
                         self._last_ckpt = now
-                        task.save(ckpt_path)
+                        self._save_checkpoint(task, ckpt_path)
         finally:
             writer.release()
             cap.release()
@@ -382,7 +395,7 @@ class _Worker(QThread):
         task.frames_total = total
         task.mark(STAGE_PROCESS, "按已完成分段续跑" if resumed else
                   (checkpoint_note or "开始分段处理"))
-        task.save(ckpt_path)
+        self._save_checkpoint(task, ckpt_path)
 
         engine = _get_engine(p)
         src_face = None
@@ -428,7 +441,7 @@ class _Worker(QThread):
                             out_fps, task, ckpt_path, src_face, engine, t_start, total)
                     except RuntimeError as exc:
                         task.segment_failed(si, str(exc))
-                        task.save(ckpt_path)
+                        self._save_checkpoint(task, ckpt_path)
                         raise
                     if self._cancel:
                         break
@@ -440,11 +453,11 @@ class _Worker(QThread):
                         break
                     task.segment_failed(si, why)
                     task.record_error("segment", f"第 {si + 1} 段：{why}")
-                    task.save(ckpt_path)
+                    self._save_checkpoint(task, ckpt_path)
                     if attempt < max_seg_attempts:
                         # 只重跑这一段（其它已完成分段不动），并记录镜头级返工
                         task.rework_segment(si, f"分段校验未通过：{why}")
-                        task.save(ckpt_path)
+                        self._save_checkpoint(task, ckpt_path)
                         continue
                     raise RuntimeError(f"第 {si + 1} 段校验未通过：{why}")
                 if self._cancel:
@@ -468,7 +481,7 @@ class _Worker(QThread):
                               + 0.4 * (1.0 if quality["file_size"] > 0 else 0.0), 4)
                 task.segment_done(si, str(seg_path), seg_written, quality=quality,
                                   score=score, seconds=seg_seconds)
-                task.save(ckpt_path)
+                self._save_checkpoint(task, ckpt_path)
                 seg_paths.append(str(seg_path))
                 written += seg_written
         finally:
@@ -478,23 +491,23 @@ class _Worker(QThread):
             # 取消也保存断点：已完成分段保留，下次带 resume=True 可继续
             task.mark(STAGE_CANCELLED, "任务被取消，已完成分段已保留")
             task.record_error("cancel", "任务被用户取消；已完成分段与断点已保留")
-            task.save(ckpt_path)
+            self._save_checkpoint(task, ckpt_path)
             raise RuntimeError("任务已取消")
         if written == 0 or not seg_paths:
             task.mark(STAGE_FAILED, "没有可输出的视频帧")
             task.record_error("process", "没有可输出的视频帧")
-            task.save(ckpt_path)
+            self._save_checkpoint(task, ckpt_path)
             raise RuntimeError("没有可输出的视频帧")
 
         task.mark(STAGE_MERGE, f"合并 {len(seg_paths)} 个分段")
-        task.save(ckpt_path)
+        self._save_checkpoint(task, ckpt_path)
         self.tick.emit(self.job.id, 94, "合并分段")
         tmp = out_path.with_name(out_path.stem + "_video_only.mp4")
         merged_ok, merge_note = self._concat_segments(seg_paths, tmp, out_fps, (w, h))
         if not merged_ok:
             task.mark(STAGE_FAILED, merge_note)
             task.record_error("merge", merge_note)
-            task.save(ckpt_path)
+            self._save_checkpoint(task, ckpt_path)
             raise RuntimeError(f"分段合并失败：{merge_note}")
 
         # 音频保留（ffmpeg 来自系统 PATH 或随包 imageio-ffmpeg）
@@ -502,17 +515,25 @@ class _Worker(QThread):
         if self.opts.keep_audio and FFMPEG:
             self.tick.emit(self.job.id, 96, "合并原音轨")
             task.mark(STAGE_AUDIO, "合并原音轨")
-            task.save(ckpt_path)
+            self._save_checkpoint(task, ckpt_path)
             merged, detail = audio.mux_audio(str(tmp), str(src), str(out_path))
             if merged:
                 tmp.unlink(missing_ok=True)
                 audio_note = detail
                 task.audio_kept = True
             else:
-                shutil.move(str(tmp), str(out_path))
+                ok_video, video_note, _video_info = VideoTaskState.validate_output(
+                    tmp, written, out_fps)
+                if not ok_video:
+                    raise RuntimeError(f"音轨合并失败且无效视频临时输出不能发布：{video_note}")
+                replace_with_retry(str(tmp), str(out_path))
                 audio_note = f"{detail}，已输出无声视频"
         else:
-            shutil.move(str(tmp), str(out_path))
+            ok_video, video_note, _video_info = VideoTaskState.validate_output(
+                tmp, written, out_fps)
+            if not ok_video:
+                raise RuntimeError(f"视频合并输出校验失败：{video_note}")
+            replace_with_retry(str(tmp), str(out_path))
 
         task.mark(STAGE_VERIFY, "输出校验")
         self.tick.emit(self.job.id, 98, "输出校验")
@@ -528,11 +549,11 @@ class _Worker(QThread):
         if not ok_out:
             task.mark(STAGE_FAILED, msg_out)
             task.record_error("verify", msg_out)
-            task.save(ckpt_path)
+            self._save_checkpoint(task, ckpt_path)
             # 失败保留分段与断点，便于排查/续跑；不删除任何中间产物
             raise RuntimeError(f"输出校验未通过：{msg_out}")
         task.mark(STAGE_DONE, msg_out)
-        task.save(ckpt_path)
+        self._save_checkpoint(task, ckpt_path)
         # 成片已校验通过：清理分段与断点，避免 Outputs 目录堆积中间文件
         cleaned = cleanup_segment_files(seg_root)
         cleanup_task_state(ckpt_path)

@@ -96,6 +96,10 @@ def concat_videos(paths: list[str], out_path: str, timeout: int = 600) -> tuple[
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                            creationflags=_CREATE_NO_WINDOW)
     except Exception as exc:
+        try:
+            os.remove(tmp)
+        except OSError as cleanup_exc:
+            note_swallowed("app/core/audio.py:concat_videos.cleanup", cleanup_exc)
         return False, f"拼接失败：{exc}"
     finally:
         if os.path.exists(lst):
@@ -105,9 +109,14 @@ def concat_videos(paths: list[str], out_path: str, timeout: int = 600) -> tuple[
         if os.path.exists(tmp):
             os.remove(tmp)
         return False, "拼接失败" + (f"：{detail[-1]}" if detail else "")
-    replace_with_retry(tmp, out_path)
-    if not probe(out_path)["video"]:
+    if not probe(tmp)["video"]:
+        try:
+            os.remove(tmp)
+        except OSError as exc:
+            note_swallowed("app/core/audio.py:concat_videos.invalid_tmp", exc)
         return False, "拼接后无法读出画面"
+    # 先确认临时文件可读，再原子替换正式输出；失败不得破坏旧成片。
+    replace_with_retry(tmp, out_path)
     return True, "ffmpeg 无损拼接"
 
 
@@ -138,21 +147,37 @@ def mux_audio(video_path: str, source_path: str, out_path: str,
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                            creationflags=_CREATE_NO_WINDOW)
     except Exception as exc:
+        try:
+            os.remove(tmp)
+        except OSError as cleanup_exc:
+            note_swallowed("app/core/audio.py:mux_audio.cleanup", cleanup_exc)
         return False, f"ffmpeg 调用失败：{exc}"
     if p.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
         detail = (p.stderr or "").strip().splitlines()
         if os.path.exists(tmp):
             os.remove(tmp)
         return False, "音频合并失败" + (f"：{detail[-1]}" if detail else "")
-    replace_with_retry(tmp, out_path)
-    got = probe(out_path)
+    got = probe(tmp)
     if not got["audio"]:
+        try:
+            os.remove(tmp)
+        except OSError as exc:
+            note_swallowed("app/core/audio.py:mux_audio.invalid_tmp", exc)
         return False, "合并后仍未检测到音轨"
     if not got["video"]:
+        try:
+            os.remove(tmp)
+        except OSError as exc:
+            note_swallowed("app/core/audio.py:mux_audio.invalid_tmp", exc)
         return False, "合并后读不到画面"
     if before["duration"] and got["duration"]:
         drift = abs(got["duration"] - before["duration"])
         if drift > 0.2:
+            try:
+                os.remove(tmp)
+            except OSError as exc:
+                note_swallowed("app/core/audio.py:mux_audio.invalid_tmp", exc)
             return False, (f"输出时长与原片不一致（{got['duration']:.2f}s vs "
-                           f"{before['duration']:.2f}s），已保留画面但音频可能错位")
+                           f"{before['duration']:.2f}s），未替换正式输出")
+    replace_with_retry(tmp, out_path)
     return True, f"已保留原视频音轨（48kHz 立体声，{got['duration']:.2f}s）"

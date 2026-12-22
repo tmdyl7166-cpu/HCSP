@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import time
 from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
@@ -103,31 +105,72 @@ class JobStateStore:
 
     def __init__(self, path: Path | str | None = None) -> None:
         self.path = Path(path or TASK_STATE_FILE)
+        self.load_error = ""
+
+    def mark_load_error(self, message: str) -> None:
+        """记录合法 JSON 中存在无法恢复的任务记录，覆盖前需先保全原文件。"""
+        self.load_error = str(message or "任务状态记录无法解析")
 
     def load(self) -> list[dict]:
+        self.load_error = ""
+        if not self.path.exists():
+            return []
         try:
             raw = json.loads(self.path.read_text("utf-8"))
-        except Exception:
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            self.load_error = f"任务状态文件无法读取：{type(exc).__name__}: {exc}"
+            note_swallowed("app/core/task_state.py:JobStateStore.load", exc,
+                           level="warning")
+            return []
+        if not isinstance(raw, (dict, list)):
+            self.load_error = "任务状态文件顶层类型无效"
+            return []
+        if isinstance(raw, dict) and "jobs" not in raw:
+            self.load_error = "任务状态文件缺少 jobs 字段"
             return []
         rows = raw.get("jobs") if isinstance(raw, dict) else raw
-        return [r for r in (rows or []) if isinstance(r, dict)]
+        if rows is None:
+            return []
+        if not isinstance(rows, list):
+            self.load_error = "任务状态文件 jobs 字段不是列表"
+            return []
+        invalid = sum(not isinstance(row, dict) for row in rows)
+        if invalid:
+            self.load_error = f"任务状态文件含 {invalid} 条非对象记录"
+            note_swallowed("app/core/task_state.py:JobStateStore.load", self.load_error,
+                           level="warning")
+        return [row for row in rows if isinstance(row, dict)]
 
     def save(self, jobs: list[Job], options: dict[str, JobOptions],
              keep: int = 120) -> bool:
         rows = []
-        for job in jobs[-keep:]:
+        for job in (jobs[-keep:] if keep > 0 else []):
             try:
                 rows.append(job_to_record(job, options.get(job.id)))
-            except Exception:
-                continue
+            except Exception as exc:
+                note_swallowed("app/core/task_state.py:JobStateStore.save", exc,
+                               level="warning")
+                return False
         data = {"schema": 1, "jobs": rows}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
+            if self.load_error and self.path.exists():
+                backup = self.path.with_name(
+                    f"{self.path.name}.corrupt_{time.strftime('%Y%m%d_%H%M%S')}.bak")
+                suffix = 1
+                while backup.exists():
+                    backup = self.path.with_name(
+                        f"{self.path.name}.corrupt_{time.strftime('%Y%m%d_%H%M%S')}_{suffix}.bak")
+                    suffix += 1
+                shutil.copy2(self.path, backup)
             tmp = self.path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
             replace_with_retry(str(tmp), str(self.path))
+            self.load_error = ""
             return True
-        except Exception:
+        except Exception as exc:
+            note_swallowed("app/core/task_state.py:JobStateStore.save", exc,
+                           level="warning")
             return False
 
     def archive_interrupted(self) -> None:
@@ -142,7 +185,25 @@ class JobStateStore:
                 changed = True
         if changed:
             try:
-                self.path.write_text(json.dumps({"schema": 1, "jobs": rows},
-                                                ensure_ascii=False, indent=2), "utf-8")
+                self.save_records(rows)
             except Exception as exc:
                 note_swallowed('app/core/task_state.py:146 JobStateStore.archive_interrupted', exc)
+
+    def save_records(self, rows: list[dict]) -> bool:
+        """原子保存已归档记录；保留损坏原文件后才允许覆盖。"""
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            if self.load_error and self.path.exists():
+                backup = self.path.with_name(
+                    f"{self.path.name}.corrupt_{time.strftime('%Y%m%d_%H%M%S')}.bak")
+                shutil.copy2(self.path, backup)
+            tmp = self.path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps({"schema": 1, "jobs": rows},
+                                      ensure_ascii=False, indent=2), "utf-8")
+            replace_with_retry(str(tmp), str(self.path))
+            self.load_error = ""
+            return True
+        except Exception as exc:
+            note_swallowed("app/core/task_state.py:JobStateStore.save_records", exc,
+                           level="warning")
+            return False

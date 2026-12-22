@@ -314,21 +314,28 @@ class LlamaCppAvailabilityTest(unittest.TestCase):
     """llama-cpp-python 可用性检测测试。"""
 
     def test_available_when_model_missing(self):
-        ok, msg = llama_cpp_client.available()
-        self.assertFalse(ok)
-        self.assertIn("未安装", msg)
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory(prefix="hcsp_llama_missing_") as directory:
+            missing = Path(directory) / "missing.gguf"
+            with patch.object(llama_cpp_client, "QWEN3_VL_2B_PATH", missing):
+                ok, msg = llama_cpp_client.available()
+            self.assertFalse(ok)
+            self.assertIn("未安装", msg)
 
     def test_is_local_service_ready_no_file(self):
-        self.assertFalse(llama_cpp_client.is_local_service_ready())
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory(prefix="hcsp_llama_missing_") as directory:
+            missing = Path(directory) / "missing.gguf"
+            with patch.object(llama_cpp_client, "QWEN3_VL_2B_PATH", missing):
+                self.assertFalse(llama_cpp_client.is_local_service_ready())
 
     def test_is_local_service_ready_bad_sha(self):
-        dst = llama_cpp_client.QWEN3_VL_2B_PATH
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(b"GGUF" + b"\x00" * 100)
-        try:
-            self.assertFalse(llama_cpp_client.is_local_service_ready())
-        finally:
-            dst.unlink(missing_ok=True)
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory(prefix="hcsp_llama_badsha_") as directory:
+            dst = Path(directory) / "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
+            dst.write_bytes(b"GGUF" + b"\x00" * 100)
+            with patch.object(llama_cpp_client, "QWEN3_VL_2B_PATH", dst):
+                self.assertFalse(llama_cpp_client.is_local_service_ready())
 
 
 if __name__ == "__main__":

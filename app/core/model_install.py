@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable
@@ -43,6 +44,8 @@ def download(url: str, dst: Path, expect: int, label: str,
     """
     dst.parent.mkdir(parents=True, exist_ok=True)
     part = dst.with_suffix(dst.suffix + ".part")
+    if dst.is_symlink() or part.is_symlink():
+        return False
     start = part.stat().st_size if part.exists() else 0
     if dst.exists() and dst.stat().st_size >= int(expect * 0.92):
         if progress:
@@ -54,8 +57,26 @@ def download(url: str, dst: Path, expect: int, label: str,
         req.add_header("Range", f"bytes={start}-")
     try:
         resp = net_ssl.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as exc:
+        if not (start and exc.code == 416):
+            return False
+        # A stale/oversized partial file may be beyond the server's current
+        # object length. Retry once from byte zero instead of becoming stuck.
+        try:
+            resp = net_ssl.urlopen(
+                urllib.request.Request(url, headers={"User-Agent": "NightSpirit-Installer/1.0"}),
+                timeout=60)
+            start = 0
+        except Exception:
+            return False
     except Exception:
         return False
+
+    status = int(getattr(resp, "status", 200) or 200)
+    if start and status != 206:
+        # Some servers ignore Range and return a full 200 response. Do not
+        # append that body to an existing partial model.
+        start = 0
 
     total = expect
     try:
@@ -85,6 +106,13 @@ def download(url: str, dst: Path, expect: int, label: str,
                     last_emit = now
     except Exception:
         return False
+    finally:
+        close = getattr(resp, "close", None)
+        if close is not None:
+            try:
+                close()
+            except Exception as exc:
+                note_swallowed('app/core/model_install.py:download.close', exc)
 
     if part.stat().st_size < int(expect * 0.92):
         return False
@@ -194,7 +222,15 @@ def register_local_model(path: str | Path, key: str = "inswapper", name: str = "
 
     digest = models.sha256_file(p)
     size = p.stat().st_size
-    existed = any(str(v.get("version")) == version for v in mm.versions(key))
+    versions = mm.versions(key)
+    prior = next((v for v in versions if str(v.get("version")) == version), None)
+    existed = prior is not None
+    # Never overwrite metadata for a prior version before validating a newly
+    # imported file. Give changed bytes a content-addressed version name so a
+    # failed session build cannot poison the previous entry.
+    if prior is not None and str(prior.get("sha256") or "").lower() != digest.lower():
+        version = f"{version}-{digest[:8]}"
+        existed = any(str(v.get("version")) == version for v in versions)
     entry = mm.register_version(
         key, version, p, sha256=digest, size=size,
         family=(spec.family if spec else hint), notes=f"导入 {p.name}", set_current=False)

@@ -257,7 +257,10 @@ class VirtualCameraTest(unittest.TestCase):
         self.assertEqual(self.vcam.frames, 0)
 
     def test_start_fails_when_not_available(self):
-        ok, msg = self.vcam.start(64, 48, 30)
+        # 不能依赖测试机的 Windows 注册表/OBS 安装状态：某些开发机已注册
+        # 项目内置滤镜，available() 会返回 True，导致此负向分支不稳定。
+        with patch.object(self.vcam, "available", return_value=(False, "未安装")):
+            ok, msg = self.vcam.start(64, 48, 30)
         self.assertFalse(ok)
         self.assertIsInstance(msg, str)
 

@@ -33,21 +33,25 @@ def referenced_paths() -> set[str]:
     if PROJECTS_DIR.exists():
         files.extend(PROJECTS_DIR.rglob("*.json"))
     cache_norm = os.path.normcase(os.path.abspath(CACHE_DIR))
-    for f in files:
-        try:
-            data = json.loads(f.read_text("utf-8"))
-        except Exception:
-            continue
-        for s in _walk_strings(data):
-            s = str(s).strip()
-            if not s or len(s) > 1000:
-                continue
+    try:
+        file_iter = iter(files)
+        for f in file_iter:
             try:
-                p = os.path.normcase(os.path.abspath(s))
-            except Exception:
-                continue
-            if p.startswith(cache_norm + os.sep):
-                refs.add(p)
+                data = json.loads(f.read_text("utf-8"))
+            except Exception as exc:
+                raise RuntimeError(f"无法确认缓存引用文件：{f}: {exc}") from exc
+            for s in _walk_strings(data):
+                s = str(s).strip()
+                if not s or len(s) > 1000:
+                    continue
+                try:
+                    p = os.path.normcase(os.path.abspath(s))
+                except Exception:
+                    continue
+                if p.startswith(cache_norm + os.sep):
+                    refs.add(p)
+    except OSError as exc:
+        raise RuntimeError(f"无法枚举项目缓存引用：{exc}") from exc
     return refs
 
 
@@ -94,14 +98,25 @@ def _real_inside(root, path) -> bool:
 
 def clean(days: int = 14, dry_run: bool = False, protect: set[str] | None = None) -> dict:
     """删除 Cache 下超过 days 天未修改且未被任务/项目引用的文件。"""
+    if int(days) < 0:
+        raise ValueError("缓存保留天数不能小于 0")
     cutoff = time.time() - days * 86400
-    protected = {os.path.normcase(os.path.abspath(p)) for p in (protect or set())}
-    protected |= referenced_paths()
+    try:
+        protected = {os.path.normcase(os.path.abspath(p)) for p in (protect or set())}
+        protected |= referenced_paths()
+    except Exception as exc:
+        # 无法读取任务/项目引用时不能证明缓存文件未被使用：本轮完全不删除。
+        return {"removed_files": 0, "removed_mb": 0.0, "kept_mb": 0.0,
+                "days": days, "protected_files": 0, "dry_run": dry_run,
+                "skipped_reason": f"无法确认缓存引用，已跳过清理：{exc}"}
     removed_files = 0
     removed_bytes = 0
     kept_bytes = 0
     skipped_refs = 0
     for root, dirs, names in os.walk(CACHE_DIR):
+        if not _real_inside(CACHE_DIR, root):
+            dirs[:] = []
+            continue
         # 不跟随目录联接/符号链接，避免清理越界（P3-13）
         dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
         rel = os.path.relpath(root, CACHE_DIR)
@@ -200,11 +215,22 @@ def clean_artifacts(days: int = 7, dry_run: bool = False,
     # 收集可续跑任务的 stamp，避免误删其 artifacts
     resumable_stamps = set()
     try:
+        if OUTPUTS_DIR.exists():
+            for state_path in OUTPUTS_DIR.glob("resume_*.json"):
+                try:
+                    raw_state = json.loads(state_path.read_text("utf-8"))
+                except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                    raise RuntimeError(f"续跑状态不可读取：{state_path.name}: {exc}") from exc
+                if not isinstance(raw_state, dict):
+                    raise RuntimeError(f"续跑状态格式无效：{state_path.name}")
         for item in find_resumable(str(OUTPUTS_DIR)):
             if item.get("stamp"):
                 resumable_stamps.add(item["stamp"])
     except Exception as exc:
-        note_swallowed('app/core/cache.py:205 clean_artifacts', exc)
+        note_swallowed('app/core/cache.py:205 clean_artifacts', exc, level="warning")
+        return {"removed_files": 0, "removed_mb": 0.0, "days": days,
+                "dry_run": dry_run, "forced_clean": forced_clean,
+                "skipped_reason": f"无法确认可续跑任务，已跳过中间产物清理：{exc}"}
 
     # 1) 清理 artifacts_* 目录下的旧分片/样本帧
     if OUTPUTS_DIR.exists():

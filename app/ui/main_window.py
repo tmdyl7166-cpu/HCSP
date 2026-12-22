@@ -1094,7 +1094,12 @@ class MainWindow(QMainWindow):
         name, ok = QInputDialog.getText(self, "新建项目", "项目名称", text="我的项目 001")
         if not ok or not name.strip():
             return
-        prj = create_project(name.strip(), PROJECTS_DIR)
+        try:
+            prj = create_project(name.strip(), PROJECTS_DIR)
+        except OSError as exc:
+            self.status_message(f"项目创建失败：{exc}")
+            theme.toast(self, f"项目创建失败：{exc}", "err")
+            return
         self.project = prj
         self.scene_id = prj.active_scene
         self.settings.push_recent(str(prj.root / "project.json"))
