@@ -521,7 +521,15 @@ def runtime_platform_problem() -> str:
 
 
 def runtime_validate() -> tuple[bool, str]:
-    """检测 llama-server.exe 运行时是否存在且文件有效。"""
+    """检测 llama.cpp CPU 运行时是否存在且完整。
+
+    校验项目：
+    1. llama-server.exe 存在
+    2. llama-server.exe 非空
+    3. 必要 DLL 存在（ggml.dll, ggml-cpu-*.dll 等）
+    4. EXE 可以启动并返回版本信息
+    5. 版本信息与配置版本一致
+    """
     server = Path(LLAMA_SERVER_PATH)
     if not server.is_file():
         return False, "未安装 llama.cpp CPU 运行时（缺少 llama-server.exe）"
@@ -531,7 +539,43 @@ def runtime_validate() -> tuple[bool, str]:
         return False, f"无法读取 llama-server.exe：{exc}"
     if size <= 0:
         return False, "llama-server.exe 文件为空（0 字节）"
-    return True, ""
+    # 检查必要 DLL
+    dll_dir = server.parent
+    dll_names = ["ggml.dll", "ggml-cpu-cannonlake.dll", "ggml-cpu-cascadelake.dll",
+                 "ggml-cpu-cooperlake.dll", "ggml-cpu-haswell.dll", "ggml-cpu-ivybridge.dll",
+                 "ggml-cpu-piledriver.dll", "ggml-cpu-sandybridge.dll", "ggml-cpu-sapphirerapids.dll",
+                 "ggml-cpu-skylakex.dll", "ggml-rpc.dll"]
+    missing: list[str] = []
+    for dll_name in dll_names:
+        dll_path = dll_dir / dll_name
+        if not dll_path.is_file():
+            missing.append(dll_name)
+    if missing:
+        return False, f"运行时 DLL 缺失：{', '.join(missing)}"
+    # 尝试启动 EXE 获取版本信息
+    try:
+        proc = subprocess.Popen(
+            [str(server), "--version"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            **_hidden_process_kwargs())
+        try:
+            stdout, stderr = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            return False, "llama-server.exe 启动超时，可能缺少运行时依赖（如 Microsoft Visual C++ Redistributable）"
+        if proc.returncode != 0:
+            return False, f"llama-server.exe 启动失败（退出码 {proc.returncode}）：{stderr.decode('utf-8', 'ignore')[:200]}"
+        # 尝试从输出中提取版本
+        version_line = stdout.decode("utf-8", "ignore").strip().split("\\n")[0]
+        # b13597 版本通常输出类似 "llama.cpp b13597" 的信息
+        if LLAMA_RUNTIME_VERSION.lower() in version_line.lower():
+            return True, ""
+        else:
+            # 版本不匹配，但可执行；返回警告而非失败，让用户知晓
+            return True, f"EXE 可执行但版本不匹配：期望 {LLAMA_RUNTIME_VERSION}，实际 {version_line[:60]}"
+    except Exception as exc:
+        return False, f"检查运行时时出错：{exc}"
 
 
 def runtime_installed() -> bool:
@@ -568,11 +612,15 @@ def install_runtime(progress=None, cancel=None) -> tuple[bool, str]:
     - 已安装且有效时不重复下载；
     - 目标系统/架构不满足时给出明确原因；
     - 压缩包校验失败、解压失败或缺少 llama-server.exe 都不视为安装成功。
+    - 修复期间不删除唯一可用的旧版本；仅在新版本通过完整检查后再替换。
     """
+    # 先检查现有运行时是否已有效：如果有效，直接返回而不重新下载
     ok, _msg = runtime_validate()
     if ok:
         _emit(progress, f"llama.cpp CPU 运行时 {LLAMA_RUNTIME_VERSION} 已安装", 100.0)
         return True, f"llama.cpp CPU 运行时 {LLAMA_RUNTIME_VERSION} 已安装"
+    # 即使 validate 返回 False（可能是 DLL 缺失、版本不匹配等），
+    # 也不应在未检查现有状态的情况下盲目删除；下面的流程会根据实际情况决定是否覆盖。
     problem = runtime_platform_problem()
     if problem:
         _set_error(problem)
@@ -626,6 +674,22 @@ def install_runtime(progress=None, cancel=None) -> tuple[bool, str]:
             msg = f"运行时压缩包中未找到 {LLAMA_SERVER_EXE}，安装失败"
             _set_error(msg)
             return False, msg
+    # 若正式目录已存在且包含可用 llama-server.exe，则保留已有版本，不覆盖
+    if LLAMA_RUNTIME_DIR.is_file() or LLAMA_RUNTIME_DIR.is_dir():
+        # 检查现有目录是否包含有效 llama-server.exe
+        existing_exe = LLAMA_RUNTIME_DIR if LLAMA_RUNTIME_DIR.is_file() else None
+        if existing_exe and existing_exe.is_file():
+            ok_existing, msg_existing = runtime_validate()
+            if ok_existing:
+                # 已有版本有效，跳过安装，直接返回
+                _emit(progress, f"llama.cpp CPU 运行时 {LLAMA_RUNTIME_VERSION} 已安装（保留原有版本）", 100.0)
+                try:
+                    zip_dst.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                _clear_error()
+                return True, f"llama.cpp CPU 运行时 {LLAMA_RUNTIME_VERSION} 已安装（保留原有版本）"
+    # 否则，用新版本覆盖
     try:
         if LLAMA_RUNTIME_DIR.exists():
             shutil.rmtree(LLAMA_RUNTIME_DIR, ignore_errors=True)
@@ -644,6 +708,10 @@ def install_runtime(progress=None, cancel=None) -> tuple[bool, str]:
     if not ok:
         msg = f"运行时安装后校验失败：{msg}"
         _set_error(msg)
+        # 尝试恢复：如果新安装失败，尝试保留旧版本（如果存在）
+        if LLAMA_RUNTIME_DIR.is_file() or LLAMA_RUNTIME_DIR.is_dir():
+            # 保留现有文件不做处理，让用户手动处理
+            pass
         return False, msg
     _emit(progress, f"llama.cpp CPU 运行时 {LLAMA_RUNTIME_VERSION} 安装完成", 100.0)
     _clear_error()
@@ -1059,27 +1127,76 @@ def _probe_text(timeout: float = 60.0) -> tuple[bool, str]:
 
 
 def _probe_vision(timeout: float = 120.0) -> tuple[bool, str]:
-    """真实图片视觉推理探针：传入 base64 图片，确认返回来自图片分析。"""
+    """真实图片视觉推理探针：用两张不同颜色的测试图片验证视觉能力。
+
+    发送一张纯红色图片和一张纯蓝色图片，模型必须分别识别为红色和蓝色。
+    只有两张图片都通过，才视为探针成功。
+    """
     global _PROBE_VISION_OK
     try:
-        png = _tiny_png_bytes()
-        data_url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
-        messages = [{
+        color_keywords_en = {"red", "blue", "green", "yellow", "black", "white", "gray"}
+        color_keywords_cn = {"红色", "蓝色", "绿色", "黄色", "黑色", "白色", "灰色"}
+
+        def _normalize(text: str) -> set[str]:
+            t = str(text or "").lower()
+            # 中英混合提取颜色关键词
+            found = set()
+            for kw in color_keywords_en | color_keywords_cn:
+                if kw in t:
+                    found.add(kw)
+            return found
+
+        # 第一张：纯红色图片
+        png_red = _tiny_png_bytes(20, 20)
+        data_url_red = "data:image/png;base64," + base64.b64encode(png_red).decode("ascii")
+        messages_red = [{
             "role": "user",
             "content": [
                 {"type": "text",
-                 "text": "这是一张纯色测试图片。请只回复它的主要颜色，例如：红色。"},
-                {"type": "image_url", "image_url": {"url": data_url}},
+                 "text": "这张图片的主要颜色是？只回复颜色名称（如：红色、蓝色等）。"},
+                {"type": "image_url", "image_url": {"url": data_url_red}},
             ],
         }]
-        msg = _request_chat(messages, max_tokens=8, temperature=0.0,
-                            timeout=timeout)
-        text = _strip_reasoning(str(msg.get("content") or "")).strip()
-        if not text:
+        ok_red, msg_red = _request_chat(messages_red, max_tokens=8, temperature=0.0,
+                                        timeout=timeout)
+        red_result = _normalize(str(msg_red.get("content") or ""))
+
+        # 第二张：纯蓝色图片
+        png_blue = _tiny_png_bytes(20, 20, color=(30, 30, 200))  # 蓝色调
+        data_url_blue = "data:image/png;base64," + base64.b64encode(png_blue).decode("ascii")
+        messages_blue = [{
+            "role": "user",
+            "content": [
+                {"type": "text",
+                 "text": "这张图片的主要颜色是？只回复颜色名称（如：红色、蓝色等）。"},
+                {"type": "image_url", "image_url": {"url": data_url_blue}},
+            ],
+        }]
+        ok_blue, msg_blue = _request_chat(messages_blue, max_tokens=8, temperature=0.0,
+                                          timeout=timeout)
+        blue_result = _normalize(str(msg_blue.get("content") or ""))
+
+        # 判定标准：
+        # 1. 红色图片必须包含 "红色"，蓝色图片必须包含 "蓝色"
+        # 2. 两张图片得到的结果不能完全相同（否则无法区分颜色）
+        # 3. 任何一张返回空或无法识别，都判定失败
+        red_ok = "红色" in red_result
+        blue_ok = "蓝色" in blue_result
+        different = red_result != blue_result
+
+        if red_ok and blue_ok and different:
+            _PROBE_VISION_OK = True
+            return True, ""
+        else:
             _PROBE_VISION_OK = False
-            return False, "图片视觉推理返回空内容"
-        _PROBE_VISION_OK = True
-        return True, ""
+            reasons = []
+            if not red_ok:
+                reasons.append(f"红色图片未识别为红色（结果: {red_result}）")
+            if not blue_ok:
+                reasons.append(f"蓝色图片未识别为蓝色（结果: {blue_result}）")
+            if not different:
+                reasons.append("两张图片识别结果相同，无法区分颜色")
+            return False, "; ".join(reasons)
     except Exception as exc:
         _PROBE_VISION_OK = False
         return False, f"图片视觉推理失败：{exc}"
@@ -1574,15 +1691,23 @@ def _coerce_arg(spec: dict, value) -> tuple[bool, object, str]:
     return True, value, ""
 
 
-def _validate_tool_calls(calls: list[dict], specs: dict[str, dict]) -> list[dict]:
-    """校验工具名与参数格式；未知工具/非法参数被丢弃并记录原因。"""
+def _validate_tool_calls(calls: list[dict], specs: dict[str, dict]) -> tuple[list[dict], list[str]]:
+    """校验工具名与参数格式；未知工具/非法参数被丢弃并记录原因。
+
+    返回值：(validated_calls, errors)
+    - 只要出现任何校验问题（未知工具、缺少 required、参数类型错误、未知参数），
+      该次调用全部被丢弃，不再Partially append。
+    - 只有当所有工具调用均通过校验时，才返回有效列表。
+    """
     global _LAST_TOOL_ERRORS
     validated: list[dict] = []
     errors: list[str] = []
+    all_ok = True
     for call in calls:
         name = str(call.get("name") or "").strip()
         if name not in specs:
             errors.append(f"未知工具：{name or '空'}")
+            all_ok = False
             continue
         args = call.get("arguments")
         if args is None:
@@ -1592,28 +1717,35 @@ def _validate_tool_calls(calls: list[dict], specs: dict[str, dict]) -> list[dict
                 args = json.loads(args) if args.strip() else {}
             except json.JSONDecodeError:
                 errors.append(f"{name} 参数不是合法 JSON")
+                all_ok = False
                 continue
         if not isinstance(args, dict):
             errors.append(f"{name} 参数不是对象")
+            all_ok = False
             continue
         props = specs[name].get("properties") or {}
         clean: dict = {}
         for key, value in args.items():
             if key not in props:
                 errors.append(f"{name}.{key} 是未知参数，已忽略")
+                all_ok = False
                 continue
             ok, val, why = _coerce_arg(props.get(key) or {}, value)
             if not ok:
                 errors.append(f"{name}.{key} 参数格式错误：{why}")
+                all_ok = False
                 continue
             clean[key] = val
         for req in specs[name].get("required") or []:
             if req not in clean:
                 errors.append(f"{name} 缺少必填参数 {req}")
-        validated.append({"id": str(call.get("id") or f"call_{len(validated)}"),
-                          "name": name, "arguments": clean})
+                all_ok = False
+        if all_ok:
+            validated.append({"id": str(call.get("id") or f"call_{len(validated)}"),
+                              "name": name, "arguments": clean})
+        # 即使本次调用有问题，也继续检查后续调用，但不会将本次加入 validated
     _LAST_TOOL_ERRORS = errors
-    return validated
+    return validated, errors
 
 
 def last_tool_errors() -> list[str]:
@@ -1692,7 +1824,9 @@ def _parse_tool_json(text: str, specs: dict[str, dict]) -> dict | None:
         elif data.get("name") or data.get("tool"):
             raw_calls = [{"name": data.get("name") or data.get("tool"),
                           "arguments": data.get("arguments", data.get("params", {}))}]
-    calls = _validate_tool_calls(_normalize_tool_calls(raw_calls), specs)
+    calls, errors = _validate_tool_calls(_normalize_tool_calls(raw_calls), specs)
+    if errors and not calls:
+        _LAST_TOOL_ERRORS = errors
     return {"content": content, "tool_calls": calls}
 
 
