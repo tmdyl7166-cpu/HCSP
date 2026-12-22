@@ -32,3 +32,4 @@ dist/
 .skills/
 .agents/
 .clinerules/
+*.txt

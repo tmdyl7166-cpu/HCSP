@@ -308,6 +308,8 @@ def button_guard(key: str, cooldown_ms: int = 800, task_aware: bool = False):
     用法：
         @button_guard("ai_start", cooldown_ms=1000)
         def _start(self): ...
+
+    可通过 ``reset(key)`` 清除指定 key 的冷却状态（用于测试隔离）。
     """
 
     def _decorator(func):
@@ -342,3 +344,8 @@ def button_guard(key: str, cooldown_ms: int = 800, task_aware: bool = False):
         return _wrapper
 
     return _decorator
+
+
+def button_guard_reset(key: str) -> None:
+    """清除指定 key 的 button_guard 冷却状态，供测试隔离使用。"""
+    _GUARD_BUSY.pop(key, None)

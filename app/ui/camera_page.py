@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import queue
 import time
 from pathlib import Path
 
@@ -120,6 +121,44 @@ class _LiveAdviceWorker(QThread):
             self.failed.emit(str(exc))
 
 
+class _FrameGrabber(QThread):
+    """后台持续抓帧，避免 cap.read() 阻塞 GUI 线程。
+
+    只保留最新一帧，旧帧被丢弃；读取失败时短暂休眠后重试，
+    避免空转占 CPU。视频模式下读到末尾会循环回到首帧。
+    """
+
+    frame_ready = Signal(object, bool)  # frame, ok
+
+    def __init__(self, cap, video_mode: bool = False, parent=None) -> None:
+        super().__init__(parent)
+        self.cap = cap
+        self._video_mode = video_mode
+        self._run = False
+
+    def run(self) -> None:
+        self._run = True
+        while self._run and self.cap is not None:
+            try:
+                ok, frame = self.cap.read()
+            except Exception:
+                ok, frame = False, None
+            self.frame_ready.emit(frame, ok)
+            if not ok:
+                if self._video_mode:
+                    try:
+                        self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        ok2, frame2 = self.cap.read()
+                        self.frame_ready.emit(frame2, ok2)
+                    except Exception:
+                        pass
+                time.sleep(0.01)
+
+    def stop(self) -> None:
+        self._run = False
+        self.wait(3000)
+
+
 class CameraPage(BasePage):
     def build(self) -> None:
         self.v.setContentsMargins(0, 0, 0, 0)
@@ -149,6 +188,8 @@ class CameraPage(BasePage):
         self.cap: cv2.VideoCapture | None = None
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self._grabber_queue: "queue.Queue[np.ndarray | None]" = queue.Queue(maxsize=1)
+        self._grabber: _FrameGrabber | None = None
         self.detector = FaceDetector()
         self._scan_worker: _DeviceScanWorker | None = None
         self._writer: cv2.VideoWriter | None = None
@@ -738,6 +779,10 @@ class CameraPage(BasePage):
             self.mw.status_message(self.mw.engine.status.detail or "换脸功能还没准备好，请到设置页检查随包模型")
             return
         self.timer.start(33)
+        # 启动后台抓帧线程，避免 cap.read() 阻塞 GUI 线程
+        self._grabber = _FrameGrabber(cap, self._video_mode, self)
+        self._grabber.frame_ready.connect(self._on_frame_ready)
+        self._grabber.start()
         self._t0 = time.time()
         self._frame_no = 0
         self._optimizer.reset()
@@ -773,6 +818,17 @@ class CameraPage(BasePage):
         timer = getattr(self, "timer", None)
         if timer is not None:
             timer.stop()
+        # 停止后台抓帧线程
+        grabber = getattr(self, "_grabber", None)
+        if grabber is not None:
+            grabber.stop()
+            self._grabber = None
+        # 清空抓帧队列
+        while True:
+            try:
+                self._grabber_queue.get_nowait()
+            except queue.Empty:
+                break
         if getattr(self, "_scan_worker", None) is not None and self._scan_worker.isRunning():
             self._scan_worker.wait(3000)
         if getattr(self, "cap", None) is not None:
@@ -796,16 +852,38 @@ class CameraPage(BasePage):
         if hasattr(self, "ai_hint"):
             self._set_ai_hint("摄像头已关闭；重新开播后 AI 会继续自动优化")
 
+    def _on_frame_ready(self, frame, ok: bool) -> None:
+        """后台抓帧线程回调：把最新帧放入队列，供 _tick() 消费。"""
+        try:
+            self._grabber_queue.put_nowait(frame)
+        except queue.Full:
+            # 队列满则丢弃旧帧，只保留最新
+            try:
+                self._grabber_queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._grabber_queue.put_nowait(frame)
+            except queue.Full:
+                pass
+
     # ------------------------------------------------------------------ 每帧
     def _tick(self) -> None:
         if self.cap is None:
             return
-        ok, frame = self.cap.read()
-        if not ok or frame is None:
+        # 从后台抓帧队列获取最新帧（非阻塞），避免 cap.read() 阻塞 GUI 线程
+        try:
+            frame = self._grabber_queue.get_nowait()
+        except queue.Empty:
+            return
+        if frame is None:
             if self._video_mode:
-                self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                ok, frame = self.cap.read()
-            if not ok or frame is None:
+                try:
+                    self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    frame = self.cap.read()[1]
+                except Exception:
+                    frame = None
+            if frame is None:
                 self.stop()
                 self.mw.status_message(
                     "目标视频读取失败" if self._video_mode else "摄像头读取失败")

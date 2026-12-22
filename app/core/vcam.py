@@ -118,6 +118,7 @@ class ObsSharedCam:
         self._base = None
         self._buf = None
         self._lock = threading.Lock()
+        self._write_lock = threading.Lock()   # 保护共享内存写入，防止 close() 与 _write() 竞争
         self._latest: np.ndarray | None = None
         self._seq = 0                      # push 计数：用来判断“这一帧是不是新的”
         self._nv12_seq = -1                # 最近一次 NV12 转换对应的序号
@@ -125,6 +126,7 @@ class ObsSharedCam:
         self._blank: np.ndarray | None = None   # 无输入时的占位帧（只分配一次）
         self._run = False
         self._thread: threading.Thread | None = None
+        self._closed = False               # close() 已执行标记，保证幂等
         self._writes = 0
 
     # ------------------------------------------------------------------
@@ -173,23 +175,30 @@ class ObsSharedCam:
             self._seq += 1
 
     def close(self) -> None:
-        if self._base and self._buf is not None:
-            try:
-                self._state(_STATE_STOPPING)
-            except Exception as exc:
-                note_swallowed('app/core/vcam.py:178 ObsSharedCam.close', exc)
+        # 幂等：多次调用只执行一次真正的清理
+        if self._closed:
+            return
+        self._closed = True
+        # 先置停止标记，让 _loop() 退出循环；再取写入锁，等待可能正在进行的 _write() 完成，
+        # 然后再解除映射，彻底避免“写入已释放资源”的竞态。
         self._run = False
+        with self._write_lock:
+            if self._base and self._buf is not None:
+                try:
+                    self._state(_STATE_STOPPING)
+                except Exception as exc:
+                    note_swallowed('app/core/vcam.py:ObsSharedCam.close', exc)
+            if self._base:
+                _k32.UnmapViewOfFile(self._base)
+                self._base = None
+                self._buf = None
+            if self._handle:
+                _k32.CloseHandle(self._handle)
+                self._handle = None
         th = self._thread
         if th is not None:
-            th.join(timeout=1.0)
+            th.join(timeout=2.0)
             self._thread = None
-        if self._base:
-            _k32.UnmapViewOfFile(self._base)
-            self._base = None
-            self._buf = None
-        if self._handle:
-            _k32.CloseHandle(self._handle)
-            self._handle = None
 
     # ------------------------------------------------------------------
     def _state(self, value: int) -> None:
@@ -219,31 +228,34 @@ class ObsSharedCam:
                 next_at = time.perf_counter()
 
     def _write(self, bgr: np.ndarray, timestamp: int, seq: int | None = None) -> None:
-        if self._buf is None:
-            return
-        # 生产者没 push 新帧时（滤镜要求 30fps 持续写），直接复用上一次的 NV12，
-        # 省掉 resize + cvtColor。约定：原地修改帧后必须再 push 一次。
-        if seq is not None and seq == self._nv12_seq and self._nv12 is not None:
-            y, uv = self._nv12
-        else:
-            h, w = bgr.shape[:2]
-            if (w, h) != (self.width, self.height):
-                bgr = cv2.resize(bgr, (self.width, self.height), interpolation=cv2.INTER_AREA)
-            y, uv = bgr_to_nv12(bgr)
-            self._nv12, self._nv12_seq = (y, uv), seq if seq is not None else -1
+        # 用写入锁保护共享内存访问，与 close() 的解除映射互斥；
+        # 检查 _run 确保停止后不再写入已释放资源。
+        with self._write_lock:
+            if not self._run or self._buf is None or self._closed:
+                return
+            # 生产者没 push 新帧时（滤镜要求 30fps 持续写），直接复用上一次的 NV12，
+            # 省掉 resize + cvtColor。约定：原地修改帧后必须再 push 一次。
+            if seq is not None and seq == self._nv12_seq and self._nv12 is not None:
+                y, uv = self._nv12
+            else:
+                h, w = bgr.shape[:2]
+                if (w, h) != (self.width, self.height):
+                    bgr = cv2.resize(bgr, (self.width, self.height), interpolation=cv2.INTER_AREA)
+                y, uv = bgr_to_nv12(bgr)
+                self._nv12, self._nv12_seq = (y, uv), seq if seq is not None else -1
 
-        header = struct.unpack_from(_HEADER_FMT, self._buf, 0)
-        write_idx = (header[0] + 1) & 0xFFFFFFFF
-        idx = write_idx % 3
-        off = self._offsets[idx]
-        struct.pack_into("<Q", self._buf, off, timestamp)
-        ctypes.memmove(self._base + off + _SLOT_HEADER, y.ctypes.data, y.size)
-        ctypes.memmove(self._base + off + _SLOT_HEADER + y.size, uv.ctypes.data, uv.size)
-        # write_idx / read_idx 必须是“写完帧再发布”，消费者只看 read_idx
-        struct.pack_into("<I", self._buf, 0, write_idx)
-        struct.pack_into("<I", self._buf, struct.calcsize("<I"), write_idx)
-        self._state(_STATE_READY)
-        self._writes += 1
+            header = struct.unpack_from(_HEADER_FMT, self._buf, 0)
+            write_idx = (header[0] + 1) & 0xFFFFFFFF
+            idx = write_idx % 3
+            off = self._offsets[idx]
+            struct.pack_into("<Q", self._buf, off, timestamp)
+            ctypes.memmove(self._base + off + _SLOT_HEADER, y.ctypes.data, y.size)
+            ctypes.memmove(self._base + off + _SLOT_HEADER + y.size, uv.ctypes.data, uv.size)
+            # 只发布 write_idx（header[0]），read_idx（header[1]）由消费者（驱动）维护。
+            # 两者同步写同一值会导致消费者永远认为没有新帧。
+            struct.pack_into("<I", self._buf, 0, write_idx)
+            self._state(_STATE_READY)
+            self._writes += 1
 
 
 def appdata_res_file() -> str:

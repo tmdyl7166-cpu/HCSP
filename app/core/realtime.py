@@ -933,7 +933,8 @@ class VirtualCamera:
 
     @property
     def frames(self) -> int:
-        return self._sent
+        with self._lock:
+            return self._sent
 
     def available(self) -> tuple[bool, str]:
         """返回（能否使用，中文说明）。"""
@@ -1019,7 +1020,8 @@ class VirtualCamera:
         shared = self._shared
         if shared is not None:
             shared.push(bgr)
-            self._sent += 1
+            with self._lock:
+                self._sent += 1
             return True
         cam = self._cam
         if cam is None:
