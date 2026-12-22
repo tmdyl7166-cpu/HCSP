@@ -449,8 +449,14 @@ def _file_target(key: str, rel: str) -> Path:
 
 def _safe_target(root: Path, rel: str) -> Path:
     """解析目录内文件目标，拒绝绝对路径、穿越路径和经链接逃逸的目标。"""
-    relative = Path(str(rel).replace("\\", "/"))
-    if relative.is_absolute() or any(part in ("", ".", "..") for part in relative.parts):
+    raw = str(rel).replace("\\", "/")
+    # Reject Windows drive / UNC forms on every platform: Path("C:/x").is_absolute()
+    # is False on POSIX, which would otherwise let a Windows absolute path through.
+    if re.match(r"^[A-Za-z]:", raw) or raw.startswith("//"):
+        raise ValueError("只允许模型目录内的相对路径")
+    relative = Path(raw)
+    if (not relative.parts or relative.is_absolute()
+            or any(part in ("", ".", "..") for part in relative.parts)):
         raise ValueError("只允许模型目录内的相对路径")
     if root.is_symlink():
         raise ValueError("模型目录不能是符号链接")

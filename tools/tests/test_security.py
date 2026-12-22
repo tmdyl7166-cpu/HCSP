@@ -116,9 +116,19 @@ class ModelVerifyAndPathGuardTest(unittest.TestCase):
     def test_verify_passes_with_matching_hash(self):
         digest = model_download._sha256_file(self.file)
         self._patch({"weights.bin": {"sha256": digest,
-                                     "size": self.file.stat().st_size}})
+                                     "size": self.file.stat().st_size,
+                                     "hash_source": "trusted_catalog"}})
         ok, msg = model_download.verify("gen", require_hash=True)
         self.assertTrue(ok, msg)
+
+    def test_verify_rejects_local_download_hash_as_trusted(self):
+        digest = model_download._sha256_file(self.file)
+        self._patch({"weights.bin": {"sha256": digest,
+                                     "size": self.file.stat().st_size,
+                                     "hash_source": "download_observed"}})
+        ok, msg = model_download.verify("gen", require_hash=True)
+        self.assertFalse(ok, "本地计算哈希不得当作可信发布哈希")
+        self.assertIn("可信发布清单", msg)
 
     def test_generation_model_target_rejects_path_traversal(self):
         with self.assertRaises(ValueError):
