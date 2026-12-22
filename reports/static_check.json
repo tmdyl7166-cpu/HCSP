@@ -1,9 +1,9 @@
 {
-  "generated": "2026-12-22 19:30:52",
+  "generated": "2026-12-22 17:28:55",
   "files": 230,
-  "lines": 69972,
-  "defs": 1586,
-  "imports": 1246,
+  "lines": 70808,
+  "defs": 1589,
+  "imports": 1253,
   "errors": 0,
   "warnings": 29,
   "warning_codes": {
@@ -77,14 +77,14 @@
       "file": "app/ui/model_center.py",
       "errors": [],
       "warnings": [
-        "第 661 行 except: pass 吞异常"
+        "第 662 行 except: pass 吞异常"
       ],
       "warning_codes": {
         "swallow": 1
       },
       "imports": 10,
       "defs": 4,
-      "lines": 665
+      "lines": 666
     },
     {
       "file": "tools/tests/test_camera_lifecycle.py",
