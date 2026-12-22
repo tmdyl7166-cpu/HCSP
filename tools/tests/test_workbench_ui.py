@@ -105,7 +105,7 @@ class WorkbenchUITestBase(unittest.TestCase):
         panel.plan()
         return panel.bench
 
-    def run_to_terminal(self, job, timeout: float = 15.0) -> None:
+    def run_to_terminal(self, job, timeout: float = 45.0) -> None:
         self.assertTrue(wait_until(self.app, lambda: job.status in TS.TERMINAL,
                                    timeout=timeout),
                         f"任务未结束：{job.status} / {job.error}")
@@ -276,10 +276,10 @@ class ProjectAndTaskUIControlTest(WorkbenchUITestBase):
         job = panel.run_task()
         self.assertIsNotNone(job)
         self.assertTrue(wait_until(
-            self.app, lambda: any(s.status == "done" for s in bench.shots), timeout=10))
+            self.app, lambda: any(s.status == "done" for s in bench.shots), timeout=30))
         self.assertTrue(panel.cancel_task())
         self.assertTrue(wait_until(self.app, lambda: job.status == TS.CANCELLED,
-                                   timeout=10), f"{job.status} / {job.error}")
+                                   timeout=30), f"{job.status} / {job.error}")
         panel.refresh()
         done_ids = [s.id for s in bench.shots if s.status == "done"]
         self.assertGreaterEqual(len(done_ids), 1)
@@ -291,7 +291,7 @@ class ProjectAndTaskUIControlTest(WorkbenchUITestBase):
         self.assertIsNotNone(second)
         self.assertNotEqual(second.id, job.id)
         self.assertTrue(wait_until(self.app, lambda: second.status == TS.DONE,
-                                   timeout=15), second.error)
+                                   timeout=45), second.error)
         panel.refresh()
         self.assertTrue(all(s.status == "done" for s in bench.shots))
         for sid in done_ids:

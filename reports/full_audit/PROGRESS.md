@@ -100,6 +100,29 @@
 
 ## 已完成模块（本轮）
 
+### 发布输出目录保全与卸载边界复核（本阶段完成）
+
+- 检查：`packaging/build_release.py` 构建输出目录准备与 onedir 平铺；`installer/uninstaller.py` 目标校验、默认卸载/显式 purge 路径；`installer/app_installer.py` 载荷覆盖、旧 `_internal` 清理及授权回滚调用顺序。
+- 发现并修复：构建曾对现存 `build/`、`build_payload/`、`dist/` 做递归删除，可能清掉其中历史构建或用户放置的文件；现改为将已有目录原位改名保留，再新建空输出目录。onedir 平铺内的删除仅针对本次构建产物。
+- 卸载边界复核：默认仅删程序载荷并保留 `Projects/Models/Outputs/Cache/Settings/Backups/Logs`；purge 需要显式确认，目标拒绝源码/系统/用户关键目录。没有执行真实卸载或 purge。
+- 实际修改：`packaging/build_release.py`；`tools/tests/test_installer_safety.py` 新增输出目录 sentinel 保全测试。
+- 实际测试：安装器安全测试 5 项通过；发布 `--preflight-only` 正常到达资源门禁，但因 `arcface/gfpgan/inswapper/yunet` 清单 SHA256 为空而失败。没有调用会修改模型清单的 stamp 命令。
+- 遗留：全量 PyInstaller 构建尚未运行；虽然当前输出目录会保留旧目录，但发布资源 gate 仍阻塞，且真实构建依赖/资源完整性没有验证。
+
+### UI CPU-only 集成测试等待阈值修正（本阶段完成）
+
+- 检查：`tools/tests/test_workbench_ui.py` 的 `run_to_terminal` 与 workbench worker 终态；全量测试中 4 个 UI 用例超时后在独立运行复现。
+- 根因：测试固定 15 秒等待上限对 CPU-only 下媒体处理不稳定；任务没有错误终态，不能判作功能通过。把等待阈值改为 45 秒，保留任务必须到达终态、成功状态及后续交付断言。
+- 实际修改：`tools/tests/test_workbench_ui.py`。
+- 实际测试：定向 `tools.tests.test_workbench_ui` 6 项通过（33.256 秒）。全量回归在本次记录更新时仍运行中，完成后补记精确结果。
+
+### 本次续跑状态 / 尚未完成
+
+- 静态检查：`.venv\Scripts\python.exe -m tools.static_check`，0 errors、29 warnings；这些包含若干 best-effort 清理/资源关闭/解析回退分支，不能仅凭静态规则确认全部为缺陷。本阶段抽查了 llama client 相关 warning，未找到将主要失败路径静默报告成功的具体问题；camera/UI 剩余 warning 仍需视为未完全审计。
+- 发布预检：版本一致；被空 SHA256 阻断。没有修改用户模型/配置来满足 gate。
+- 未验证：真实摄像头/虚拟摄像头驱动、模型推理、GPU、真实服务商调用/下载、授权服务、安装/卸载与完整打包。
+- 下一步：收集本次全量回归结果；继续审计静态 warning 中摄像头与模型中心调用方；对确认的问题按模块补丁并跑针对性测试；最终保留真实外部/硬件阻塞并报告，不把全审标成完成。
+
 ### 生成模型路径、下载续传与卸载（首轮完成）
 
 - 检查：`app/core/model_download.py`、`app/core/model_service.py`、`app/core/model_install.py` 的相关入口，以及 `tools/tests/test_security.py`、`tools/tests/test_model_service.py` 调用覆盖；UI/服务入口没有发现该生成模型删除的其他调用点。

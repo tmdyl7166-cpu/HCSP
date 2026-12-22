@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +14,15 @@ if str(ROOT) not in sys.path:
 
 from installer import app_installer
 from installer.app_installer import _copy_models_with_progress
+
+
+def _load_build_release():
+    path = ROOT / "packaging" / "build_release.py"
+    spec = importlib.util.spec_from_file_location("hcsp_build_release_test", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
 
 
 class InstallerSafetyTest(unittest.TestCase):
@@ -83,6 +93,20 @@ class InstallerSafetyTest(unittest.TestCase):
                 app_installer.install(target, shortcuts=False, registry=False,
                                       gate=("permanent", "fake-code"))
         self.assertEqual(auth.read_bytes(), b"existing-license")
+
+    def test_release_output_preparation_preserves_existing_directory(self):
+        build_release = _load_build_release()
+        output = self.tmp / "dist"
+        output.mkdir()
+        sentinel = output / "user-artifact.bin"
+        sentinel.write_bytes(b"preserve me")
+
+        backup = build_release._prepare_output_dir(output)
+
+        self.assertIsNotNone(backup)
+        self.assertTrue(output.is_dir())
+        self.assertEqual(list(output.iterdir()), [])
+        self.assertEqual((backup / sentinel.name).read_bytes(), b"preserve me")
 
 
 if __name__ == "__main__":
