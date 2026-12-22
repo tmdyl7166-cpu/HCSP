@@ -862,7 +862,7 @@ class SettingsPage(BasePage):
         analysis_btns.addStretch(1)
         self.btn_analysis_install = QPushButton("一键安装基础分析 AI")
         self.btn_analysis_install.setObjectName("Primary")
-        self.btn_analysis_install.setToolTip("下载并校验 Qwen3-VL-2B（约 4.5 GB），安装到 Models/llama/")
+        self.btn_analysis_install.setToolTip("下载并校验 Qwen3-VL-2B（约 1.11 GB），安装到 Models/llama/")
         self.btn_analysis_install.clicked.connect(self._install_analysis_ai)
         analysis_btns.addWidget(self.btn_analysis_install)
         self.btn_analysis_check = QPushButton("重新检测")
@@ -1749,7 +1749,7 @@ class SettingsPage(BasePage):
             return
         if not QMessageBox.question(
                 self, "安装基础分析 AI",
-                "将下载 Qwen3-VL-2B（约 4.5 GB）并校验；下载失败不影响程序启动。是否继续？",
+                "将下载 Qwen3-VL-2B（约 1.11 GB）并校验；下载失败不影响程序启动。是否继续？",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes) == QMessageBox.StandardButton.Yes:
             return

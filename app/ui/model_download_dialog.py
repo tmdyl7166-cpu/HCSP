@@ -176,7 +176,7 @@ class AnalysisInstallDialog(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 16, 18, 14)
         lay.setSpacing(10)
-        lay.addWidget(QLabel("正在下载 Qwen3-VL-2B（llama.cpp 本地推理，约 4.5 GB）"))
+        lay.addWidget(QLabel("正在下载 Qwen3-VL-2B（llama.cpp 本地推理，约 1.11 GB）"))
         self.bar = QProgressBar()
         self.bar.setRange(0, 100)
         self.bar.setValue(0)

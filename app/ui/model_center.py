@@ -287,18 +287,94 @@ class ModelCenterDialog(QDialog):
         return w
 
     # ------------------------------------------------------------------
-    def _load(self) -> None:
+    
+    def _get_model_status(self) -> dict:
+        """获取基础分析 AI 的详细状态字典。
+        
+        返回的字典包含以下键:
+        - "model_file": 文件是否存在
+        - "integrity": SHA256 + GGUF 头完整性
+        - "llama_cpp": llama-cpp-python 是否可用
+        - "loading": 模型是否正在加载/缓存
+        - "text_inference": 文本推理是否可用
+        - "vision_inference": 视觉推理是否可用
+        """
+        from ..ai import llama_cpp_client
+        from ..core import ai_presets
+        
+        result = {
+            "model_file": QWEN3_VL_2B_PATH.exists(),
+            "integrity": False,
+            "llama_cpp": _LLAMA_CPP_AVAILABLE,
+            "loading": False,
+            "text_inference": False,
+            "vision_inference": False,
+        }
+        
+        # 检查文件完整性
+        if result["model_file"]:
+            ok, _ = llama_cpp_client._verify_downloaded_file(
+                QWEN3_VL_2B_PATH, QWEN3_VL_2B_EXPECTED_SIZE, QWEN3_VL_2B_SHA256)
+            result["integrity"] = ok
+        
+        # 检查 llama-cpp 可用性
+        result["llama_cpp"] = _LLAMA_CPP_AVAILABLE
+        
+        # 检查文本推理能力
+        if _LLAMA_CPP_AVAILABLE and QWEN3_VL_2B_PATH.exists() and result["integrity"]:
+            try:
+                # 快速测试 - 不缓存实例
+                import llama_cpp
+                llm = llama_cpp.Llama(
+                    str(QWEN3_VL_2B_PATH), n_ctx=32, n_threads=_llm_threads(), verbose=False)
+                res = llm("test", max_tokens=1, temperature=0.0, echo=False)
+                result["text_inference"] = True
+                # 释放实例
+                del llm
+            except Exception:
+                pass
+        
+        # 视觉推理目前不可用（mmproj 未实现）
+        # 直到官方 Python binding 支持真正的图片输入
+        result["vision_inference"] = False
+        
+        return result
+
+def _load(self) -> None:
         # 硬件画像
         p = hardware.detect()
         self.hw_title.setText(p.summary)
         self.hw_pill.set_kind("ok" if p.tier == "high" else "warn", p.tier_label)
         rec = hardware.recommendation(bool(image_ai.is_api_activated("YL3API")))
         self.hw_detail.setText(rec.detail)
-        # 基础分析 AI
-        ok, msg = llama_cpp_client.available()
-        self.status_pill.set_kind("ok" if ok else "warn", "已就绪" if ok else "未就绪")
-        self.status_pill.setToolTip(msg)
-        self.status_hint.setText(msg)
+        # 基础分析 AI 详细状态
+        status = self._get_model_status()
+        
+        # 根据状态确示 Pill kind 和 text
+        if not status["llama_cpp"]:
+            pill_kind = "err"
+            pill_text = "缺少运行时"
+            hint = "请安装 llama-cpp-python" if not status["model_file"] else "模型文件完整但运行时缺失"
+        elif not status["model_file"]:
+            pill_kind = "err"
+            pill_text = "未下载"
+            hint = "模型文件不存在，将在首次启动时自动下载"
+        elif not status["integrity"]:
+            pill_kind = "err"
+            pill_text = "校验失败"
+            hint = "模型文件损坏或不完整"
+        elif not status["text_inference"]:
+            pill_kind = "warn"
+            pill_text = "文字分析不可用"
+            hint = "模型文件完整但推理测试失败（可能内存不足或格式不支持）"
+        else:
+            pill_kind = "ok"
+            pill_text = "已就绪"
+            hint = "llama.cpp 本地推理就绪"
+        
+        self.status_pill.set_kind(pill_kind, pill_text)
+        self.status_pill.setToolTip(hint)
+        self.status_hint.setText(hint)
         stored_model = str(settings.get("ai_analysis_model", "qwen3-vl-2b") or "qwen3-vl-2b")
         self.local_model.clear()
         self.local_model.addItem(stored_model)

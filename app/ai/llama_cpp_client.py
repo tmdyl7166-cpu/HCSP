@@ -68,9 +68,9 @@ QWEN3_VL_2B_URL = (
 # 官方 SHA256（从 HuggingFace 文件页面获取）
 QWEN3_VL_2B_SHA256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
 # 官方文件大小（字节），从 HuggingFace 元数据获取；下载完成后用于初步快速校验，
-# 最终以 SHA256 为准。
-QWEN3_VL_2B_EXPECTED_SIZE = 4_477_935_616  # ~4.17 GiB，以官方为准
-QWEN3_VL_2B_EXPECTED_GB = 4.5
+# 最终以 SHA256 为准。实际主模型约 1.11GB。
+QWEN3_VL_2B_EXPECTED_SIZE = 1_110_453_248  # ~1.11 GB，以官方为准
+QWEN3_VL_2B_EXPECTED_GB = 1.11
 
 # 下载重试配置
 _DOWNLOAD_MAX_RETRIES = 3
@@ -422,6 +422,32 @@ def test_local(base_url: str, model: str, timeout: float = 6.0) -> tuple[bool, s
     return True, f"连接成功，{model} 已就绪"
 
 
+def _test_model_loading(path_str: str) -> tuple[bool, str]:
+    """独立模型加载测试：尝试加载模型并进行最小文本推理。
+
+    捕获内存不足、动态库缺失、模型格式不支持等异常。
+    返回 (是否成功, 错误信息或空字符串)。
+    """
+    # 使用顶层已导入的 Llama 类
+    global Llama  # type: ignore
+    try:
+        llm = Llama(
+            path_str, n_ctx=32, n_threads=_llm_threads(), verbose=False)
+        # 进行最小文本推理测试
+        res = llm("test", max_tokens=1, temperature=0.0, echo=False)
+        # 立即释放实例
+        return True, ""
+    except ImportError as e:
+        # 如果顶层导入失败（llama_cpp 未安装）
+        return False, f"llama_cpp 导入错误：{e}"
+    except RuntimeError as e:
+        # 捕获推理时的错误（内存不足、格式不支持等）
+        return False, f"模型推理失败：{e}"
+    except Exception as e:
+        # 捕获其他错误（动态库缺失、格式不兼容等）
+        return False, f"模型加载异常：{e}"
+
+
 def available(model: str | None = None) -> tuple[bool, str]:
     """基础分析 AI 是否可用。"""
     target = current_model(model)
@@ -429,6 +455,15 @@ def available(model: str | None = None) -> tuple[bool, str]:
         return False, "未安装 llama-cpp-python，本地分析 AI 不可用"
     if not QWEN3_VL_2B_PATH.exists():
         return False, f"本地模型 {target} 尚未安装，无法进行 AI 分析"
+    # 额外校验：文件完整性（GGUF 头 + SHA256）
+    ok, verify_msg = _verify_downloaded_file(
+        QWEN3_VL_2B_PATH, QWEN3_VL_2B_EXPECTED_SIZE, QWEN3_VL_2B_SHA256)
+    if not ok:
+        return False, f"模型文件完整性检查失败：{verify_msg}"
+    # 独立模型加载测试（不缓存，仅做诊断）
+    load_ok, load_msg = _test_model_loading(str(QWEN3_VL_2B_PATH))
+    if not load_ok:
+        return False, f"模型加载测试失败：{load_msg}"
     return True, f"llama.cpp 本地推理就绪，使用 {target}"
 
 

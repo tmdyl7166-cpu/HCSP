@@ -6,7 +6,7 @@ Qwen3-VL-2B（GGUF 量化模型），首次启动自动安装到 ``Models/llama/
 「是否已安装 / 能否安装 / 可用性」，不触发真实下载。
 
 注意：
-- 模型不随安装包内置（约 4.5 GB），由程序内置下载器按需下载；
+- 模型不随安装包内置（约 1.11 GB），由程序内置下载器按需下载；
 - 下载失败不影响程序启动，AI 自动工作台会提示「基础分析 AI 未就绪」；
 - 所有下载与推理都在本机完成，不上传素材到云端。
 """
@@ -69,12 +69,12 @@ PRESETS: tuple[LocalModelPreset, ...] = (
         name="Qwen3-VL-2B",
         tier="基础款",
         tag="qwen3-vl-2b",
-        size_min_gb=4.0,
-        size_max_gb=4.5,
+        size_min_gb=1.1,
+        size_max_gb=1.2,
         context="8K",
         capabilities="文字 + 图片",
         min_ram_gb=8,
-        note="llama.cpp 本地推理；首次启动自动安装，用于需求理解、参考图片分析与方案生成。",
+        note="llama.cpp 本地推理；首次启动自动安装，用于需求理解、参考图片分析与方案生成。模型约 1.11 GB。",
     ),
 )
 
