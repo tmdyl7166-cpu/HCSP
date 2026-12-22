@@ -77,8 +77,13 @@ def main() -> int:
     # 改为以 APP_VERSION 为单一事实来源，校验安装器版本文件与功能说明书是否同步，
     # 检查目的（版本一致性门禁）不变，且后续升级不需要再改测试。
     _ver = paths.APP_VERSION
-    _tuple = "(" + ", ".join(_ver.split(".")) + ", 0)"
-    _file_ver = _ver + ".0"
+    _parts = _ver.split(".")
+    if len(_parts) == 3:
+        _tuple = "(" + ", ".join(_parts) + ", 0)"
+        _file_ver = _ver + ".0"
+    else:
+        _tuple = "(" + ", ".join(_parts) + ")"
+        _file_ver = _ver
     check(f"APP_VERSION = {_ver}（> 6.2.5）", _ver != "6.2.5" and _ver >= "6.2.5",
           _ver)
     for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
