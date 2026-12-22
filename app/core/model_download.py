@@ -452,7 +452,8 @@ def _safe_target(root: Path, rel: str) -> Path:
     raw = str(rel).replace("\\", "/")
     # Reject Windows drive / UNC forms on every platform: Path("C:/x").is_absolute()
     # is False on POSIX, which would otherwise let a Windows absolute path through.
-    if re.match(r"^[A-Za-z]:", raw) or raw.startswith("//"):
+    is_windows_drive = len(raw) >= 2 and raw[0].isalpha() and raw[1] == ":"
+    if is_windows_drive or raw.startswith("//"):
         raise ValueError("只允许模型目录内的相对路径")
     relative = Path(raw)
     if (not relative.parts or relative.is_absolute()

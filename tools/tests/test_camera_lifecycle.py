@@ -263,10 +263,16 @@ class CameraLifecycleTest(unittest.TestCase):
         self.page.device_combo.addItem("摄像头 0 · 测试", 0)
         with patch("app.ui.camera_page.cv2.VideoCapture", return_value=fake_cap):
             self.page.toggle()
+        grabber = self.page._grabber
+        self.assertIsNotNone(grabber)
         start = time.perf_counter()
         self.page.stop()
         elapsed = time.perf_counter() - start
         self.assertLess(elapsed, 5.0, "stop() 不应无限等待阻塞的读取")
+        # The blocked fake read returns after 10s; wait for the detached grabber
+        # to finish so the QThread is not destroyed while still running at exit.
+        self.assertTrue(grabber.wait(12000),
+                        "阻塞读取返回后抓帧线程应自行退出")
 
     def test_no_video_capture_leak(self):
         fake_cap = FakeCapture(0, open_ok=True, read_ok=True)

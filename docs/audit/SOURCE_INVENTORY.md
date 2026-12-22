@@ -1,8 +1,8 @@
 # 源码清单（SOURCE_INVENTORY）
 
-- 生成时间：2026-12-22 16:50:34
+- 生成时间：2026-12-22 18:11:34
 - 扫描范围：`app`, `tools`, `installer`, `packaging`（Python 文件）
-- 文件总数：**226** · 代码行合计：**68828**
+- 文件总数：**230** · 代码行合计：**70943**
 
 ## 分类统计
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | 工具脚本 / 自测 | 83 |
 | 核心服务层 | 59 |
-| 单元测试 | 22 |
+| 单元测试 | 26 |
 | UI 层 | 20 |
 | 验收/探针脚本 | 16 |
 | AI 层 | 12 |
@@ -29,25 +29,25 @@
 | `app/__init__.py` | 2 | 其他 | — | — | — |
 | `app/ai/__init__.py` | 2 | AI 层 | — | — | AI 调度层：Ollama 客户端、规划器、任务编排。 |
 | `app/ai/agent.py` | 327 | AI 层 | — | _score、_metrics_text、_evaluate、_background_params、_rule_action、_assistant_tool_message、_ai_pass、optimize_image… | 合成结果自动优化：本地规则优先，大模型通过「工具调用」深度参与。 |
-| `app/ai/assistant.py` | 3043 | AI 层 | Cancelled | _segment_frames_for、_noop、analyze_source、_video_meta、analyze_video、analyze_target、_prepare_face、_step_params… | 任务编排：素材分析 → AI 计划 → 插件执行 → 质量门禁 → 自动返工 → 报告。 |
+| `app/ai/assistant.py` | 3084 | AI 层 | Cancelled | _segment_frames_for、_noop、analyze_source、_video_meta、analyze_video、analyze_target、_prepare_face、_step_params… | 任务编排：素材分析 → AI 计划 → 插件执行 → 质量门禁 → 自动返工 → 报告。 |
 | `app/ai/diagnose.py` | 99 | AI 层 | — | _facts、_rule、explain | 任务诊断：把台账 + 质量结论翻译成“哪里出了问题、下一步怎么办”。 |
 | `app/ai/generative.py` | 293 | AI 层 | Capability、GenerativeRequest、GenerativeResult、GenerativeService、ApiGenerativeService、LocalGenerativeService | register、services、find、status、generate、describe | 生成式 AI 服务接口（v6.3.0 §5.3）。 |
-| `app/ai/llama_cpp_client.py` | 2144 | AI 层 | — | _set_error、_clear_error、_reset_probe_cache、_check_gguf_header、_compute_sha256、_verify_file、_verify_downloaded_file、_verify_gguf… | 统一 AI 调用层：基于 llama.cpp 的本地推理（v6.3.2.1）。 |
+| `app/ai/llama_cpp_client.py` | 2175 | AI 层 | — | runtime_required_dlls、_set_error、_clear_error、_reset_probe_cache、_check_gguf_header、_compute_sha256、_verify_file、_verify_downloaded_file… | 统一 AI 调用层：基于 llama.cpp 的本地推理（v6.3.2.1）。 |
 | `app/ai/planner.py` | 443 | AI 层 | MaterialFacts、PlanStep、Plan | background_step、_user_questions、_wants_only_largest、normalize_swap_scope、_rule_plan、_catalog、_validate、make_plan… | AI 调度中心：把“用户一句话 + 素材事实”变成一份可执行、可校验的计划。 |
 | `app/ai/policy.py` | 247 | AI 层 | PolicyError、Rule、Audit | _is_forbidden、_coerce、sanitize_params、merge、audit_plan_raw、ensure_executable、limits_note、validate_plan | 策略与权限层：大模型只能说“想做什么”，能不能做由这里裁决。 |
 | `app/ai/replanner.py` | 370 | AI 层 | FailureFacts | classify、_available、_step、_set_step、_drop_step、_params、_set_param、rule_replan… | 失败重规划：把一次失败变成一份“有证据的修正计划”。 |
 | `app/ai/toolcall.py` | 185 | AI 层 | ToolContext | tool_schemas、describe_tools、_summary、execute_tool | 工具调用层：把注册表里的引擎暴露成大模型可以直接调用的函数。 |
-| `app/ai/workbench.py` | 1418 | AI 层 | ReferenceMaterial、TargetMaterial、ShotSpec、WorkbenchError、Workbench | _now、_kind_of、detect_capability、default_analyze_reference、default_analyze_target、default_executor、executor_accepts_cancel | AI 工作台（v6.3.1）：自然语言创作流程编排。 |
-| `app/ai/workbench_runner.py` | 157 | AI 层 | WorkbenchJob | submit_workbench | AI 工作台统一任务执行器（v6.3.2）。 |
+| `app/ai/workbench.py` | 1772 | AI 层 | ReferenceMaterial、TargetMaterial、ShotSpec、WorkbenchError、WorkbenchCancelled、Workbench | _now、_kind_of、detect_capability、default_analyze_reference、default_analyze_target、default_executor、executor_accepts_cancel | AI 工作台（v6.3.1）：自然语言创作流程编排。 |
+| `app/ai/workbench_runner.py` | 180 | AI 层 | WorkbenchJob | submit_workbench | AI 工作台统一任务执行器（v6.3.2）。 |
 | `app/core/__init__.py` | 2 | 核心服务层 | — | — | — |
 | `app/core/ai_presets.py` | 196 | 核心服务层 | LocalModelPreset、Assessment | get、by_tag、installed、models_dir、model_file、free_disk_gb、_platform_key、assess… | 基础分析 AI 预设：llama.cpp + Qwen3-VL-2B（v6.0.0）。 |
 | `app/core/atomic.py` | 23 | 核心服务层 | — | replace_with_retry | Windows 友好的原子替换。 |
-| `app/core/audio.py` | 159 | 核心服务层 | — | ffmpeg_exe、available、probe、concat_videos、mux_audio | 音轨探测与合并。 |
+| `app/core/audio.py` | 184 | 核心服务层 | — | ffmpeg_exe、available、probe、concat_videos、mux_audio | 音轨探测与合并。 |
 | `app/core/auth_config.py` | 40 | 核心服务层 | — | get_totp_secret_base32 | 离线授权常量（生成文件，勿手工改写）。 |
 | `app/core/branding.py` | 13 | 核心服务层 | — | — | 开发者与授权界面共用文案。 |
-| `app/core/cache.py` | 296 | 核心服务层 | — | _walk_strings、referenced_paths、scan、_real_inside、clean、auto_clean、clean_artifacts | 缓存清理：只动 Cache 下的临时产物，不碰模型、示例素材和用户项目。 |
+| `app/core/cache.py` | 322 | 核心服务层 | — | _walk_strings、referenced_paths、scan、_real_inside、clean、auto_clean、clean_artifacts | 缓存清理：只动 Cache 下的临时产物，不碰模型、示例素材和用户项目。 |
 | `app/core/envcheck.py` | 193 | 核心服务层 | Check | _mem_total_gb、_cameras、_win_release、collect、camera_status、worst_level、summary_line、write_report | 运行环境自检：把技术状态翻译成普通用户能看懂的中文结论。 |
-| `app/core/error_log.py` | 115 | 核心服务层 | — | configure、_auto_log_path、_append_line、note_swallowed、recent、counts、summary、clear | 受控异常记录（v6.3.2 异常治理）。 |
+| `app/core/error_log.py` | 117 | 核心服务层 | — | configure、_auto_log_path、_append_line、note_swallowed、recent、counts、summary、clear | 受控异常记录（v6.3.2 异常治理）。 |
 | `app/core/estimate.py` | 147 | 核心服务层 | — | _boost_for、_tile_ms、_restore_ms、snapshot、per_face_seconds、video_estimate、format_seconds、video_hint… | 换脸/修复任务的耗时估算：给视频任务一个"画质档 → 预计耗时"的量级参考。 |
 | `app/core/face_parsing.py` | 441 | 核心服务层 | — | release_session、model_path、status、_get_session、_run_bisenet、_default_landmarks、_fill_ellipse、_heuristic_labels… | 人脸解析（Face Parsing）：BiSeNet ONNX + 启发式分区兜底（v6.1）。 |
 | `app/core/faces.py` | 654 | 核心服务层 | FaceBox、FaceDetector、TrackedFace、TrackedDetector | _nms、_descriptor、_hist_sim、_iou、_save_face_crop、_crop_padded、headshot、save_headshot… | 人脸检测与人物聚类。 |
@@ -56,18 +56,18 @@
 | `app/core/health.py` | 167 | 核心服务层 | _MEMORYSTATUSEX | _memory、_cpu_percent、snapshot、short_text、log、latest | 运行健康度：CPU/内存/显存、模型、队列、缓存、磁盘、输出完整性。 |
 | `app/core/help_doc.py` | 29 | 核心服务层 | — | manual_path、open_manual | 本地功能说明书：离线 HTML 的定位与打开。 |
 | `app/core/identity.py` | 121 | 核心服务层 | IdentityEvidence | face_pose、alignment_error、assess_identity | 身份校验的多因子证据，不把单一余弦阈值当成“换脸失败”判决。 |
-| `app/core/illumination_match.py` | 285 | 核心服务层 | — | _clamp、_to_lab、_from_lab、_weights、_wstats、_delta_e、enabled、_strength… | 人脸颜色与光照匹配（v6.1）。 |
-| `app/core/image_ai.py` | 987 | 核心服务层 | ApiImageAI | api_types、local_types、get_api、get_local、api_key_setting、clean_api_key、api_key_problem、_dict_setting… | 作图 AI 选择列表：API 接口类型 + 本地部署类型（v6.0.1，v6.2.3 新增 YL4API）。 |
-| `app/core/job_scheduler.py` | 678 | 核心服务层 | JobScheduler | _clamp_concurrent、release_threshold_mb、should_release_sessions、maybe_release_engine | 统一任务队列：严格单任务串行，资源不足时排队，不并发。 |
-| `app/core/jobs.py` | 566 | 核心服务层 | Job、JobOptions、_Worker | _now、_get_engine、_prepare_source、write_sidecar | 本地处理任务队列：图片导出 / 视频导出，带进度、取消与结果记录。 |
+| `app/core/illumination_match.py` | 300 | 核心服务层 | — | _clamp、_to_lab、_from_lab、_weights、_wstats、_delta_e、enabled、_strength… | 人脸颜色与光照匹配（v6.1）。 |
+| `app/core/image_ai.py` | 988 | 核心服务层 | ApiImageAI | api_types、local_types、get_api、get_local、api_key_setting、clean_api_key、api_key_problem、_dict_setting… | 作图 AI 选择列表：API 接口类型 + 本地部署类型（v6.0.1，v6.2.3 新增 YL4API）。 |
+| `app/core/job_scheduler.py` | 723 | 核心服务层 | JobScheduler | _clamp_concurrent、release_threshold_mb、should_release_sessions、maybe_release_engine | 统一任务队列：严格单任务串行，资源不足时排队，不并发。 |
+| `app/core/jobs.py` | 587 | 核心服务层 | Job、JobOptions、_Worker | _now、_get_engine、_prepare_source、write_sidecar | 本地处理任务队列：图片导出 / 视频导出，带进度、取消与结果记录。 |
 | `app/core/landmarker.py` | 320 | 核心服务层 | — | _clamp、_empty_blendshapes、_get_impl、reset、status、_label、pose_from_five、_pose_from_mesh… | 人脸关键点与姿态分析（v6.1）。 |
 | `app/core/licensing.py` | 425 | 核心服务层 | LicenseError | mark_session_verified、session_verified、_totp_secret、totp_secret_base32、_hotp、normalize_totp、verify_totp、current_totp… | 完全离线的安装门禁与永久授权。 |
 | `app/core/live_optimizer.py` | 166 | 核心服务层 | LiveMetrics、LiveTuning、LiveOptimizer | measure、recommend | 实时画面自动优化：把"看得见的画面问题"变成可执行的参数调整。 |
 | `app/core/media.py` | 331 | 核心服务层 | MediaWriteError、MediaInfo、FrameReader | imread_unicode、imwrite_unicode、write_image_verified、verify_image_file、is_image、is_video、probe、make_thumbnail… | 媒体探测、缩略图与帧读取（全部本地处理，无网络依赖）。 |
-| `app/core/model_download.py` | 372 | 核心服务层 | GenerationModel | catalog、get、model_dir、manifest_path、_sha256_file、_sync_flag、verify、is_installed… | 本地生成型模型（FLUX / Wan）一键下载与校验（v6.0.0）。 |
-| `app/core/model_install.py` | 241 | 核心服务层 | — | download、_emit、verify_bundled_detection、verify_bundled_swap、verify_bundled_restore、install_detection、install_swap、install_restore… | 随包人脸模型的校验与构建期下载。 |
-| `app/core/model_manager.py` | 785 | 核心服务层 | RuntimeConfig、ModelError、ModelManager | _auto_intra_threads、build_session_options、runtime_from_settings、_ensure_ort、_portable_rel、_resolve、_now | 模型版本清单与热更换。 |
-| `app/core/model_service.py` | 380 | 核心服务层 | ModelRecord、ModelService | _inside_models | 统一模型服务（v6.3.0 §5.4）：所有模块只通过这里查询/安装/校验/切换模型。 |
+| `app/core/model_download.py` | 491 | 核心服务层 | GenerationModel | catalog、get、model_dir、manifest_path、_sha256_file、_sync_flag、verify、is_installed… | 本地生成型模型（FLUX / Wan）一键下载与校验（v6.0.0）。 |
+| `app/core/model_install.py` | 277 | 核心服务层 | — | download、_emit、verify_bundled_detection、verify_bundled_swap、verify_bundled_restore、install_detection、install_swap、install_restore… | 随包人脸模型的校验与构建期下载。 |
+| `app/core/model_manager.py` | 847 | 核心服务层 | RuntimeConfig、ModelError、ModelManager | _auto_intra_threads、build_session_options、runtime_from_settings、_ensure_ort、_portable_rel、_resolve、_now | 模型版本清单与热更换。 |
+| `app/core/model_service.py` | 415 | 核心服务层 | ModelRecord、ModelService | _inside_models | 统一模型服务（v6.3.0 §5.4）：所有模块只通过这里查询/安装/校验/切换模型。 |
 | `app/core/model_specs.py` | 43 | 核心服务层 | — | _entry_family、_active_name、active_swap_spec、active_restore_spec | 解析"当前实际生效"的模型规格（单一事实来源）。 |
 | `app/core/models.py` | 429 | 核心服务层 | ModelItem | item_by_key、_active_path、_license_manifest_source、license_manifest、license_info、license_status、commercial_allowed、model_block_reason… | 模型清单与安装状态：所有界面只读取这里的中文状态，不暴露路径细节给普通用户。 |
 | `app/core/motion_blur.py` | 66 | 核心服务层 | — | _sharp、flow_consistency、classify | 全局 vs 主体运动模糊分类：背景清晰度、脸区清晰度、稀疏光流一致性。 |
@@ -75,23 +75,23 @@
 | `app/core/occlusion.py` | 152 | 核心服务层 | — | skin_mask、_local_frame、_poly、_ratio、regions、lower_face_polygon、cheek_polygon、analyze_face… | 轻量遮挡估计：肤色掩膜 + 五点关键点，不引入新的重型模型。 |
 | `app/core/paths.py` | 179 | 核心服务层 | — | _source_root、_frozen_root、_resolve_app_root、resource_path、display_text、ensure_dirs、sha256_file、_vendor_hash_map… | 全局路径与版本定义。 |
 | `app/core/performance_monitor.py` | 402 | 核心服务层 | _FILETIME、_ResourceProbe、ProcessingMode、FrameMetric、PerformanceMonitor | _filetime_seconds、_percentile、_stage_summary | 帧级性能监控：只记录，不阻塞推理线程。 |
-| `app/core/project.py` | 351 | 核心服务层 | Scene、Project | now_str、new_id、default_params、merge_params、version_folder、create_project、load_project、backup_project | 项目 / 场景数据模型与磁盘持久化。 |
+| `app/core/project.py` | 381 | 核心服务层 | Scene、Project | now_str、new_id、default_params、merge_params、version_folder、create_project、load_project、backup_project | 项目 / 场景数据模型与磁盘持久化。 |
 | `app/core/quality_assessment.py` | 494 | 核心服务层 | — | clamp01、laplacian_var、sharpness_score、exposure_metrics、blend_edge_metrics、seam_metrics、color_consistency、pose_metrics… | 多维度质量评估与五阶段质量报告（v6.1）。 |
 | `app/core/quality_expression.py` | 85 | 核心服务层 | — | _dist、_patch_stats、metrics、compare | 轻量表情一致性：只用 YuNet 五点关键点 + 眼/嘴局部纹理，不引入新模型。 |
-| `app/core/realtime.py` | 1104 | 核心服务层 | RedetectState、TemporalFuser、LiveSwapper、VirtualCamera、FrameStats | _appearance_similarity、_tracking_key_every、_resize、_obs_installed | 实时换脸与虚拟摄像头输出。 |
+| `app/core/realtime.py` | 1110 | 核心服务层 | RedetectState、TemporalFuser、LiveSwapper、VirtualCamera、FrameStats | _appearance_similarity、_tracking_key_every、_resize、_obs_installed | 实时换脸与虚拟摄像头输出。 |
 | `app/core/resources.py` | 366 | 核心服务层 | _MEMORYSTATUSEX、VramMonitor | available_mb、video_need_mb、check_capacity、_mb、parse_nvidia_smi、_smi_path、_smi_candidates、_run_smi… | 运行资源预检：任务开始前判断可用内存/显存是否够，避免跑到一半被系统杀掉。 |
 | `app/core/restore_models.py` | 108 | 核心服务层 | RestoreModelSpec | get、_match_by_name、spec_for、supported_keys | 人脸修复（增强）模型族规格。 |
 | `app/core/result_log.py` | 84 | 核心服务层 | — | new_task_id、_sanitize、log_stage、read_stages | AI 合成结果链路诊断日志（v6.3.2.1）。 |
 | `app/core/sam2_segmenter.py` | 198 | 核心服务层 | — | model_path、available、status、_get_session、_ellipse_mask、_grabcut_mask、_sam2_mask、segment_person | SAM 2 图像分割集成（v6.1，可选）+ GrabCut 降级。 |
 | `app/core/scene_change.py` | 43 | 核心服务层 | SceneChangeDetector | — | 场景切换检测：基于灰度图下采样帧差，检测视频场景突变。 |
 | `app/core/scheduler.py` | 395 | 核心服务层 | Decision、SchedulePlan | _num、_setting、_bool、_illumination_cap、illumination_decision、parsing_needed、decide | 智能工具调度（v6.1）：按素材条件决定是否调用增强模块。 |
-| `app/core/secret_store.py` | 124 | 核心服务层 | SecretError、_DATA_BLOB | _blob、_dpapi、protect、unprotect、masked、is_encrypted、safe_unprotect、clear… | 敏感配置存储：Windows 用 DPAPI 加密，避免 API Key 明文落盘。 |
+| `app/core/secret_store.py` | 127 | 核心服务层 | SecretError、_DATA_BLOB | _blob、_dpapi、protect、unprotect、masked、is_encrypted、safe_unprotect、clear… | 敏感配置存储：Windows 用 DPAPI 加密，避免 API Key 明文落盘。 |
 | `app/core/settings.py` | 514 | 核心服务层 | AppSettings | _default_ort_threads、_portable_value、migrate_portable_paths、migrate_legacy_provider、migrate_v621_defaults、migrate_api_type_defaults | 应用级设置（与项目无关的全局配置）。 |
 | `app/core/subprocess_win.py` | 62 | 核心服务层 | — | run、Popen | Windows 子进程包装器：统一静默创建（不闪控制台窗口）。 |
-| `app/core/support.py` | 352 | 核心服务层 | — | _rotate、_sanitize、log、write_crash、friendly_error、show_error、qt_critical_pending、_open_logs… | 统一日志与异常提示：技术细节写进日志，界面上只给普通用户看得懂的话。 |
+| `app/core/support.py` | 353 | 核心服务层 | — | _rotate、_sanitize、log、write_crash、friendly_error、show_error、qt_critical_pending、_open_logs… | 统一日志与异常提示：技术细节写进日志，界面上只给普通用户看得懂的话。 |
 | `app/core/swap.py` | 1427 | 核心服务层 | EngineStatus、DetectedFace、SourceFace、SwapEngine | _ensure_runtime、_get_tile_pool、_template_points、_dst_points、_pixel_boost、_implode_tiles、_explode_tiles、_postprocess_restore… | 换脸推理引擎：人脸对齐 → 特征提取 → 换脸 → 融合贴回 → 可选修复。 |
 | `app/core/swap_models.py` | 140 | 核心服务层 | SwapModelSpec | _spec、get、_match_by_name、spec_for、supported_keys | 换脸模型族规格：决定裁剪模板、单块推理尺寸、归一化与来源输入形式。 |
-| `app/core/task_state.py` | 149 | 核心服务层 | JobStateStore | _json_safe、options_to_dict、options_from_dict、job_to_record、job_from_record | 任务队列持久化：只保存可序列化的任务描述，不保存引擎会话/线程。 |
+| `app/core/task_state.py` | 210 | 核心服务层 | JobStateStore | _json_safe、options_to_dict、options_from_dict、job_to_record、job_from_record | 任务队列持久化：只保存可序列化的任务描述，不保存引擎会话/线程。 |
 | `app/core/task_status.py` | 121 | 核心服务层 | — | normalize、from_stage、key_of、is_active、is_pending、is_terminal、is_retryable、is_cancellable… | 统一任务状态定义（v6.3.0 §5.6）。 |
 | `app/core/temporal_smoothing.py` | 130 | 核心服务层 | FaceSmoother、MultiFaceSmoother | — | 人脸关键点与检测框时域平滑：消除帧间抖动，避免换脸位置跳变。 |
 | `app/core/tracking.py` | 837 | 核心服务层 | FailureReason、TrackingState、TrackingConfig、Track、TrackingUpdate、TrackingStateMachine | _iou、_center_dist、_landmark、_shape_distance、_box_center、_predict_box | 实时人脸跟踪状态机（v6.3.0 引入，v6.3.1 增强恢复与可观测性）。 |
@@ -101,33 +101,33 @@
 | `app/engines/__init__.py` | 2 | 引擎层 | — | — | 专业引擎插件层。 |
 | `app/engines/base.py` | 148 | 引擎层 | EngineSpec、EngineError、Engine、FuncEngine | — | 专业引擎插件层：所有能力的统一接口。 |
 | `app/engines/external.py` | 241 | 引擎层 | ExternalEngine | _sha256_file、_resolve_command、load_external_plugins | 外部插件接口：用户自行取得授权的引擎可以按配置注册，不改核心代码。 |
-| `app/engines/registry.py` | 972 | 引擎层 | — | engine、_use_version、_detect_ready、_detect、_embed_ready、_embed、_swap_ready、_swap… | 内置引擎插件注册表：把人脸检测、识别、合成、修复、追踪、融合、质评统一成插件。 |
+| `app/engines/registry.py` | 995 | 引擎层 | — | engine、_use_version、_detect_ready、_detect、_embed_ready、_embed、_swap_ready、_swap… | 内置引擎插件注册表：把人脸检测、识别、合成、修复、追踪、融合、质评统一成插件。 |
 | `app/main.py` | 375 | 其他 | — | shot_mode_enabled、_activate_main_window、_handle_instance_socket、_serve_single_instance、_notify_existing_instance、_acquire_single_instance、_release_single_instance、main | 程序入口：夜灵 AI Face Studio。 |
 | `app/pipeline/__init__.py` | 5 | 流水线层 | — | — | 流水线与台账：控制层自己的执行骨架，不交给大模型自由编排。 |
 | `app/pipeline/ledger.py` | 151 | 流水线层 | Ledger | _quality_number | 任务台账：把流水线每一步的输入、输出、状态、耗时、失败原因落盘。 |
 | `app/pipeline/quality_loop.py` | 245 | 流水线层 | RepairStrategy、QualityBudget、QualityStep、QualityLoopResult | default_score、run_quality_loop | 质量评估与自动优化的闭环控制（v6.3.0 §5.5）。 |
 | `app/pipeline/shot_plan.py` | 372 | 流水线层 | Shot、ShotPlan | _now | 多镜头任务管理（v6.3.0 §5.3）：把视频拆成镜头并逐镜头追踪状态。 |
-| `app/pipeline/video_task.py` | 522 | 流水线层 | SegmentState、VideoTaskState | _now、cleanup、cleanup_segments | 视频任务状态模型（v6.3.0）：分段、断点续跑、输出校验与返工记录。 |
+| `app/pipeline/video_task.py` | 529 | 流水线层 | SegmentState、VideoTaskState | _now、cleanup、cleanup_segments | 视频任务状态模型（v6.3.0）：分段、断点续跑、输出校验与返工记录。 |
 | `app/ui/__init__.py` | 2 | UI 层 | — | — | — |
 | `app/ui/activation_dialog.py` | 331 | UI 层 | ActivationDialog | format_lock、ensure_licensed | 主程序启动授权窗口：永久激活码或 TOTP 临时进入。 |
-| `app/ui/ai_page.py` | 2286 | UI 层 | _DiagWorker、_Worker、_PreviewWorker、_OptWorker、_ResumeWorker、_AiJobAdapter… | apply_restore_constraint | AI 一键处理页：用户只做两件事——上传素材、写一句话。 |
+| `app/ui/ai_page.py` | 2302 | UI 层 | _DiagWorker、_Worker、_PreviewWorker、_OptWorker、_ResumeWorker、_AiJobAdapter… | apply_restore_constraint | AI 一键处理页：用户只做两件事——上传素材、写一句话。 |
 | `app/ui/api_activation.py` | 279 | UI 层 | ApiActivateWorker、ApiActivateDialog、ApiEndpointDialog | run_api_activation、open_endpoint_dialog | API 密钥验证 / 激活 / 端点设置（v6.0.1）。 |
-| `app/ui/ar_page.py` | 885 | UI 层 | _AnalyzeWorker、_RunWorker、_OptimizeWorker、ArPage | — | AR 手动合成：左上是来源、左下是目标，右上是预览、右下是输出进度。 |
-| `app/ui/camera_page.py` | 1220 | UI 层 | _SourceLoader、_DeviceScanWorker、_LiveAdviceWorker、_FrameGrabber、CameraPage | _is_solid_placeholder | 实时摄像头页面：采集 → 实时检测 → 实时换脸 → 内置虚拟摄像头输出。 |
+| `app/ui/ar_page.py` | 961 | UI 层 | _AnalyzeWorker、_RunWorker、_OptimizeWorker、ArPage | — | AR 手动合成：左上是来源、左下是目标，右上是预览、右下是输出进度。 |
+| `app/ui/camera_page.py` | 1255 | UI 层 | _SourceLoader、_DeviceScanWorker、_LiveAdviceWorker、_FrameGrabber、CameraPage | _is_solid_placeholder | 实时摄像头页面：采集 → 实时检测 → 实时换脸 → 内置虚拟摄像头输出。 |
 | `app/ui/common.py` | 764 | UI 层 | ElidedLabel、Card、DropCard、Pill、StatTile、CollapsibleGroup… | label、hline、thumbnail_pixmap、thumbnail_contain、field_pair、field_grid | 通用界面控件：卡片、折叠参数组、参数行、徽标、空状态、素材卡片。 |
 | `app/ui/hubs.py` | 63 | UI 层 | _HubPage、WorkbenchPage、ResultsPage | — | 两大产品入口：智能合成工作台、成果与场景。 |
 | `app/ui/inspector.py` | 418 | UI 层 | TextRow、Inspector | — | 右侧参数中心：六组可折叠参数，全部写回当前场景。 |
 | `app/ui/layout_tokens.py` | 176 | UI 层 | — | density_for_height、density_metrics、thumb_size、rail_width、right_width、nav_text | 界面排版令牌：间距、字号、区域尺寸统一在这里定义，QSS 与各页面共用。 |
-| `app/ui/main_window.py` | 2002 | UI 层 | _HealthWorker、_PrewarmWorker、MainWindow | compute_default_geometry | 主窗口：顶部工具栏 / 左侧导航 / 中央工作区 / 右侧参数 / 底部时间线与任务 / 状态栏。 |
+| `app/ui/main_window.py` | 2042 | UI 层 | _HealthWorker、_PrewarmWorker、MainWindow | compute_default_geometry | 主窗口：顶部工具栏 / 左侧导航 / 中央工作区 / 右侧参数 / 底部时间线与任务 / 状态栏。 |
 | `app/ui/media_view.py` | 1339 | UI 层 | CanvasBox、FrameCanvas、BeforeAfterCanvas、CompareCanvas、PreviewArea | stage_dims、stage_fit、stage_size_label、stage_rect、compose_stage_frame、bgr_to_qimage、kind_cn、fmt_time | 中央预览区：输入素材 / 合成预览 / 最终输出 / 原始对比 四个视图 + 播放控制。 |
-| `app/ui/model_center.py` | 665 | UI 层 | _TestWorker、_PullWorker、_StatusWorker、ModelCenterDialog | — | 模型中心（v6.0.0）。 |
+| `app/ui/model_center.py` | 666 | UI 层 | _TestWorker、_PullWorker、_StatusWorker、ModelCenterDialog | — | 模型中心（v6.0.0）。 |
 | `app/ui/model_download_dialog.py` | 255 | UI 层 | _DownloadWorker、LocalModelDownloadDialog、AnalysisInstallWorker、AnalysisInstallDialog | start_local_model_download、start_analysis_install | 本地 YL 模型（FLUX / Wan）一键下载进度对话框（v6.0.0）。 |
 | `app/ui/pages.py` | 948 | UI 层 | PageHeader、AdaptiveGrid、_CenterHost、ColumnSwitcher、BasePage、FitPage… | clear_layout、page_header、scroll_host | 左侧工作台各页面：概览 / 场景 / 来源 / 目标 / 人物。 |
-| `app/ui/pages_extra.py` | 2590 | UI 层 | WorkspacePage、TasksPage、OutputsPage、SettingsPage、_CacheScanWorker、_ModelWorker… | — | 工作区 / 摄像头 / 任务 / 输出 / 设置 页面。 |
+| `app/ui/pages_extra.py` | 2615 | UI 层 | WorkspacePage、TasksPage、OutputsPage、SettingsPage、_CacheScanWorker、_ModelWorker… | — | 工作区 / 摄像头 / 任务 / 输出 / 设置 页面。 |
 | `app/ui/studio.py` | 297 | UI 层 | StudioActionBar、StagePanel、StudioShell | rail_host | 工作台页面外壳：左输入栏 + 中央主舞台 + 固定操作条。 |
 | `app/ui/theme.py` | 543 | UI 层 | — | ensure_font、base_font、toast、_delete_quietly、nav_icon、apply_theme | 深色专业工作站配色与全局 QSS。 |
 | `app/ui/timeline.py` | 204 | UI 层 | TimelineWidget | — | 底部多轨道时间线：来源 / 目标 / 人脸映射 / 处理区间 / 预览 / 输出。 |
-| `app/ui/workbench_panel.py` | 964 | UI 层 | WorkbenchPanel | — | AI 工作台面板（v6.3.2）：把 ``ai.workbench.Workbench`` 真正接到界面上。 |
+| `app/ui/workbench_panel.py` | 1037 | UI 层 | WorkbenchPanel | — | AI 工作台面板（v6.3.2）：把 ``ai.workbench.Workbench`` 真正接到界面上。 |
 | `tools/__init__.py` | 2 | 工具脚本 / 自测 | — | — | — |
 | `tools/_bench_infer_tmp.py` | 28 | 工具脚本 / 自测 | — | bench | — |
 | `tools/_smoke_layout.py` | 39 | 工具脚本 / 自测 | — | — | — |
@@ -190,11 +190,11 @@
 | `tools/selftest_temporal.py` | 87 | 工具脚本 / 自测 | — | _lm、main | 时域平滑测试：静止人脸抖动抑制、低置信度更强平滑、reset/丢失清理。 |
 | `tools/selftest_tracking.py` | 217 | 工具脚本 / 自测 | — | check、finish、write_clip、build_200、count_frames、verify_200、main | 问题 5 专项自检：关键帧检测+光流跟踪、20 帧微片、按帧区间续跑。 |
 | `tools/selftest_ui_layout_v2.py` | 154 | 工具脚本 / 自测 | — | check、main | 工作台布局 v5.2.0 自检：主舞台尺寸、左栏宽度、断点与播放条收放。 |
-| `tools/selftest_ui_new.py` | 249 | 工具脚本 / 自测 | — | check、main、_stub_message_boxes | v6.0.0 界面控件自测：六大主入口、AI 5 窗口、AR 3 窗口、设置页卡片与模型中心。 |
+| `tools/selftest_ui_new.py` | 252 | 工具脚本 / 自测 | — | check、main、_stub_message_boxes | v6.0.0 界面控件自测：六大主入口、AI 5 窗口、AR 3 窗口、设置页卡片与模型中心。 |
 | `tools/selftest_v61.py` | 373 | 工具脚本 / 自测 | Check | imread、main | v6.1 质量增强模块自检：关键点/解析/光照匹配/质量报告/智能调度/超分/分割/台账/实时跟踪。 |
 | `tools/selftest_v621.py` | 389 | 工具脚本 / 自测 | Check | imread、_with_settings、main | v6.2.1 优化自检：默认值/迁移、调度阈值、修复模型选择、实时条件触发、UI 与资源释放。 |
 | `tools/selftest_v623.py` | 274 | 工具脚本 / 自测 | Handler | check、core_checks、ui_checks、main | v6.2.3 自检：YL4API（Alibaba MaaS）+ 作图 AI 密钥激活根因修复 + 7 个选项。 |
-| `tools/selftest_v625.py` | 275 | 工具脚本 / 自测 | — | check、spin、_mime、_drag_enter、_drop、main、_stub_message_boxes | v6.2.5 自检：拖拽上传、Before/After 滑动对比、SVG 导航图标、设置页签、授权窗与安装器文案。 |
+| `tools/selftest_v625.py` | 280 | 工具脚本 / 自测 | — | check、spin、_mime、_drag_enter、_drop、main、_stub_message_boxes | v6.2.5 自检：拖拽上传、Before/After 滑动对比、SVG 导航图标、设置页签、授权窗与安装器文案。 |
 | `tools/selftest_vcam.py` | 84 | 工具脚本 / 自测 | — | main | 内置虚拟摄像头端到端自检：写入共享内存 → 用 DirectShow 当普通摄像头读回。 |
 | `tools/selftest_vcam_app.py` | 96 | 工具脚本 / 自测 | — | main | 按程序真实调用路径验证虚拟摄像头：VirtualCamera.start → send → 用摄像头读回比对。 |
 | `tools/selftest_video_ai.py` | 105 | 工具脚本 / 自测 | — | check、make_clip、readback、main | 视频链路自检：素材分析 → 可读方案 → 用户确认后执行 → 质评与成片自检。 |
@@ -209,26 +209,30 @@
 | `tools/static_check.py` | 256 | 工具脚本 / 自测 | — | iter_py_files、_module_for、_local_target_exists、check_file、run、write_report、main | 静态检查（v6.3.0 引入，v6.3.1 增强）：语法 / 本地导入 / 重复定义 / 危险写法 / 敏感信息 / 吞异常。 |
 | `tools/test_runner.py` | 631 | 工具脚本 / 自测 | Entry | _e、_models_present、_vcam_present、_gpu_present、_camera_present、_network_allowed、_demo_present、_project_present… | HCSP 统一测试入口（v6.3.0 引入，v6.3.1 增强隔离/分级/分类）。 |
 | `tools/tests/__init__.py` | 2 | 单元测试 | — | — | HCSP 单元测试包（v6.3.0 统一测试入口 ``python -m tools.test_runner`` 使用）。 |
-| `tools/tests/test_ai_workbench.py` | 319 | 单元测试 | FakeGenerative、RecordingExecutor、WorkbenchTest | ref_analyzer、target_analyzer、build | AI 工作台流程测试（v6.3.1）。 |
-| `tools/tests/test_camera_lifecycle.py` | 323 | 单元测试 | FakeCapture、FakeEngine、FakeMainWindow、CameraLifecycleTest | — | 摄像头生命周期代码级测试（mock 设备，不使用真实摄像头）。 |
+| `tools/tests/test_ai_workbench.py` | 360 | 单元测试 | FakeGenerative、RecordingExecutor、WorkbenchTest | make_output、ref_analyzer、target_analyzer、build | AI 工作台流程测试（v6.3.1）。 |
+| `tools/tests/test_camera_lifecycle.py` | 344 | 单元测试 | FakeCapture、FakeEngine、FakeMainWindow、CameraLifecycleTest | — | 摄像头生命周期代码级测试（mock 设备，不使用真实摄像头）。 |
 | `tools/tests/test_generative.py` | 114 | 单元测试 | FakeGenerative、GenerativeServiceTest | — | 生成式服务接口测试（v6.3.0 §5.3）。 |
-| `tools/tests/test_image_ai_api.py` | 293 | 单元测试 | _MockResponse、ApiConfigTest | _patch_urlopen | 作图 AI API 连接与生成测试。 |
-| `tools/tests/test_llama_cpp_download.py` | 335 | 单元测试 | _MockResponse、PullModelTest、VerifyTest、LlamaCppAvailabilityTest | _make_gguf_file、_make_html_error、_sha256_of | Qwen3-VL-2B 模型下载与校验测试。 |
-| `tools/tests/test_llama_runtime_status.py` | 501 | 单元测试 | _MockResponse、_FakeProc、_Base、RuntimeTest、ModelStatusTest、ServiceTest… | _sha、_gguf_bytes | 基础分析 AI 运行时/模型/视觉推理状态回归测试（v6.3.2.1，CPU-only）。 |
+| `tools/tests/test_image_ai_api.py` | 313 | 单元测试 | _MockResponse、ApiConfigTest | _patch_urlopen、_result、call_count_update | 作图 AI API 连接与生成测试。 |
+| `tools/tests/test_installer_safety.py` | 114 | 单元测试 | InstallerSafetyTest | _load_build_release | 安装载荷拷贝安全测试；仅使用临时目录，不运行安装/卸载。 |
+| `tools/tests/test_llama_cpp_download.py` | 343 | 单元测试 | _MockResponse、PullModelTest、VerifyTest、LlamaCppAvailabilityTest | _make_gguf_file、_make_html_error、_sha256_of | Qwen3-VL-2B 模型下载与校验测试。 |
+| `tools/tests/test_llama_runtime_status.py` | 556 | 单元测试 | _MockResponse、_FakeProc、_Base、RuntimeTest、ModelStatusTest、ServiceTest… | _sha、_gguf_bytes | 基础分析 AI 运行时/模型/视觉推理状态回归测试（v6.3.2.1，CPU-only）。 |
+| `tools/tests/test_model_install_download.py` | 80 | 单元测试 | Response、ModelInstallDownloadTest | — | 构建期随包模型下载器续传测试；全程使用 fake response 和临时目录。 |
+| `tools/tests/test_model_manager_safety.py` | 86 | 单元测试 | ModelManagerSafetyTest | — | 模型版本清单路径与损坏恢复测试；仅使用隔离临时目录。 |
 | `tools/tests/test_model_service.py` | 118 | 单元测试 | ModelServiceTest | — | 统一模型服务测试（v6.3.0 §5.4）。 |
+| `tools/tests/test_persistence_safety.py` | 132 | 单元测试 | ProjectPersistenceSafetyTest、CacheCleanupSafetyTest、ResumeArtifactPathSafetyTest | — | 项目与缓存清理边界的本地临时目录测试；不触碰用户项目或缓存。 |
 | `tools/tests/test_quality_loop.py` | 194 | 单元测试 | QualityLoopTest、AgentOptimizeTest | img | 质量闭环与 Agent 规则优化测试（v6.3.0 §5.5）。 |
-| `tools/tests/test_realtime_liveswapper.py` | 318 | 单元测试 | ScriptedTracker、FakeEngine、LiveSwapperIntegrationTest | make_frame、face、build_swapper、_preview_filled | LiveSwapper 实时接入测试（v6.3.1）。 |
+| `tools/tests/test_realtime_liveswapper.py` | 324 | 单元测试 | ScriptedTracker、FakeEngine、LiveSwapperIntegrationTest | make_frame、face、build_swapper、_preview_filled | LiveSwapper 实时接入测试（v6.3.1）。 |
 | `tools/tests/test_realtime_queue_perf.py` | 218 | 单元测试 | ScriptedTracker、FakeEngine、RealtimeQueuePerfTest | make_frame、face、build_swapper | 实时帧队列统计与性能记录测试（v6.3.2.1 任务五 / 任务九）。 |
 | `tools/tests/test_redetect_state_machine.py` | 365 | 单元测试 | _DetectedFace、FullDetectTracker、FakeEngine、RedetectStateMachineTest | make_frame、face、build_swapper | 实时重新检测状态机与合成恢复链路测试（v6.3.2.1 第四阶段）。 |
-| `tools/tests/test_security.py` | 148 | 单元测试 | SecretRedactionTest、ModelVerifyAndPathGuardTest、SubprocessAndStaticCheckTest | — | 安全与数据完整性测试（v6.3.1）。 |
+| `tools/tests/test_security.py` | 247 | 单元测试 | SecretRedactionTest、ModelVerifyAndPathGuardTest、SubprocessAndStaticCheckTest | — | 安全与数据完整性测试（v6.3.1）。 |
 | `tools/tests/test_shot_plan.py` | 214 | 单元测试 | ShotPlanTest、AssistantShotSyncTest | segments | 多镜头任务管理测试（v6.3.0 §5.3）。 |
-| `tools/tests/test_synthesis_result_display.py` | 287 | 单元测试 | _MediaTest、_QtBase、PreviewDisplayTest、WorkerResultTest | _image | 合成结果写入/回传/预览显示链路回归测试（v6.3.2.1，CPU-only）。 |
-| `tools/tests/test_task_manager.py` | 219 | 单元测试 | FakeWorker、TaskStatusTest、SchedulerOrderTest | wait | 统一任务管理测试（v6.3.0 §5.6）。 |
+| `tools/tests/test_synthesis_result_display.py` | 281 | 单元测试 | _MediaTest、_QtBase、PreviewDisplayTest、WorkerResultTest | _image | 合成结果写入/回传/预览显示链路回归测试（v6.3.2.1，CPU-only）。 |
+| `tools/tests/test_task_manager.py` | 248 | 单元测试 | FakeWorker、TaskStatusTest、TaskStateFailureTest、SchedulerOrderTest | wait | 统一任务管理测试（v6.3.0 §5.6）。 |
 | `tools/tests/test_task_ui.py` | 214 | 单元测试 | FakeWorker、FakeMainWindow、TasksPageTest | wait | 统一任务管理界面测试（v6.3.1，离屏 Qt）。 |
 | `tools/tests/test_tracking_fsm.py` | 337 | 单元测试 | TrackingStateMachineTest | face、machine | 实时跟踪状态机单元测试（纯逻辑，不需要模型 / 摄像头 / GPU）。 |
-| `tools/tests/test_video_task.py` | 341 | 单元测试 | VideoTaskStateTest、VideoPipelineTest | make_clip | 视频任务状态模型与分段流水线测试（v6.3.0 §5.2）。 |
-| `tools/tests/test_virtual_camera.py` | 293 | 单元测试 | MockK32、MockKernel32、ObsSharedCamTest、VirtualCameraTest | make_bgr_frame | 内置虚拟摄像头（ObsSharedCam / VirtualCamera）代码级测试。 |
-| `tools/tests/test_workbench_flow.py` | 733 | 单元测试 | FakeExecutor、FakeGenerative、WorkbenchTestBase、ProjectManagementTest、MaterialGovernanceTest、MultiShotAndDeliveryTest… | make_clip、make_image、fake_ref_analyzer、fake_target_analyzer | AI 工作台闭环与异常治理测试（v6.3.2）。 |
+| `tools/tests/test_video_task.py` | 450 | 单元测试 | VideoTaskStateTest、VideoPipelineTest | make_clip | 视频任务状态模型与分段流水线测试（v6.3.0 §5.2）。 |
+| `tools/tests/test_virtual_camera.py` | 297 | 单元测试 | MockK32、MockKernel32、ObsSharedCamTest、VirtualCameraTest | make_bgr_frame | 内置虚拟摄像头（ObsSharedCam / VirtualCamera）代码级测试。 |
+| `tools/tests/test_workbench_flow.py` | 740 | 单元测试 | FakeExecutor、FakeGenerative、WorkbenchTestBase、ProjectManagementTest、MaterialGovernanceTest、MultiShotAndDeliveryTest… | make_clip、make_image、fake_ref_analyzer、fake_target_analyzer | AI 工作台闭环与异常治理测试（v6.3.2）。 |
 | `tools/tests/test_workbench_ui.py` | 321 | 单元测试 | WorkbenchUITestBase、WorkbenchModeAndFlowTest、ProjectAndTaskUIControlTest | spin、wait_until | AI 工作台界面与编排层集成测试（v6.3.2）。 |
 | `tools/verification/_probe_ar_preview.py` | 61 | 验收/探针脚本 | DummyMW | main | 临时探针：离屏验证 AR 视频预览循环是否真的在推进帧。 |
 | `tools/verification/_probe_cache_clean.py` | 62 | 验收/探针脚本 | — | main | 临时探针：中间产物清理的时间语义与保留规则。 |
@@ -248,10 +252,10 @@
 | `tools/verification/legacy/selftest_cloud_models.py` | 302 | 验收/探针脚本 | _Handler、_NoModelsHandler、_FakePageAI、_FakeMW、_QuietBox | check、_serve、_wait、main | 云端外接模型自检：填好 API 地址+密钥后，是否自动列出可选模型。 |
 | `tools/verify_bundled_assets.py` | 203 | 工具脚本 / 自测 | — | check、_sha、check_models、check_tools、check_packaging、check_runtime_policy、main | 发布前自检：确认“除 Ollama 与 Ollama 大模型外，全部随包内置”。 |
 | `tools/verify_reports.py` | 132 | 工具脚本 / 自测 | — | _parse_facts、_actual_facts、check、main | 报告一致性门禁（v6.3.1）。 |
-| `tools/verify_versions.py` | 87 | 工具脚本 / 自测 | — | _version、check、main | 版本一致性门禁（v6.3.0）：APP_VERSION / version_*.txt / 功能说明书必须一致。 |
-| `installer/app_installer.py` | 1104 | 安装/卸载器 | InstallerUI | _focus_existing_installer、_acquire_single_instance、payload_dir、default_target、_known_folder、desktop_dir、start_menu_dir、_shortcut… | 夜灵 AI Face Studio Windows 安装器（Tkinter，完全离线 TOTP 门禁）。 |
+| `tools/verify_versions.py` | 89 | 工具脚本 / 自测 | — | _version、check、main | 版本一致性门禁：APP_VERSION / Windows 版本资源 / 发布资料一致。 |
+| `installer/app_installer.py` | 1158 | 安装/卸载器 | InstallerUI | _focus_existing_installer、_acquire_single_instance、payload_dir、default_target、_known_folder、desktop_dir、start_menu_dir、_shortcut… | 夜灵 AI Face Studio Windows 安装器（Tkinter，完全离线 TOTP 门禁）。 |
 | `installer/uninstaller.py` | 417 | 安装/卸载器 | UninstallUI | _known_folder、shortcut_paths、_delete_tree、_remove、_schedule_cleanup、_registered_target、_same_path、_is_inside… | 夜灵 AI Face Studio 卸载器：默认保留用户项目/模型，删除授权与程序文件。 |
-| `packaging/build_release.py` | 281 | 打包构建 | — | _sha256、verify_versions、verify_bundled_assets、stage_models、run、_flatten_onedir、main | 构建 Windows 安装包：主程序 + 卸载器 + TOTP 安装器。 |
+| `packaging/build_release.py` | 294 | 打包构建 | — | _sha256、verify_versions、verify_bundled_assets、stage_models、run、_flatten_onedir、_prepare_output_dir、main | 构建 Windows 安装包：主程序 + 卸载器 + TOTP 安装器。 |
 
 ## 人工结论：保留 / 修改 / 合并 / 删除
 

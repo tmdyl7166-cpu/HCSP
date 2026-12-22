@@ -1,42 +1,42 @@
 # 自动化测试报告（suite=all）
 
-- 生成时间：2026-12-22 17:25:58
-- 测试项：69（通过 27 / 失败 5 / 错误 0 / 未执行 37；其中超时 0）
-- 用例计数：819
-- 耗时：150.93 秒
+- 生成时间：2026-12-22 18:08:37
+- 测试项：69（通过 28 / 失败 4 / 错误 0 / 未执行 37；其中超时 0）
+- 用例计数：820
+- 耗时：157.39 秒
 
 | 测试项 | 套件 | 级别 | 结果 | 用例数 | 耗时(s) | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| test_tracking_fsm | unit,pipeline | T1 | 通过 | 23 | 0.32 | 实时跟踪状态机 |
-| test_realtime_liveswapper | unit,pipeline | T1 | 通过 | 11 | 0.79 | LiveSwapper 实时接入 |
-| test_video_task | unit,pipeline | T1 | 通过 | 22 | 2.71 | 视频分段/续跑/镜头级状态 |
-| test_quality_loop | unit,ai,pipeline | T1 | 通过 | 9 | 0.4 | 质量闭环与 Agent 规则优化 |
-| test_model_service | unit | T1 | 通过 | 9 | 0.2 | 统一模型服务 |
-| test_generative | unit,ai | T1 | 通过 | 6 | 0.47 | 生成式服务接口（不伪造成功） |
-| test_shot_plan | unit,ai,pipeline | T1 | 通过 | 12 | 0.34 | 多镜头任务管理 |
-| test_task_manager | unit | T1 | 通过 | 13 | 0.89 | 统一任务状态与队列 |
-| test_task_ui | unit,integration | T1 | 通过 | 5 | 1.24 | 任务管理界面（离屏 Qt） |
-| test_ai_workbench | unit,ai,pipeline | T1 | 失败 | 8 | 0.34 | AI 工作台全流程 |
-| test_workbench_flow | unit,ai,pipeline | T1 | 失败 | 31 | 35.33 | AI 工作台闭环与异常治理（v6.3.2） |
-| test_workbench_ui | unit,integration,ai | T1 | 失败 | 6 | 57.79 | AI 工作台界面集成（离屏 Qt） |
-| test_security | unit | T1 | 失败 | 17 | 2.01 | 安全与数据完整性 |
-| test_camera_lifecycle | unit,integration | T1 | 失败 | 12 | 7.87 | 摄像头生命周期（mock 设备） |
-| test_virtual_camera | unit,integration | T1 | 通过 | 14 | 1.59 | 虚拟摄像头（mock 内核对象） |
+| test_tracking_fsm | unit,pipeline | T1 | 通过 | 23 | 0.39 | 实时跟踪状态机 |
+| test_realtime_liveswapper | unit,pipeline | T1 | 通过 | 11 | 0.85 | LiveSwapper 实时接入 |
+| test_video_task | unit,pipeline | T1 | 通过 | 22 | 3.79 | 视频分段/续跑/镜头级状态 |
+| test_quality_loop | unit,ai,pipeline | T1 | 通过 | 9 | 0.51 | 质量闭环与 Agent 规则优化 |
+| test_model_service | unit | T1 | 通过 | 9 | 0.23 | 统一模型服务 |
+| test_generative | unit,ai | T1 | 通过 | 6 | 0.61 | 生成式服务接口（不伪造成功） |
+| test_shot_plan | unit,ai,pipeline | T1 | 通过 | 12 | 0.69 | 多镜头任务管理 |
+| test_task_manager | unit | T1 | 通过 | 13 | 1.14 | 统一任务状态与队列 |
+| test_task_ui | unit,integration | T1 | 通过 | 5 | 1.57 | 任务管理界面（离屏 Qt） |
+| test_ai_workbench | unit,ai,pipeline | T1 | 失败 | 8 | 0.39 | AI 工作台全流程 |
+| test_workbench_flow | unit,ai,pipeline | T1 | 失败 | 31 | 36.28 | AI 工作台闭环与异常治理（v6.3.2） |
+| test_workbench_ui | unit,integration,ai | T1 | 失败 | 6 | 57.17 | AI 工作台界面集成（离屏 Qt） |
+| test_security | unit | T1 | 失败 | 18 | 1.87 | 安全与数据完整性 |
+| test_camera_lifecycle | unit,integration | T1 | 通过 | 12 | 13.75 | 摄像头生命周期（mock 设备） |
+| test_virtual_camera | unit,integration | T1 | 通过 | 14 | 1.56 | 虚拟摄像头（mock 内核对象） |
 | selftest_policy | unit,ai | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
-| selftest_scene_change | unit | T1 | 通过 | 6 | 0.26 |  |
+| selftest_scene_change | unit | T1 | 通过 | 6 | 0.2 |  |
 | selftest_ai_presets | unit,ai | T1 | 通过 | 15 | 0.08 |  |
 | selftest_report | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
-| selftest_diagnose | unit | T1 | 通过 | 4 | 0.15 |  |
-| selftest_hardware | unit | T1 | 通过 | 18 | 0.72 |  |
+| selftest_diagnose | unit | T1 | 通过 | 4 | 0.13 |  |
+| selftest_hardware | unit | T1 | 通过 | 18 | 0.37 |  |
 | selftest_quality | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
-| selftest_identity | unit | T1 | 通过 | 7 | 0.27 |  |
-| selftest_temporal | unit | T1 | 通过 | 7 | 0.26 |  |
-| selftest_occlusion_gate | unit | T1 | 通过 | 9 | 0.45 |  |
-| selftest_opt | unit,pipeline | T1 | 通过 | 28 | 0.48 |  |
+| selftest_identity | unit | T1 | 通过 | 7 | 0.17 |  |
+| selftest_temporal | unit | T1 | 通过 | 7 | 0.22 |  |
+| selftest_occlusion_gate | unit | T1 | 通过 | 9 | 0.38 |  |
+| selftest_opt | unit,pipeline | T1 | 通过 | 28 | 0.39 |  |
 | selftest_backend | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_ai | unit,ai | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_audio | unit,pipeline | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
-| selftest_performance_monitor | unit | T1 | 通过 | 8 | 5.04 |  |
+| selftest_performance_monitor | unit | T1 | 通过 | 8 | 5.06 |  |
 | selftest_model_hotswap | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_degradation | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_session_lifecycle | unit | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
@@ -44,9 +44,9 @@
 | selftest_resume | pipeline | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_rework | pipeline | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_micro | pipeline | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
-| selftest_cancel | pipeline | T1 | 通过 | 10 | 1.18 |  |
-| selftest_queue | pipeline | T1 | 通过 | 17 | 1.88 |  |
-| selftest_serial_queue | pipeline,integration | T1 | 通过 | 0 | 1.29 |  |
+| selftest_cancel | pipeline | T1 | 通过 | 10 | 0.98 |  |
+| selftest_queue | pipeline | T1 | 通过 | 17 | 1.82 |  |
+| selftest_serial_queue | pipeline,integration | T1 | 通过 | 0 | 1.2 |  |
 | selftest_video_ai | pipeline | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_replan | ai | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_retry_auto | ai | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
@@ -54,15 +54,15 @@
 | selftest_ai_page | ai,integration | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_analysis | ai | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | smoke_test | integration | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
-| selftest_ui_new | integration | T1 | 通过 | 72 | 2.03 |  |
-| selftest_layout_fit | integration | T1 | 通过 | 181 | 2.76 |  |
-| selftest_no_scroll | integration | T1 | 通过 | 142 | 15.4 |  |
-| selftest_ui_layout_v2 | integration | T1 | 通过 | 57 | 2.06 |  |
+| selftest_ui_new | integration | T1 | 通过 | 72 | 2.06 |  |
+| selftest_layout_fit | integration | T1 | 通过 | 181 | 2.77 |  |
+| selftest_no_scroll | integration | T1 | 通过 | 142 | 15.11 |  |
+| selftest_ui_layout_v2 | integration | T1 | 通过 | 57 | 1.73 |  |
 | verify_v601 | regression,integration | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_v61 | regression | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_v621 | regression | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_v623 | regression | T1 | 未执行 | 0 | 0.0 | 需要 Windows 平台（DPAPI 密钥加密等仅 Windows 可用） |
-| selftest_v625 | regression | T1 | 通过 | 40 | 4.33 |  |
+| selftest_v625 | regression | T1 | 通过 | 40 | 3.92 |  |
 | verify_ai_workbench | regression | T2 | 未执行 | 0 | 0.0 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_vcam | integration | T1 | 未执行 | 0 | 0.0 | 未注册虚拟摄像头驱动，需要真实环境验证 |
 | selftest_vcam_app | integration | T1 | 未执行 | 0 | 0.0 | 未注册虚拟摄像头驱动，需要真实环境验证 |
@@ -123,7 +123,6 @@
 - **test_workbench_flow**（rc=1）：详见 reports/test_results.json
 - **test_workbench_ui**（rc=1）：详见 reports/test_results.json
 - **test_security**（rc=1）：详见 reports/test_results.json
-- **test_camera_lifecycle**（rc=-6）：详见 reports/test_results.json
 
 ## 测试项登记（目标 / 输入 / 预期）
 
@@ -139,7 +138,7 @@
 | test_workbench_flow | 验证项目管理/损坏恢复/并发保存、素材变更重检、多镜头操作、一致性、交付拼接校验、取消续跑、统一任务中心调度与受控异常记录 | 临时目录合成小视频/小图 + 假执行器/假生成式服务/JobScheduler | 所有断言通过（25 用例） | 是 | 失败 |
 | test_workbench_ui | 验证 AI 页面工作台模式切换、界面完整闭环、失败不显示虚假成功、项目保存恢复、取消续跑、任务中心定位项目/镜头与 1024×640 布局 | 离屏 QApplication + MainWindow + 假执行器/假分析器/假生成式 | 所有断言通过（6 用例） | 是 | 失败 |
 | test_security | 验证密钥日志脱敏、模型 SHA256 严格校验、卸载路径越权拦截、子进程无 shell、静态检查 0 error | 临时模型文件 + 假模型管理器 | 所有断言通过（11 用例） | 是 | 失败 |
-| test_camera_lifecycle | 验证 CameraPage 采集/启动/停止/释放/重新启动、线程退出、资源释放、阻塞读取保护 | FakeCapture 模拟设备 + QApplication 离屏 | 所有断言通过（11 用例） | 是 | 失败 |
+| test_camera_lifecycle | 验证 CameraPage 采集/启动/停止/释放/重新启动、线程退出、资源释放、阻塞读取保护 | FakeCapture 模拟设备 + QApplication 离屏 | 所有断言通过（11 用例） | 是 | 通过 |
 | test_virtual_camera | 验证 ObsSharedCam 线程安全、资源释放、共享内存结构、停止后不再写入 | MockK32 模拟 kernel32 共享内存 API | 所有断言通过（12 用例） | 是 | 通过 |
 | selftest_policy | 验证策略层拦截命令/路径字段、夹紧越界参数、纠正类型（需要换脸引擎可用） | 构造的恶意/越界计划 JSON | 14 项检查全部通过 | 否 | 缺少随包模型文件（Models/），需要外部环境准备 |
 | selftest_quality | 验证质量评估（需要真实模型与素材） | 演示素材 + 随包模型 | 质量评估各项指标与结论符合基线 | 否 | 缺少随包模型文件（Models/），需要外部环境准备 |
