@@ -405,7 +405,7 @@ class AiPage(BasePage):
         # ---- 卡片 3：做图 AI 选择（API 4 个 + 本地模型）----
         self.ai_select_card = Card("做图 AI 选择")
         self.ai_select_layout = self.ai_select_card.box
-        self.ai_select_layout.setSpacing(6)
+        self.ai_select_layout.setSpacing(2)
 
         # v6.2.4：API 接口类型仍为 2 列网格，但按钮改为「厂商名 + 内部编号」，
         # 字号提升到 12px、按钮加宽到 92px（此前 70px + 11px 字体几乎看不清）。
@@ -414,22 +414,22 @@ class AiPage(BasePage):
         api_row = QGridLayout()
         api_row.setContentsMargins(0, 0, 0, 0)
         api_row.setHorizontalSpacing(6)
-        api_row.setVerticalSpacing(4)
+        api_row.setVerticalSpacing(2)
         for index, item in enumerate(image_ai.api_types()):
             btn = QPushButton(item.vendor_short)
             btn.setToolTip(f"{item.label} · {item.vendor_name} 接口：{item.note}")
             btn.setCheckable(True)
-            btn.setFixedHeight(28)
+            # v6.3.2.1：5 个 API 类型为 3 行，按钮压缩到 22px 并收紧间距，
+            # 保证 1024×640 / 1280×680 不出现纵向或横向滚动
+            btn.setFixedHeight(22)
             btn.setFixedWidth(92)
-            btn.setStyleSheet("padding: 2px 4px; font-size: 12px;")
+            btn.setStyleSheet("padding: 0px 4px; font-size: 12px;")
             btn.clicked.connect(lambda _=False, key=item.key: self._on_ai_type_selected(key))
-            # v6.3.2.1：5 个 API 类型按 3 列排布（由 3 行降为 2 行），
-            # 避免新增 YL5API 后卡片变高导致 1024×640 / 1280×680 出现页面纵向滚动
-            api_row.addWidget(btn, index // 3, index % 3)
+            api_row.addWidget(btn, index // 2, index % 2)
             self.ai_type_buttons[item.key] = btn
         self.ai_select_status = ElidedLabel("请选择用于生成图片或视频的 AI 模型", "Muted2")
-        api_row.addWidget(self.ai_select_status, 0, 3, 2, 1)
-        api_row.setColumnStretch(3, 1)
+        api_row.addWidget(self.ai_select_status, 0, 2, 3, 1)
+        api_row.setColumnStretch(2, 1)
         self.ai_select_layout.addLayout(api_row)
 
         # API 密钥输入区：只保留密钥行；接口地址/模型改为隐藏对象（兼容旧流程）
@@ -487,13 +487,13 @@ class AiPage(BasePage):
             btn = QPushButton(item.label)
             btn.setToolTip(f"{item.label}：{item.components_text}｜{item.note}")
             btn.setCheckable(True)
-            btn.setMinimumHeight(24)
-            btn.setStyleSheet("padding: 2px 4px; font-size: 12px;")
+            btn.setMinimumHeight(22)
+            btn.setStyleSheet("padding: 0px 4px; font-size: 12px;")
             btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_selected(key))
             dbtn = QPushButton("下载")
             dbtn.setObjectName("Ghost")
-            dbtn.setFixedHeight(24)
+            dbtn.setFixedHeight(22)
             dbtn.setStyleSheet("padding: 2px 6px; font-size: 12px;")
             dbtn.setToolTip("一键下载本地模型（先显示配置提示）；下载完成后自动校验 SHA256")
             dbtn.clicked.connect(lambda _=False, key=item.key: self._on_local_model_download(key))
