@@ -930,6 +930,12 @@ class AiPage(BasePage):
         card_gap = 2 if density == "dense" else (int(m["gap"]) // 2 or 6)
         for card in self.findChildren(Card):
             card.apply_density(pad_v, pad_h, card_gap)
+        # v6.3.2.1：做图 AI 选择卡片内 5 个 API 类型占 3 行，行距固定收紧到 2，
+        # 避免 1024×640 / 1280×680 因新增 YL5API 出现纵向滚动（其它卡片保持密度间距）
+        select_layout = getattr(self, "ai_select_layout", None)
+        if select_layout is not None:
+            select_layout.setSpacing(2)
+            select_layout.invalidate()
         for lay in (getattr(self, "input_lay", None), getattr(self, "ai_tab_lay", None),
                     getattr(self, "right_lay", None)):
             if lay is not None:
