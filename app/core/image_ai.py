@@ -71,9 +71,9 @@ MAX_RESPONSE_BYTES = 262144
 # 走 OpenAI 兼容协议的接口类型（Bearer 鉴权 + GET /models + POST /images/generations）
 OPENAI_COMPATIBLE_PROVIDERS: tuple[str, ...] = ("gpt", "alibaba")
 
-# 密钥与接口类型不匹配时的统一提示（4 个 API 类型，v6.2.3 起含 YL4API）
+# 密钥与接口类型不匹配时的统一提示（5 个 API 类型，v6.3.2.2 起含 YL5API）
 KEY_MATCH_HINT = ("请确认密钥与接口类型匹配："
-                  "YL1API=vidu / YL2API=gemini / YL3API=GPT / YL4API=Alibaba MaaS")
+                  "YL1API=vidu / YL2API=gemini / YL3API=GPT / YL4API=Alibaba MaaS / YL5API=阿里云百炼 Model Studio")
 
 # 从网页/文档复制密钥时常被带上的不可见字符：零宽空格、零宽连接符、BOM、不换行空格
 _KEY_INVISIBLE_CHARS = "\u200b\u200c\u200d\u2060\ufeff\u00a0"
@@ -89,7 +89,8 @@ VENDOR_NAMES = {
     "vidu": "Vidu",
     "gemini": "Google Gemini",
     "gpt": "OpenAI GPT",
-    "alibaba": "阿里云 MaaS",
+    "alibaba": "阿里云 MaaS (AntDigital)",
+    "alibaba_cloud": "阿里云百炼 (Model Studio)",
 }
 
 # 按钮等窄位置使用的短名
@@ -98,6 +99,7 @@ VENDOR_SHORT = {
     "gemini": "Gemini",
     "gpt": "GPT",
     "alibaba": "阿里 MaaS",
+    "alibaba_cloud": "阿里百炼",
 }
 
 
@@ -169,6 +171,16 @@ API_TYPES: tuple[ApiImageAI, ...] = (
         probe_path="/models",
         note="Alibaba MaaS（蚂蚁数科 antdigital）OpenAI 兼容接口；验证 GET /models（只读不扣费）",
         docs_url="https://maas-api.antdigital.com/v1",
+    ),
+    ApiImageAI(
+        key="YL5API", label="YL5API", provider="alibaba_cloud",
+        base_url="https://dashscope.aliyuncs.com/api/v1",
+        model="qwen-image",
+        key_setting="image_ai_y5_api_key",
+        auth="bearer",
+        probe_path="/models",
+        note="阿里云百炼 Model Studio（dashscope），Qwen-Image 图片生成；验证 GET /models（只读不扣费）",
+        docs_url="https://help.aliyun.com/zh/model-studio/qwen-image-api",
     ),
 )
 
@@ -796,6 +808,71 @@ def _generate_gpt(base: str, item: ApiImageAI, model: str, prompt: str,
     return False, f"{item.label} 返回结构里没有图片地址或数据"
 
 
+def _generate_alibaba_cloud(base: str, item: ApiImageAI, model: str,
+                            prompt: str, out_dir: str, secret: str,
+                            timeout: float) -> tuple[bool, str]:
+    """阿里云百炼 Model Studio（DashScope）Qwen-Image 图片生成。
+
+    使用原生 DashScope API：
+    1. POST /services/aigc/image-generation/generation 创建异步任务
+    2. 轮询 GET /services/aigc/image-generation/generation/{task_id} 获取结果
+    3. 下载返回的图片 URL
+    """
+    headers = _auth_headers(item, secret)
+    headers["X-DashScope-Async"] = "enable"
+    headers["Content-Type"] = "application/json"
+
+    create_url = f"{base}/services/aigc/image-generation/generation"
+    payload = {
+        "model": model or item.model,
+        "prompt": prompt,
+    }
+    res = _open_json(create_url, method="POST",
+                     headers=headers, payload=payload, timeout=timeout)
+    if res.get("status") in (401, 403):
+        return False, f"{item.label} 密钥无效或没有权限（HTTP {res['status']}）"
+    if res.get("status") not in (200, 201, 202):
+        msg = _sanitize(_error_message_from_body(res.get("body") or b""), secret)
+        return False, (f"{item.label} 创建任务失败（HTTP {res.get('status')}）"
+                       + (f"：{msg}" if msg else ""))
+    data = _json_of(res)
+    output = data.get("output") or {}
+    task_id = str(output.get("task_id") or data.get("task_id") or "")
+    if not task_id:
+        return False, f"{item.label} 没有返回任务 ID"
+
+    # 轮询任务状态
+    deadline = time.time() + max(30.0, float(timeout))
+    poll_url = f"{base}/services/aigc/image-generation/generation/{urllib.parse.quote(task_id)}"
+    last_state = ""
+    while time.time() < deadline:
+        time.sleep(5.0)
+        poll = _open_json(poll_url, method="GET", headers=headers,
+                          timeout=min(30.0, timeout))
+        if poll.get("status") not in (200, 201):
+            msg = _sanitize(_error_message_from_body(poll.get("body") or b""), secret)
+            return False, (f"{item.label} 查询任务失败（HTTP {poll.get('status')}）"
+                           + (f"：{msg}" if msg else ""))
+        info = _json_of(poll)
+        output = info.get("output") or {}
+        last_state = str(output.get("task_status") or output.get("status") or last_state)
+        if last_state.lower() in ("failed", "error", "canceled", "cancelled"):
+            return False, f"{item.label} 任务失败：{last_state}"
+        if last_state.lower() in ("success", "succeed", "succeeded", "complete", "completed"):
+            results = output.get("results") or []
+            if isinstance(results, list) and results:
+                first = results[0] if isinstance(results[0], dict) else {}
+                remote = first.get("url") or ""
+                if isinstance(remote, str) and remote.startswith("http"):
+                    try:
+                        raw = _download_bytes(remote, timeout=max(60.0, timeout))
+                    except Exception as exc:
+                        return False, f"{item.label} 结果下载失败：{exc}"
+                    return True, str(_save_bytes(raw, out_dir))
+            return False, f"{item.label} 任务完成但未返回图片 URL"
+    return False, f"{item.label} 任务超时（最后状态：{last_state}）"
+
+
 def _generate_gemini(base: str, item: ApiImageAI, model: str, prompt: str,
                      reference: str, out_dir: str, secret: str,
                      timeout: float) -> tuple[bool, str]:
@@ -902,6 +979,8 @@ def generate_api(key: str, prompt: str, out_dir: str | Path,
         return _generate_vidu(base, item, model, text, reference, str(out_dir), secret, timeout)
     if item.provider == "gemini":
         return _generate_gemini(base, item, model, text, reference, str(out_dir), secret, timeout)
+    if item.provider == "alibaba_cloud":
+        return _generate_alibaba_cloud(base, item, model, text, str(out_dir), secret, timeout)
     if item.provider in OPENAI_COMPATIBLE_PROVIDERS:
         return _generate_gpt(base, item, model, text, str(out_dir), secret, timeout)
     return False, f"{item.label} 暂不支持该接口类型（{item.provider}）"

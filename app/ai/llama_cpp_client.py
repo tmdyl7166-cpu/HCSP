@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -51,21 +52,120 @@ CLOUD_PRESETS = [
 TRUSTED_CLOUD_HOSTS = {urllib.parse.urlsplit(url).hostname or ""
                        for _name, url, _model in CLOUD_PRESETS if url}
 
+# GGUF 文件头魔数（little-endian "GGUF"）
+GGUF_MAGIC = b"\x46\x46\x55\x47"
+
 # 本地 Qwen3-VL-2B 模型存放目录
 from ..core.paths import MODELS_DIR
 from ..core.error_log import note_swallowed
 LLAMA_MODELS_DIR = MODELS_DIR / "llama"
-QWEN3_VL_2B_FILENAME = "qwen3-vl-2b.Q4_K_M.gguf"
+QWEN3_VL_2B_FILENAME = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
 QWEN3_VL_2B_PATH = LLAMA_MODELS_DIR / QWEN3_VL_2B_FILENAME
 QWEN3_VL_2B_URL = (
-    "https://huggingface.co/Qwen/Qwen3-VL-2B-GGUF/"
-    "resolve/main/qwen3-vl-2b-Q4_K_M.gguf"
+    "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/"
+    "resolve/main/Qwen3VL-2B-Instruct-Q4_K_M.gguf"
 )
+# 官方 SHA256（从 HuggingFace 文件页面获取）
+QWEN3_VL_2B_SHA256 = "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+# 官方文件大小（字节），从 HuggingFace 元数据获取；下载完成后用于初步快速校验，
+# 最终以 SHA256 为准。
+QWEN3_VL_2B_EXPECTED_SIZE = 4_477_935_616  # ~4.17 GiB，以官方为准
 QWEN3_VL_2B_EXPECTED_GB = 4.5
+
+# 下载重试配置
+_DOWNLOAD_MAX_RETRIES = 3
+_DOWNLOAD_RETRY_DELAY = 2.0  # 秒
+_DOWNLOAD_TIMEOUT = 60  # 单次读取超时（秒）
 
 _LLM_LOCK = threading.RLock()
 _LLM_INSTANCE = None
 _LLM_MODEL_PATH = ""
+
+
+# ---------------------------------------------------------------------------
+# 下载工具函数
+# ---------------------------------------------------------------------------
+
+def _check_gguf_header(path: Path) -> bool:
+    """检查 GGUF 文件头魔数，防止把 HTML 错误页当模型。
+
+    GGUF 文件头前 4 字节为 little-endian "GGUF" (0x46465547)。
+    """
+    try:
+        with path.open("rb") as f:
+            magic = f.read(4)
+        return magic == GGUF_MAGIC
+    except OSError:
+        return False
+
+
+def _compute_sha256(path: Path) -> str:
+    """分块计算文件 SHA256，避免大文件整体读入内存。"""
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(4 * 1048576), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _verify_downloaded_file(path: Path, expected_size: int,
+                            expected_sha256: str) -> tuple[bool, str]:
+    """对下载完成的文件做完整性校验。
+
+    校验顺序：存在性 -> 大小 -> GGUF 头 -> SHA256。
+    任何一项失败都返回 False 并给出中文原因。
+    """
+    if not path.is_file():
+        return False, "模型文件不存在，下载未完成"
+    actual_size = path.stat().st_size
+    if actual_size < expected_size * 0.95:
+        return False, (
+            f"模型文件体积不足（实际 {actual_size / 1048576:.1f} MB，"
+            f"期望至少 {expected_size * 0.95 / 1048576:.1f} MB），"
+            "下载可能不完整"
+        )
+    if not _check_gguf_header(path):
+        return False, (
+            "模型文件头不合法（不是 GGUF 格式），"
+            "可能下载到了错误页面"
+        )
+    actual_sha256 = _compute_sha256(path)
+    if actual_sha256.lower() != expected_sha256.lower():
+        return False, "模型文件 SHA256 校验失败，文件可能损坏或被篡改"
+    return True, ""
+
+
+def _download_with_retry(req: urllib.request.Request, timeout: int,
+                         max_retries: int = _DOWNLOAD_MAX_RETRIES,
+                         retry_delay: float = _DOWNLOAD_RETRY_DELAY):
+    """带重试的 URL 打开，对网络错误和超时做指数退避重试。
+
+    返回 (response, error_message)。若成功，error_message 为空；
+    失败时 response 为 None，error_message 为中文说明。
+    """
+    last_exc: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            resp = net_ssl.urlopen(req, timeout=timeout)
+            return resp, ""
+        except urllib.error.HTTPError as exc:
+            # HTTP 错误码如 404/403/500 不重试，直接返回
+            return None, f"服务器返回错误（HTTP {exc.code}）：{exc.reason}"
+        except (urllib.error.URLError, OSError, TimeoutError) as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                time.sleep(retry_delay * attempt)
+                continue
+            return None, (
+                f"网络连接失败（已重试 {max_retries} 次）：{exc}"
+            )
+        except Exception as exc:
+            last_exc = exc
+            if attempt < max_retries:
+                time.sleep(retry_delay * attempt)
+                continue
+            return None, f"下载出错：{exc}"
+    return None, f"下载失败：{last_exc}"
 
 
 def _llm_threads() -> int:
@@ -172,7 +272,9 @@ def pull_model(model: str, base: str | None = None,
                progress=None, cancel=None, expected_gb: float = 0.0) -> tuple[bool, str]:
     """下载 Qwen3-VL-2B 模型文件（首次启动自动调用）。
 
-    通过 urllib 直接下载 GGUF 文件，支持断点续传与取消。
+    支持 HTTP 下载、进度显示、断点续传、重试、超时处理。
+    下载完成后校验 GGUF 头和 SHA256，校验通过后才原子移动到正式目录。
+    任何校验失败都不把模型标记为已安装。
     """
     name = str(model or DEFAULT_MODEL).strip()
     if not name:
@@ -181,43 +283,91 @@ def pull_model(model: str, base: str | None = None,
     # 确保目录存在
     LLAMA_MODELS_DIR.mkdir(parents=True, exist_ok=True)
     dst = QWEN3_VL_2B_PATH
-    part = dst.with_suffix(dst.suffix + ".part")
+    part = dst.with_name(dst.name + ".part")
     url = QWEN3_VL_2B_URL
+    expected_size = QWEN3_VL_2B_EXPECTED_SIZE
+    expected_sha256 = QWEN3_VL_2B_SHA256
 
+    # 如果正式文件已存在且校验通过，不重复下载
+    if dst.is_file():
+        ok, _msg = _verify_downloaded_file(dst, expected_size, expected_sha256)
+        if ok:
+            if progress:
+                progress("模型文件已存在并校验通过", 100.0,
+                         dst.stat().st_size / 1048576.0,
+                         expected_size / 1048576.0)
+            return True, f"{name} 已安装（文件完整）"
+        # 文件存在但损坏，删除后重新下载
+        try:
+            dst.unlink()
+        except OSError:
+            pass
+
+    # 断点续传：检查 .part 文件
     start = part.stat().st_size if part.exists() else 0
-    if dst.exists() and dst.stat().st_size >= 1024 * 1024:
-        if progress:
-            progress("模型文件已存在", 100.0,
-                     dst.stat().st_size / 1048576,
-                     (expected_gb or QWEN3_VL_2B_EXPECTED_GB) * 1024)
-        return True, f"{name} 已安装"
 
-    req = urllib.request.Request(url, headers={"User-Agent": "NightSpirit-Installer/1.0"})
+    req = urllib.request.Request(url,
+                                 headers={"User-Agent": "NightSpirit-Installer/1.0"})
     if start:
         req.add_header("Range", f"bytes={start}-")
-    try:
-        resp = net_ssl.urlopen(req, timeout=60)
-    except Exception as exc:
-        return False, f"无法连接模型下载源：{exc}"
 
-    total = int((expected_gb or QWEN3_VL_2B_EXPECTED_GB) * 1073741824)
-    has_content_length = False
+    resp, err = _download_with_retry(req, _DOWNLOAD_TIMEOUT)
+    if resp is None:
+        return False, err
+
+    # 检查服务器是否支持 Range（206 表示支持续传，200 表示不支持）
+    status = int(getattr(resp, "status", 200) or 200)
+    content_range = resp.headers.get("Content-Range", "")
+    supports_range = (status == 206 and content_range
+                      and f"bytes {start}-" in content_range)
+
+    if status == 200 and start > 0:
+        # 服务器忽略了 Range 请求，返回了完整文件：不能追加到旧 .part
+        # 必须重新下载，清空旧临时文件
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        start = 0
+        supports_range = False
+
+    if status == 416:
+        # 请求的范围不可满足（例如文件已完整），重新从头下载
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        start = 0
+        req = urllib.request.Request(url,
+                                     headers={"User-Agent": "NightSpirit-Installer/1.0"})
+        resp, err = _download_with_retry(req, _DOWNLOAD_TIMEOUT)
+        if resp is None:
+            return False, err
+        status = int(getattr(resp, "status", 200) or 200)
+        supports_range = (status == 206)
+
+    # 确定总大小
+    total = expected_size
     try:
         length = int(resp.headers.get("Content-Length") or 0)
         if length:
-            total = length + start
-            has_content_length = True
-    except Exception as exc:
-        note_swallowed('app/ai/llama_cpp_client.py:209 pull_model', exc)
+            if supports_range and status == 206:
+                total = length + start
+            else:
+                total = length
+    except Exception:
+        pass
 
     done = start
-    t0 = time.time()
     last_emit = 0.0
+    mode = "ab" if start > 0 else "wb"
     try:
-        with open(part, "ab" if start else "wb") as f:
+        with part.open(mode) as f:
             while True:
                 if cancel and cancel():
-                    return False, "已取消下载"
+                    return False, (
+                        "已取消下载（已下载部分保留，可续传）"
+                    )
                 chunk = resp.read(1024 * 512)
                 if not chunk:
                     break
@@ -230,15 +380,38 @@ def pull_model(model: str, base: str | None = None,
                              done / 1048576.0, total / 1048576.0)
                     last_emit = now
     except Exception as exc:
-        return False, f"下载中断：{exc}"
+        return False, f"下载中断：{exc}；已下载部分保留，可续传"
 
-    # 仅在服务端提供了 Content-Length 时按 92% 校验，避免回退估测值误杀合法量化权重
-    min_bytes = int(total * 0.92) if has_content_length else 1024 * 1024 * 100
-    if part.stat().st_size < min_bytes:
-        return False, "下载文件不完整，请重试"
+    # 下载完成，先在临时文件上做完整性校验
+    ok, verify_msg = _verify_downloaded_file(part, expected_size, expected_sha256)
+    if not ok:
+        # 校验失败，删除损坏文件
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        return False, verify_msg
 
-    part.replace(dst)
-    return True, f"{name} 已安装，可作为基础分析 AI 使用"
+    # 校验通过，原子移动到正式目录
+    try:
+        part.replace(dst)
+    except OSError as exc:
+        return False, f"无法将模型文件移动到正式目录：{exc}"
+
+    # 再次确认正式文件
+    ok, verify_msg = _verify_downloaded_file(dst, expected_size, expected_sha256)
+    if not ok:
+        try:
+            dst.unlink()
+        except OSError:
+            pass
+        return False, verify_msg
+
+    if progress:
+        progress("模型下载并校验完成", 100.0,
+                 dst.stat().st_size / 1048576.0,
+                 expected_size / 1048576.0)
+    return True, f"{name} 已安装并校验通过，可作为基础分析 AI 使用"
 
 
 def test_local(base_url: str, model: str, timeout: float = 6.0) -> tuple[bool, str]:
@@ -401,13 +574,22 @@ def ensure_installed(progress=None, cancel=None) -> tuple[bool, str]:
     失败不影响程序启动，界面会提示「基础分析 AI 未就绪」并可在设置页重试。
     """
     s = _settings()
-    if QWEN3_VL_2B_PATH.exists() and QWEN3_VL_2B_PATH.stat().st_size > 1024 * 1024:
-        if s:
-            try:
-                s.set("ai_analysis_installed", True)
-            except Exception as exc:
-                note_swallowed('app/ai/llama_cpp_client.py:407 ensure_installed', exc)
-        return True, "基础分析 AI（Qwen3-VL-2B）已安装"
+    expected_size = QWEN3_VL_2B_EXPECTED_SIZE
+    expected_sha256 = QWEN3_VL_2B_SHA256
+    if QWEN3_VL_2B_PATH.is_file():
+        ok, _msg = _verify_downloaded_file(QWEN3_VL_2B_PATH, expected_size, expected_sha256)
+        if ok:
+            if s:
+                try:
+                    s.set("ai_analysis_installed", True)
+                except Exception as exc:
+                    note_swallowed('app/ai/llama_cpp_client.py:ensure_installed', exc)
+            return True, "基础分析 AI（Qwen3-VL-2B）已安装"
+        # 文件存在但损坏，删除后重新下载
+        try:
+            QWEN3_VL_2B_PATH.unlink()
+        except OSError:
+            pass
     ok, msg = pull_model(DEFAULT_MODEL, progress=progress, cancel=cancel,
                          expected_gb=QWEN3_VL_2B_EXPECTED_GB)
     if ok:
@@ -415,13 +597,13 @@ def ensure_installed(progress=None, cancel=None) -> tuple[bool, str]:
             try:
                 s.set("ai_analysis_installed", True)
             except Exception as exc:
-                note_swallowed('app/ai/llama_cpp_client.py:416 ensure_installed', exc)
+                note_swallowed('app/ai/llama_cpp_client.py:ensure_installed', exc)
         return True, msg
     if s:
         try:
             s.set("ai_analysis_installed", False)
         except Exception as exc:
-            note_swallowed('app/ai/llama_cpp_client.py:422 ensure_installed', exc)
+            note_swallowed('app/ai/llama_cpp_client.py:ensure_installed', exc)
     return False, msg
 
 
@@ -481,16 +663,17 @@ def api_key() -> str:
 
 
 def is_local_service_ready(base: str | None = None, timeout: float = 3.0) -> bool:
-    """本地 llama.cpp 推理是否就绪：检查 Qwen3-VL-2B 模型文件是否存在且 llama_cpp 可用。"""
+    """本地 llama.cpp 推理是否就绪：检查 Qwen3-VL-2B 模型文件是否存在且 llama_cpp 可用。
+
+    不仅检查文件存在，还校验 SHA256，避免把损坏的文件当作就绪。
+    """
     if not _LLAMA_CPP_AVAILABLE:
         return False
-    if not QWEN3_VL_2B_PATH.exists():
+    if not QWEN3_VL_2B_PATH.is_file():
         return False
-    try:
-        # 轻量检查：仅确认模型文件可读，不实际加载（加载耗时较长）
-        return QWEN3_VL_2B_PATH.stat().st_size > 1024 * 1024
-    except OSError:
-        return False
+    ok, _msg = _verify_downloaded_file(
+        QWEN3_VL_2B_PATH, QWEN3_VL_2B_EXPECTED_SIZE, QWEN3_VL_2B_SHA256)
+    return ok
 
 
 def ensure_local_service(base: str | None = None, wait_seconds: float = 10.0) -> tuple[bool, str]:

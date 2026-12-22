@@ -149,11 +149,13 @@ DEFAULTS: dict[str, Any] = {
     "image_ai_y2_api_key": "",                      # YL2API (gemini) 密钥
     "image_ai_y3_api_key": "",                      # YL3API (GPT) 密钥
     "image_ai_y4_api_key": "",                      # YL4API (alibaba / Alibaba MaaS) 密钥（v6.2.3）
+    "image_ai_y5_api_key": "",                      # YL5API (阿里云百炼 Model Studio) 密钥（v6.3.2.2）
     "image_ai_api_activated": {                       # 各 API 激活状态（兼容旧字段）
         "YL1API": False,
         "YL2API": False,
         "YL3API": False,
-        "YL4API": False
+        "YL4API": False,
+        "YL5API": False
     },
 
     # v6.0.1：API 密钥真实验证（只有验证通过才算激活）
@@ -161,20 +163,23 @@ DEFAULTS: dict[str, Any] = {
         "YL1API": False,
         "YL2API": False,
         "YL3API": False,
-        "YL4API": False
+        "YL4API": False,
+        "YL5API": False
     },
     # v6.0.1：API 端点（真实部署文档默认值；用户可在「高级」里改）
     "image_ai_api_base_url": {                        # Base URL
         "YL1API": "https://api.vidu.com/ent/v2",
         "YL2API": "https://generativelanguage.googleapis.com/v1beta",
         "YL3API": "https://api.openai.com/v1",
-        "YL4API": "https://maas-api.antdigital.com/v1"
+        "YL4API": "https://maas-api.antdigital.com/v1",
+        "YL5API": "https://dashscope.aliyuncs.com/api/v1"
     },
     "image_ai_api_model": {                           # 模型名
         "YL1API": "viduq1",
         "YL2API": "gemini-2.5-flash-image",
         "YL3API": "gpt-image-1",
-        "YL4API": "qwen-image"
+        "YL4API": "qwen-image",
+        "YL5API": "qwen-image"
     },
     # v6.0.1：API 请求代理（默认跟随系统代理；留空 = 系统代理）
     "image_ai_proxy": "",
@@ -299,11 +304,11 @@ def migrate_v621_defaults(data: dict[str, Any], *, had_schema: bool = False) -> 
 
 
 def migrate_api_type_defaults(data: dict[str, Any]) -> bool:
-    """v6.2.3：旧配置里补齐新增接口类型（YL4API）的默认条目。
+    """v6.2.3：旧配置里补齐新增接口类型（YL4API、YL5API）的默认条目。
 
-    只补 ``YL4API`` 这一项，不覆盖用户已保存的值（YL1/YL2/YL3 的端点、模型、标记原样保留），
+    只补缺失的键，不覆盖用户已保存的值（YL1/YL2/YL3/YL4 的端点、模型、标记原样保留），
     也不回填用户主动「恢复默认」后从字典里移除的其他键。补完后旧配置在「模型中心 / 设置页」
-    就能看到 YL4API 的条目与状态。
+    就能看到 YL4API/YL5API 的条目与状态。
     """
     changed = False
     for name in ("image_ai_api_activated", "image_ai_api_verified",
@@ -314,11 +319,15 @@ def migrate_api_type_defaults(data: dict[str, Any]) -> bool:
             data[name] = dict(defaults)
             changed = True
             continue
-        if "YL4API" not in cur and "YL4API" in defaults:
-            cur["YL4API"] = defaults["YL4API"]
-            changed = True
+        for key in ("YL4API", "YL5API"):
+            if key not in cur and key in defaults:
+                cur[key] = defaults[key]
+                changed = True
     if "image_ai_y4_api_key" not in data:
         data["image_ai_y4_api_key"] = DEFAULTS.get("image_ai_y4_api_key", "")
+        changed = True
+    if "image_ai_y5_api_key" not in data:
+        data["image_ai_y5_api_key"] = DEFAULTS.get("image_ai_y5_api_key", "")
         changed = True
     return changed
 

@@ -24,7 +24,7 @@ GB = 1073741824
 
 # llama.cpp 模型目录（与 app/ai/llama_cpp_client.py 保持一致）
 LLAMA_MODELS_DIR = MODELS_DIR / "llama"
-QWEN3_VL_2B_FILENAME = "qwen3-vl-2b.Q4_K_M.gguf"
+QWEN3_VL_2B_FILENAME = "Qwen3VL-2B-Instruct-Q4_K_M.gguf"
 
 
 @dataclass(frozen=True)
