@@ -49,6 +49,50 @@
 - **Solution**: Added `sm.MODELS = _MODELS_DIR` and `sm.MANIFEST = _MODELS_DIR / "versions.json"` overrides, and added `resolve()` function override
 - **Result**: Script can now run and perform checks
 
+## In Progress Tasks
+
+### TASK-006: Fix ImageService structural issues (P0)
+- **Problem**: `prewarm()` and `status()` use `self._engine` but `__init__()` doesn't initialize it; `blend_fusion()`, `evaluate_quality()`, `export_image()` have duplicate interface concerns with engine registry
+- **Solution**: Add `_engine` attribute to `__init__`, add `prewarm()` and `status()` methods, ensure consistent delegation
+- **Status**: 进行中
+- **Files**: app/application/image_service.py
+
+### TASK-007: Fix quality_assessment.py assess_final() quality gates (P0/P1)
+- **Problem**: Missing key metrics are skipped and weights re-normalized, allowing high overall score without identity verification
+- **Solution**: Key metrics must be valid; missing marked unknown; independent gates for identity/occlusion/misalignment; minimum coverage check
+- **Status**: 待处理
+- **Files**: app/core/quality_assessment.py
+
+### TASK-008: Upgrade quality_loop.py to multi-strategy evaluation (P1/P2)
+- **Problem**: `strategy = cands[0]` always picks first candidate, not the optimal one
+- **Solution**: Generate multiple candidates, sort by safety/cost/device, test each, keep best result
+- **Status**: 待处理
+- **Files**: app/pipeline/quality_loop.py
+
+### TASK-009: Create MaterialAnalyzer module (P1)
+- **Problem**: No unified content analysis engine; analysis scattered across assistant.py, quality_assessment.py
+- **Solution**: Create MaterialAnalyzer for unified image/video content analysis (faces, pose, occlusion, lighting, clarity, motion)
+- **Status**: 待处理
+- **Files**: app/core/material_analyzer.py (new)
+
+### TASK-010: Create ProcessingPlanner module (P1)
+- **Problem**: No unified strategy decision engine; planning scattered across planner.py, scheduler.py, assistant.py
+- **Solution**: Create ProcessingPlanner to generate processing plans based on material analysis with recorded reasons
+- **Status**: 待处理
+- **Files**: app/core/processing_planner.py (new)
+
+### TASK-011: Create ModelCapabilityRegistry module (P1)
+- **Problem**: No model capability registry; device capability not considered in model selection
+- **Solution**: Create ModelCapabilityRegistry for model capabilities, device requirements, performance characteristics
+- **Status**: 待处理
+- **Files**: app/core/model_capability.py (new)
+
+### TASK-012: Integrate intelligent scheduling into assistant.py (P1/P2)
+- **Problem**: Video processing relies on sampling only, no shot-level analysis; quality loop not connected to all entry points
+- **Solution**: Connect MaterialAnalyzer, ProcessingPlanner, ModelCapabilityRegistry; shot-level video analysis; multi-strategy optimization loop
+- **Status**: 待处理
+- **Files**: app/ai/assistant.py
+
 ### TASK-002: Fill in missing SHA256 hashes in versions.json
 - **Problem**: All 4 model SHA256 hashes were empty in `Models/versions.json`
 - **Solution**: Ran `tools.stamp_model_hashes` to compute and fill in SHA256 hashes for all 4 models

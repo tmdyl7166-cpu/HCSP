@@ -1,0 +1,147 @@
+[
+  {
+    "check": "YL1API 默认端点/鉴权/探针符合 Vidu 文档",
+    "ok": true,
+    "detail": "https://api.vidu.com/ent/v2 / token / /subjects"
+  },
+  {
+    "check": "YL2API 默认端点/鉴权符合 Gemini 文档",
+    "ok": true,
+    "detail": "https://generativelanguage.googleapis.com/v1beta / x-goog-api-key"
+  },
+  {
+    "check": "YL3API 默认端点/鉴权符合 OpenAI 文档",
+    "ok": true,
+    "detail": "https://api.openai.com/v1 / bearer"
+  },
+  {
+    "check": "YL4API 默认端点/鉴权/探针为 Alibaba MaaS",
+    "ok": true,
+    "detail": "https://maas-api.antdigital.com/v1 / bearer / /models"
+  },
+  {
+    "check": "无密钥时 verified 为真也不算激活",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "AR 有「确认合成」按钮且默认禁用",
+    "ok": true,
+    "detail": "确认合成"
+  },
+  {
+    "check": "AR 不再有自动触发入口 _maybe_auto_run",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "只选身份源照片时按钮仍禁用",
+    "ok": true,
+    "detail": "还需选择目标素材；选好后会自动识别人物，点击「确认合成」开始"
+  },
+  {
+    "check": "选素材不会自动开始合成",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "素材选完 + 识别完成后仍不自动开始合成",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "check": "识别完成后「确认合成」变为可用",
+    "ok": false,
+    "detail": "换脸引擎未就绪：请到系统设置检查随包模型"
+  },
+  {
+    "check": "AI 参考照片预览本身是 2:3 画布",
+    "ok": true,
+    "detail": "96x144 ratio=0.667"
+  },
+  {
+    "check": "AI 参考照片盒子为 2:3 紧凑缩略（≤120×180）",
+    "ok": true,
+    "detail": "96x144"
+  },
+  {
+    "check": "AI 最终效果窗口（输入素材）是 2:3 画布",
+    "ok": true,
+    "detail": "149x223 ratio=0.668"
+  },
+  {
+    "check": "AI 最终效果窗口（最终输出）是 2:3 画布",
+    "ok": true,
+    "detail": "149x223 ratio=0.668"
+  },
+  {
+    "check": "AI 目标首帧缩略是 2:3 画布",
+    "ok": true,
+    "detail": "96x144 ratio=0.667"
+  },
+  {
+    "check": "AR source_view 为铺满舞台画布（不套 2:3）",
+    "ok": true,
+    "detail": "stage_fill=True fill=True"
+  },
+  {
+    "check": "AR target_view 为铺满舞台画布（不套 2:3）",
+    "ok": true,
+    "detail": "stage_fill=True fill=True"
+  },
+  {
+    "check": "AR preview_view 是 2:3 画布",
+    "ok": true,
+    "detail": "143x214 ratio=0.668"
+  },
+  {
+    "check": "AR out_view 是 2:3 画布",
+    "ok": true,
+    "detail": "143x214 ratio=0.668"
+  },
+  {
+    "check": "摄像头 source_view 是 2:3 画布",
+    "ok": true,
+    "detail": "96x144 ratio=0.667"
+  },
+  {
+    "check": "摄像头 target_thumb 是 2:3 画布",
+    "ok": true,
+    "detail": "48x72 ratio=0.667"
+  },
+  {
+    "check": "摄像头 canvas 是 2:3 画布",
+    "ok": true,
+    "detail": "241x361 ratio=0.668"
+  },
+  {
+    "check": "摄像头 target_view 是 2:3 画布",
+    "ok": true,
+    "detail": "241x361 ratio=0.668"
+  },
+  {
+    "check": "素材卡片缩略图为 2:3（120×180）",
+    "ok": true,
+    "detail": "120x180"
+  },
+  {
+    "check": "AI 页有右栏容器（做图 AI 选择 + 方案反馈）",
+    "ok": true,
+    "detail": "3"
+  },
+  {
+    "check": "窄屏：右栏并入左栏页签、右栏滚动区隐藏",
+    "ok": true,
+    "detail": "tab_idx=0"
+  },
+  {
+    "check": "宽屏：右栏回到右栏滚动区",
+    "ok": true,
+    "detail": "right_idx=0"
+  },
+  {
+    "check": "三栏阈值常量存在且落在窗口宽度区间",
+    "ok": true,
+    "detail": "1340"
+  }
+]

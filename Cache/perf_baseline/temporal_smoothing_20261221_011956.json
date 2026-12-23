@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "name": "抖动抑制（标准差下降≥40%）",
+      "pass": true,
+      "detail": "raw_std=1.66 smooth_std=0.67"
+    },
+    {
+      "name": "低置信度平滑更强",
+      "pass": true,
+      "detail": "low_conf_std=0.41"
+    },
+    {
+      "name": "alpha=0 直通无平滑",
+      "pass": true,
+      "detail": "x=110.0"
+    },
+    {
+      "name": "多 track 独立",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "丢失超阈值判定移除",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "移除后 get 返回 None",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "reset 清空全部",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "pass": true,
+  "raw_std": 1.663,
+  "smooth_std": 0.667,
+  "created": "2026-12-21 01:19:56",
+  "name": "temporal_smoothing"
+}

@@ -1,0 +1,16 @@
+========================================================================
+源码审计扫描摘要（D1 静态门）
+扫描文件：166 个
+语法通过：162 个
+语法失败：4 个
+========================================================================
+
+失败文件：
+  [FAIL] app/__init__.py：SyntaxError: invalid non-printable character U+FEFF (1:1)
+  [FAIL] app/core/__init__.py：SyntaxError: invalid non-printable character U+FEFF (1:1)
+  [FAIL] app/ui/__init__.py：SyntaxError: invalid non-printable character U+FEFF (1:1)
+  [FAIL] tools/__init__.py：SyntaxError: invalid non-printable character U+FEFF (1:1)
+
+扫描目录：app, installer, tools, packaging
+结果：存在失败
+========================================================================

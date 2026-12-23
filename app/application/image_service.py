@@ -17,11 +17,16 @@ from app.core.settings import settings
 
 
 class ImageService:
-    """图片处理业务服务。"""
+    """图片处理业务服务。
+
+    对外提供统一的图片处理入口，供 UI 层和 AI 工作台调用。
+    底层复用 app/engines/registry.py 的注册表引擎，避免重复实现。
+    """
 
     def __init__(self, container=None) -> None:
         self._container = container
         self._scheduler: JobScheduler | None = None
+        self._engine = None  # 懒加载：首次使用时由 engine_registry.engine() 创建
 
     @property
     def scheduler(self) -> JobScheduler:
@@ -34,6 +39,12 @@ class ImageService:
     # ------------------------------------------------------------------
     # 预热与状态
     # ------------------------------------------------------------------
+    def _get_engine(self):
+        """懒加载换脸引擎单例。"""
+        if self._engine is None:
+            self._engine = engine_registry.engine()
+        return self._engine
+
     def prewarm(self, include_restore: bool = False) -> bool:
         """预热模型Session，完成后回主线程更新状态栏。
 
@@ -43,18 +54,32 @@ class ImageService:
         Returns:
             是否预热成功
         """
-        ok = bool(self._engine.prewarm(include_restore=include_restore))
-        detail = "" if ok else (self._engine.status.detail or "未知原因")
-        return ok
+        try:
+            eng = self._get_engine()
+            ok = bool(eng.prewarm(include_restore=include_restore))
+            detail = "" if ok else (eng.status.detail or "未知原因")
+            return ok
+        except Exception:
+            return False
 
     def status(self) -> dict[str, Any]:
         """返回换脸引擎当前状态。
 
         Returns:
-            包含 ready 和 detail/reason 的字典
+            包含 backend, swap_ready, device, provider, reason, detail, label 的字典
         """
         try:
-            return self._engine.status.model_dump() if hasattr(self._engine.status, "model_dump") else dict(self._engine.status)
+            eng = self._get_engine()
+            st = eng.status
+            return {
+                "backend": st.backend,
+                "swap_ready": st.swap_ready,
+                "device": st.device,
+                "provider": st.provider,
+                "reason": st.reason,
+                "detail": st.detail or st.reason,
+                "label": st.label,
+            }
         except Exception:
             return {"ready": False, "reason": "引擎状态查询失败"}
 

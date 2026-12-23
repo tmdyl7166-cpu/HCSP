@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "name": "无遮挡脸评分低",
+      "pass": true,
+      "detail": "score=0.0"
+    },
+    {
+      "name": "下半脸遮挡评分高",
+      "pass": true,
+      "detail": "score=1.0 types=['下半脸遮挡（口罩/下巴）']"
+    },
+    {
+      "name": "门禁开关生效",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "门禁可关闭",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "阈值钳制到 0-1",
+      "pass": true,
+      "detail": "threshold=1.0"
+    },
+    {
+      "name": "门禁跳过计数可查询",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "settings 配置键存在",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "遮挡脸会被门禁跳过",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "干净脸不会被门禁跳过",
+      "pass": true,
+      "detail": ""
+    }
+  ],
+  "pass": true,
+  "clean_score": 0.0,
+  "occluded_score": 1.0,
+  "created": "2026-12-22 18:08:02",
+  "name": "occlusion_gate"
+}
