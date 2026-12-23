@@ -1,0 +1,27 @@
+{
+  "ts": "2026-12-24 01:05:17",
+  "vcam": {
+    "registered": [
+      false,
+      "内置虚拟摄像头尚未安装（运行 tools/install_virtualcam.py）"
+    ],
+    "appdata_res": "C:\\Users\\Y\\AppData\\Roaming\\obs-virtualcam.txt",
+    "directshow_names": [
+      "VirtualBox Webcam - USB2.0 HD UVC WebCam"
+    ],
+    "enum_error": "AttributeError: module 'app.core.vcam' has no attribute 'enumerate_devices'"
+  },
+  "realtime": {
+    "enumerate": [],
+    "open": {
+      "opened": false,
+      "error": "module 'app.core.realtime' has no attribute 'CameraCapture'"
+    }
+  },
+  "planner": {
+    "error": "Traceback (most recent call last):\n  File \"D:\\A\\HCSP\\tools\\verification\\manual\\landing_probe_stage5b.py\", line 60, in main\n    facts = planner.MaterialFacts()\n            ^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: MaterialFacts.__init__() missing 1 required positional argument: 'kind'\n"
+  },
+  "envcheck": {
+    "error": "Traceback (most recent call last):\n  File \"D:\\A\\HCSP\\tools\\verification\\manual\\landing_probe_stage5b.py\", line 82, in main\n    out[\"envcheck\"] = [{\"name\": c.name, \"ok\": c.ok, \"detail\": str(c.detail)[:160]}\n                                ^^^^^^\nAttributeError: 'Check' object has no attribute 'name'\n"
+  }
+}

@@ -1,0 +1,387 @@
+{
+  "ts": "2026-12-24 01:02:43",
+  "ui": {
+    "started": false,
+    "error": "Traceback (most recent call last):\n  File \"D:\\A\\HCSP\\tools\\verification\\manual\\landing_probe_stage4.py\", line 32, in main\n    win = MainWindow()\n          ^^^^^^^^^^^^\n  File \"D:\\A\\HCSP\\app\\ui\\main_window.py\", line 172, in __init__\n    self._wire()\n  File \"D:\\A\\HCSP\\app\\ui\\main_window.py\", line 928, in _wire\n    self._update_engine_pills()\n  File \"D:\\A\\HCSP\\app\\ui\\main_window.py\", line 932, in _update_engine_pills\n    swap_info = self._container.image_service.swap_ready()\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAttributeError: 'ImageService' object has no attribute 'swap_ready'\n"
+  },
+  "scheduler": {
+    "error": "Traceback (most recent call last):\n  File \"D:\\A\\HCSP\\tools\\verification\\manual\\landing_probe_stage4.py\", line 84, in main\n    res = sch.submit(\"landing_probe_job\", job)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: JobScheduler.submit() missing 2 required positional arguments: 'payload' and 'opts'\n"
+  },
+  "project": {
+    "init_signature": "(self, id: 'str', name: 'str', root: 'Path', created: 'str' = <factory>, updated: 'str' = <factory>, scenes: 'list[Scene]' = <factory>, sources: 'list[dict]' = <factory>, targets: 'list[dict]' = <factory>, active_scene: 'str' = '', version: 'int' = 1, meta: 'dict[str, Any]' = <factory>, dirty: 'bool' = False) -> None"
+  },
+  "settings": {
+    "read": true,
+    "write_readback": false,
+    "persisted_files": [
+      "app.json",
+      "app.json.bak"
+    ],
+    "settings_dir": "D:\\A\\HCSP\\Settings"
+  },
+  "model_center": {
+    "registry": [
+      {
+        "id": "yunet",
+        "name": "人脸定位",
+        "kind": "detect",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\face_detection_yunet_2023mar.onnx",
+        "sha256": "",
+        "source": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+        "deps": [],
+        "backend": "opencv_dnn",
+        "io_spec": {
+          "inputs": [
+            "input"
+          ],
+          "outputs": [
+            "boxes",
+            "scores",
+            "landmarks"
+          ]
+        },
+        "installed": true,
+        "available": true,
+        "compatibility": {
+          "supported": true,
+          "reason": ""
+        },
+        "size_mb": 0.2,
+        "license": "OpenCV Zoo 模型许可（以官方页面为准）",
+        "license_status": "ok",
+        "hot_swap": true,
+        "versions": [
+          {
+            "version": "v1",
+            "path": "face_detection_yunet_2023mar.onnx",
+            "sha256": "",
+            "size": 232589,
+            "url": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+            "opset": 0,
+            "compatible_engines": [],
+            "notes": "在画面里找到人脸并标出眼睛、鼻尖、嘴角位置"
+          }
+        ],
+        "notes": "在画面里找到人脸并标出眼睛、鼻尖、嘴角位置",
+        "reason": "",
+        "kind_label": "人脸检测"
+      },
+      {
+        "id": "arcface",
+        "name": "人脸特征",
+        "kind": "embed",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\insightface\\arcface_w600k_r50.onnx",
+        "sha256": "",
+        "source": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/arcface_w600k_r50.onnx",
+        "deps": [
+          "yunet"
+        ],
+        "backend": "onnxruntime",
+        "io_spec": {
+          "inputs": [
+            "input"
+          ],
+          "outputs": [
+            "output"
+          ]
+        },
+        "installed": true,
+        "available": true,
+        "compatibility": {
+          "supported": true,
+          "reason": ""
+        },
+        "size_mb": 166.3,
+        "license": "InsightFace 预训练模型（仅限非商业研究）",
+        "license_status": "ok",
+        "hot_swap": true,
+        "versions": [
+          {
+            "version": "v1",
+            "path": "insightface/arcface_w600k_r50.onnx",
+            "sha256": "",
+            "size": 174388474,
+            "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/arcface_w600k_r50.onnx",
+            "opset": 0,
+            "compatible_engines": [],
+            "notes": "提取来源人脸的身份特征，供换脸时使用"
+          }
+        ],
+        "notes": "提取来源人脸的身份特征，供换脸时使用",
+        "reason": "",
+        "kind_label": "人脸特征"
+      },
+      {
+        "id": "inswapper",
+        "name": "换脸推理",
+        "kind": "swap",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\inswapper_128.onnx",
+        "sha256": "",
+        "source": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/inswapper_128.onnx",
+        "deps": [
+          "arcface",
+          "yunet"
+        ],
+        "backend": "onnxruntime",
+        "io_spec": {
+          "inputs": [
+            "target",
+            "source"
+          ],
+          "outputs": [
+            "output"
+          ]
+        },
+        "installed": true,
+        "available": true,
+        "compatibility": {
+          "supported": true,
+          "reason": "",
+          "family": "inswapper",
+          "display": "inswapper 128（现有基线）",
+          "size": 128
+        },
+        "size_mb": 529.6,
+        "license": "InsightFace inswapper（仅限非商业研究）",
+        "license_status": "ok",
+        "hot_swap": true,
+        "versions": [
+          {
+            "version": "v1",
+            "path": "inswapper_128.onnx",
+            "sha256": "",
+            "size": 555303150,
+            "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/inswapper_128.onnx",
+            "opset": 0,
+            "compatible_engines": [],
+            "notes": "把来源人脸的特征写入目标人脸（核心模型）"
+          }
+        ],
+        "notes": "把来源人脸的特征写入目标人脸（核心模型）",
+        "reason": "",
+        "kind_label": "换脸推理"
+      },
+      {
+        "id": "gfpgan",
+        "name": "人脸修复",
+        "kind": "restore",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\gfpgan_1.4.onnx",
+        "sha256": "",
+        "source": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/gfpgan_1.4.onnx",
+        "deps": [],
+        "backend": "onnxruntime",
+        "io_spec": {
+          "inputs": [
+            "input"
+          ],
+          "outputs": [
+            "output"
+          ]
+        },
+        "installed": true,
+        "available": true,
+        "compatibility": {
+          "supported": true,
+          "reason": "",
+          "family": "gfpgan",
+          "display": "GFPGAN 1.4（现有基线）",
+          "size": 512
+        },
+        "size_mb": 324.5,
+        "license": "GFPGAN（以官方页面为准）",
+        "license_status": "ok",
+        "hot_swap": true,
+        "versions": [
+          {
+            "version": "v1",
+            "path": "gfpgan_1.4.onnx",
+            "sha256": "",
+            "size": 340299087,
+            "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/gfpgan_1.4.onnx",
+            "opset": 0,
+            "compatible_engines": [],
+            "notes": "合成后提升五官清晰度与质感（可选，速度较慢）"
+          }
+        ],
+        "notes": "合成后提升五官清晰度与质感（可选，速度较慢）",
+        "reason": "",
+        "kind_label": "人脸修复"
+      },
+      {
+        "id": "本地YL模型1",
+        "name": "本地 YL 模型 1",
+        "kind": "generative",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_klein_4b",
+        "sha256": "",
+        "source": "huggingface",
+        "deps": [
+          "FLUX.2 Klein 4B",
+          "Wan 2.2 TI2V-5B"
+        ],
+        "backend": "local",
+        "io_spec": {
+          "inputs": [
+            "prompt",
+            "image"
+          ],
+          "outputs": [
+            "image",
+            "video"
+          ]
+        },
+        "installed": false,
+        "available": false,
+        "compatibility": {
+          "supported": true,
+          "min": "内存 16 GB+ / 显存 8 GB+ / 磁盘 50 GB+",
+          "recommended": "建议内存 32 GB / 显存 12 GB / 磁盘 100 GB",
+          "note": "轻量级图片 + 视频生成。"
+        },
+        "size_mb": 0.0,
+        "license": "",
+        "license_status": "not_applicable",
+        "hot_swap": false,
+        "versions": [],
+        "notes": "轻量级图片 + 视频生成。",
+        "reason": "尚未下载",
+        "kind_label": "生成式模型"
+      },
+      {
+        "id": "本地YL模型2",
+        "name": "本地 YL 模型 2",
+        "kind": "generative",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_dev_i2v_14b",
+        "sha256": "",
+        "source": "huggingface",
+        "deps": [
+          "FLUX.2 [dev]",
+          "Wan 2.2 I2V-14B"
+        ],
+        "backend": "local",
+        "io_spec": {
+          "inputs": [
+            "prompt",
+            "image"
+          ],
+          "outputs": [
+            "image",
+            "video"
+          ]
+        },
+        "installed": false,
+        "available": false,
+        "compatibility": {
+          "supported": true,
+          "min": "内存 32 GB+ / 显存 16 GB+ / 磁盘 100 GB+",
+          "recommended": "建议内存 64 GB / 显存 24 GB / 磁盘 200 GB",
+          "note": "中高配图片 + 图生视频。"
+        },
+        "size_mb": 0.0,
+        "license": "",
+        "license_status": "not_applicable",
+        "hot_swap": false,
+        "versions": [],
+        "notes": "中高配图片 + 图生视频。",
+        "reason": "尚未下载",
+        "kind_label": "生成式模型"
+      },
+      {
+        "id": "本地YL模型3",
+        "name": "本地 YL 模型 3",
+        "kind": "generative",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_dev_animate_14b",
+        "sha256": "",
+        "source": "huggingface",
+        "deps": [
+          "FLUX.2 [dev]",
+          "Wan2.2-Animate-14B"
+        ],
+        "backend": "local",
+        "io_spec": {
+          "inputs": [
+            "prompt",
+            "image"
+          ],
+          "outputs": [
+            "image",
+            "video"
+          ]
+        },
+        "installed": false,
+        "available": false,
+        "compatibility": {
+          "supported": true,
+          "min": "内存 32 GB+ / 显存 24 GB+ / 磁盘 150 GB+",
+          "recommended": "建议内存 64 GB / 显存 32 GB / 磁盘 300 GB",
+          "note": "高配图片 + 动画视频。"
+        },
+        "size_mb": 0.0,
+        "license": "",
+        "license_status": "not_applicable",
+        "hot_swap": false,
+        "versions": [],
+        "notes": "高配图片 + 动画视频。",
+        "reason": "尚未下载",
+        "kind_label": "生成式模型"
+      }
+    ],
+    "verify": {
+      "yunet": {
+        "ok": true,
+        "id": "yunet",
+        "path": "D:\\A\\HCSP\\Models\\face_detection_yunet_2023mar.onnx",
+        "sha256": "",
+        "message": "yunet 文件存在，但清单未记录 SHA256，未做哈希核对"
+      },
+      "arcface": {
+        "ok": true,
+        "id": "arcface",
+        "path": "D:\\A\\HCSP\\Models\\insightface\\arcface_w600k_r50.onnx",
+        "sha256": "",
+        "message": "arcface 文件存在，但清单未记录 SHA256，未做哈希核对"
+      },
+      "inswapper": {
+        "ok": true,
+        "id": "inswapper",
+        "path": "D:\\A\\HCSP\\Models\\inswapper_128.onnx",
+        "sha256": "",
+        "message": "inswapper 文件存在，但清单未记录 SHA256，未做哈希核对"
+      },
+      "gfpgan": {
+        "ok": true,
+        "id": "gfpgan",
+        "path": "D:\\A\\HCSP\\Models\\gfpgan_1.4.onnx",
+        "sha256": "",
+        "message": "gfpgan 文件存在，但清单未记录 SHA256，未做哈希核对"
+      },
+      "本地YL模型1": {
+        "ok": false,
+        "id": "本地YL模型1",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_klein_4b",
+        "sha256": "",
+        "message": "缺少模型文件：flux2_klein_4b/flux2_klein_4b.safetensors、wan_ti2v_5b/wan2.2_ti2v_5b.safetensors"
+      },
+      "本地YL模型2": {
+        "ok": false,
+        "id": "本地YL模型2",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_dev_i2v_14b",
+        "sha256": "",
+        "message": "缺少模型文件：flux_dev/flux2_dev.safetensors、wan_i2v_14b/wan2.2_i2v_14b.safetensors"
+      },
+      "本地YL模型3": {
+        "ok": false,
+        "id": "本地YL模型3",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_dev_animate_14b",
+        "sha256": "",
+        "message": "缺少模型文件：flux_dev/flux2_dev.safetensors、wan_animate_14b/wan2.2_animate_14b.safetensors"
+      }
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "ts": "2026-12-24 01:04:45",
+  "cameras": {
+    "list": null
+  },
+  "realtime": {
+    "status": null
+  },
+  "vcam": {
+    "status": null
+  },
+  "planner": {
+    "error": "Traceback (most recent call last):\n  File \"D:\\A\\HCSP\\tools\\verification\\manual\\landing_probe_stage5.py\", line 57, in main\n    from app.ai.planner import Planner\nImportError: cannot import name 'Planner' from 'app.ai.planner' (D:\\A\\HCSP\\app\\ai\\planner.py)\n"
+  },
+  "llama": {
+    "runtime_installed": false,
+    "model_file_exists": false,
+    "model_integrity": false,
+    "mmproj_exists": false,
+    "server_running": false,
+    "text_inference_ready": false,
+    "vision_inference_ready": false
+  },
+  "image_ai": {
+    "available": null,
+    "public": [
+      "API_TYPES",
+      "APP_VERSION",
+      "ApiImageAI",
+      "DEFAULT_TIMEOUT",
+      "ENCODING_HINT",
+      "KEY_ASCII_HINT",
+      "KEY_MATCH_HINT",
+      "MAX_RESPONSE_BYTES",
+      "OPENAI_COMPATIBLE_PROVIDERS",
+      "Path",
+      "VENDOR_NAMES",
+      "VENDOR_SHORT",
+      "activate_api",
+      "annotations",
+      "api_base_url",
+      "api_docs_url",
+      "api_key_problem",
+      "api_key_setting",
+      "api_model",
+      "api_status"
+    ]
+  },
+  "installer": {
+    "releases_files": [
+      "releases\\README.md",
+      "releases\\v7.0\\Phase_G_最终验收报告.md"
+    ],
+    "exe_or_msi": [],
+    "dist_dir_exists": false,
+    "build_dir_exists": false,
+    "vendor_dll": true
+  }
+}

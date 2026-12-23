@@ -1,0 +1,233 @@
+{
+  "ts": "2026-12-24 00:50:11",
+  "cases": [
+    {
+      "case": "group_all",
+      "swap_seconds": 17.51,
+      "swap_keys": [
+        "image",
+        "faces",
+        "seconds"
+      ],
+      "saved": true,
+      "path": "D:\\A\\HCSP\\validation\\evidence\\landing_probe_2026-12-24\\group_all.jpg",
+      "faces_swapped": null,
+      "identity": null,
+      "identity_best": 0.884,
+      "quality_overall": 0.872,
+      "quality_grade": "A",
+      "verdict": "pass",
+      "defect": "",
+      "reason": "质量达标",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 0.5,
+        "occlusion": 1.0,
+        "sharpness": 0.72,
+        "color": 0.799
+      }
+    },
+    {
+      "case": "group_largest",
+      "swap_seconds": 3.92,
+      "swap_keys": [
+        "image",
+        "faces",
+        "seconds"
+      ],
+      "saved": true,
+      "path": "D:\\A\\HCSP\\validation\\evidence\\landing_probe_2026-12-24\\group_largest.jpg",
+      "faces_swapped": null,
+      "identity": null,
+      "identity_best": 0.842,
+      "quality_overall": 0.874,
+      "quality_grade": "A",
+      "verdict": "pass",
+      "defect": "",
+      "reason": "质量达标",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 0.5,
+        "occlusion": 1.0,
+        "sharpness": 0.735,
+        "color": 0.799
+      }
+    },
+    {
+      "case": "frontal",
+      "swap_seconds": 3.87,
+      "saved": true,
+      "identity": null,
+      "identity_best": 0.919,
+      "quality_overall": 0.834,
+      "quality_grade": "B",
+      "verdict": "retry",
+      "defect": "seam",
+      "reason": "人脸边缘可能偏生硬（改动覆盖 10%，边缘突变 0.49，内外亮度差 0.18）",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 0.934,
+        "edge": 0.553,
+        "occlusion": 1.0,
+        "sharpness": 0.484,
+        "color": 0.703
+      }
+    },
+    {
+      "case": "side_face",
+      "swap_seconds": 3.95,
+      "saved": true,
+      "identity": null,
+      "identity_best": 0.822,
+      "quality_overall": 0.828,
+      "quality_grade": "B",
+      "verdict": "retry",
+      "defect": "seam",
+      "reason": "人脸边缘可能偏生硬（改动覆盖 24%，边缘突变 0.50，内外亮度差 0.21）",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 0.492,
+        "occlusion": 1.0,
+        "sharpness": 0.51,
+        "color": 0.623
+      }
+    },
+    {
+      "case": "small_face",
+      "swap_seconds": 3.54,
+      "saved": true,
+      "identity": null,
+      "identity_best": 0.91,
+      "quality_overall": 0.862,
+      "quality_grade": "A",
+      "verdict": "retry",
+      "defect": "seam",
+      "reason": "人脸边缘可能偏生硬（改动覆盖 8%，边缘突变 0.43，内外亮度差 0.20）",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 0.574,
+        "occlusion": 1.0,
+        "sharpness": 0.803,
+        "color": 0.466
+      }
+    },
+    {
+      "case": "blur",
+      "swap_seconds": 5.6,
+      "saved": true,
+      "identity": null,
+      "identity_best": 0.9,
+      "quality_overall": 0.747,
+      "quality_grade": "B",
+      "verdict": "retry",
+      "defect": "sharpness",
+      "reason": "画面偏软，建议开启画质修复；人脸边缘可能偏生硬（改动覆盖 5%，边缘突变 0.56，内外亮度差 0.23）",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 0.896,
+        "edge": 0.405,
+        "occlusion": 1.0,
+        "sharpness": 0.117,
+        "color": 0.543
+      }
+    },
+    {
+      "case": "low_light",
+      "swap_seconds": 3.25,
+      "saved": true,
+      "identity": null,
+      "identity_best": 0.897,
+      "quality_overall": 0.868,
+      "quality_grade": "A",
+      "verdict": "retry",
+      "defect": "sharpness",
+      "reason": "画面偏软，建议开启画质修复",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 0.845,
+        "occlusion": 1.0,
+        "sharpness": 0.248,
+        "color": 0.851
+      }
+    },
+    {
+      "case": "glasses",
+      "swap_seconds": 3.05,
+      "saved": true,
+      "identity": null,
+      "identity_best": 0.83,
+      "quality_overall": 0.861,
+      "quality_grade": "A",
+      "verdict": "pass",
+      "defect": "",
+      "reason": "质量达标",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 0.937,
+        "pose": 1.0,
+        "edge": 0.645,
+        "occlusion": 0.869,
+        "sharpness": 0.607,
+        "color": 0.848
+      }
+    },
+    {
+      "case": "occlusion",
+      "swap_seconds": 0.09,
+      "saved": true,
+      "identity": null,
+      "identity_best": 0.682,
+      "quality_overall": 0.559,
+      "quality_grade": "D",
+      "verdict": "retry",
+      "defect": "seam",
+      "reason": "人脸边缘可能偏生硬（改动覆盖 0%，边缘突变 0.86，内外亮度差 0.20）；人脸遮挡面积 55%（下半脸遮挡（口罩/下巴））",
+      "quality_scores": {
+        "identity": 0.88,
+        "structure": 0.45,
+        "pose": 1.0,
+        "edge": 0.21,
+        "occlusion": 0.0,
+        "sharpness": 0.81,
+        "color": 0.145
+      }
+    }
+  ],
+  "param_effect_mean_abs_diff": {
+    "feather_005": 0.2246,
+    "feather_045": 0.2279,
+    "color_off": 0.2225
+  },
+  "export_reread": {
+    "jpg": {
+      "write": true,
+      "reread": true,
+      "shape_match": true,
+      "bytes": 239217
+    },
+    "png": {
+      "write": true,
+      "reread": true,
+      "shape_match": true,
+      "bytes": 1420601
+    },
+    "webp": {
+      "write": true,
+      "reread": true,
+      "shape_match": true,
+      "bytes": 608810
+    }
+  }
+}

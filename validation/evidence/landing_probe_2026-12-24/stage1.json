@@ -1,0 +1,68 @@
+{
+  "stage": 1,
+  "ts": "2026-12-24 00:48:55",
+  "engine_status_initial": {
+    "backend": "inswapper",
+    "swap_ready": true,
+    "device": "CPU",
+    "provider": "AzureExecutionProvider,CPUExecutionProvider",
+    "reason": "换脸已就绪",
+    "detail": "使用 inswapper 128（现有基线）（128px，离线像素增强 256px），版本 v1，运算设备：CPU。",
+    "label": "换脸引擎就绪 · CPU"
+  },
+  "prewarm_ok": true,
+  "prewarm_seconds": 26.73,
+  "engine_status_after_prewarm": {
+    "backend": "inswapper",
+    "swap_ready": true,
+    "device": "CPU",
+    "provider": "AzureExecutionProvider,CPUExecutionProvider",
+    "reason": "换脸已就绪",
+    "detail": "已加载 inswapper 128（现有基线），运算设备：CPU。",
+    "label": "换脸引擎就绪 · CPU"
+  },
+  "model_status": {
+    "total": 7,
+    "installed": 4,
+    "available": 4,
+    "missing": [
+      "本地YL模型1",
+      "本地YL模型2",
+      "本地YL模型3"
+    ],
+    "blocked": [],
+    "by_kind": {
+      "detect": 1,
+      "embed": 1,
+      "swap": 1,
+      "restore": 1,
+      "generative": 3
+    },
+    "runtime": {
+      "providers": [],
+      "execution_mode": "sequential",
+      "intra_op_threads": 6,
+      "sessions": 2
+    }
+  },
+  "detect_target_seconds": 0.28,
+  "detect_target_face_count": 5,
+  "detect_target_raw_keys": [
+    "count",
+    "faces",
+    "width",
+    "height"
+  ],
+  "detect_source_face_count": 1,
+  "embed_seconds": 0.36,
+  "embed_keys": [
+    "embedding",
+    "box",
+    "sharpness",
+    "face_ratio",
+    "frontal",
+    "tips",
+    "suitable"
+  ],
+  "embed_ok": true
+}

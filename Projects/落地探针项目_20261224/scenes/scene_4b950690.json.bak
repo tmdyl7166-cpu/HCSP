@@ -1,0 +1,65 @@
+{
+  "id": "scene_4b950690",
+  "name": "场景 01",
+  "mode": "video",
+  "source_id": "",
+  "target_id": "",
+  "selected": [],
+  "mapping": {},
+  "params": {
+    "face": {
+      "match_mode": "auto",
+      "detect_threshold": 0.85,
+      "multi_map": true,
+      "overlay": true
+    },
+    "blend": {
+      "strength": 0.9,
+      "edge_feather": true,
+      "color_match": true,
+      "light_match": true,
+      "mask": "auto",
+      "preview_quality": "中",
+      "restore": false
+    },
+    "video": {
+      "start": 0.0,
+      "end": 0.0,
+      "fps_mode": "source",
+      "fps": 0,
+      "resolution": "source",
+      "codec": "mp4v",
+      "keep_audio": true,
+      "resume": false
+    },
+    "image": {
+      "max_size": 0,
+      "format": "jpg",
+      "quality": 95,
+      "keep_ratio": true,
+      "keep_exif": true
+    },
+    "gpu": {
+      "device": "auto",
+      "vram_limit": 3.0,
+      "proc_res": 512,
+      "batch": 4,
+      "low_vram": true,
+      "priority": "balanced"
+    },
+    "output": {
+      "dir": "",
+      "name": "{scene}_{time}",
+      "codec": "mp4v",
+      "resolution": "source",
+      "fps": "source",
+      "audio_codec": "aac",
+      "image_format": "jpg",
+      "autosave": true
+    }
+  },
+  "outputs": [],
+  "note": "",
+  "created": "2026-12-24 01:03:49",
+  "updated": "2026-12-24 01:03:49"
+}
