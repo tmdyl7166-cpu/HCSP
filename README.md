@@ -32,7 +32,7 @@
 1. **Markdown 结构检查**：符合 13 章节要求，无遗漏、无重复。
 2. **本地链接存在性**：所有 `./docs/...`、`../README.md` 等相对链接指向仓库内实际文件。
 3. **图片文件检查**：`assets/brand/yl.jpg` (55702 bytes) 存在，文中引用的图片路径需根据实际 `app/resources/` 核对。
-4. **代码版本一致性**：README 第 2 章版本 `7.0.0` 与 `app/core/paths.py` 中 `APP_VERSION` 一致。
+4. **代码版本一致性**：README 第 2 章版本 `7.0.0.0` 与 `app/core/paths.py` 中 `APP_VERSION` 一致。
 5. **启动/安装/测试命令核对**：`run.bat`, `run_console.bat`, `setup.bat` 命令真实存在，行为符合预期。
 6. **功能状态与源码核对**：✅ 所有✅/⚠️标记均根据源码实际实现情况判定，不存在虚假宣称。
 7. **README 与 docs/README.md 链接一致性**：大部分链接匹配，个别历史链接已迁移至 `docs/archive/`，标记为“已迁移”。
@@ -48,7 +48,7 @@
 |------|------|------|
 | **README.md** | 完全重构，符合 13 章结构 | 完成 |
 | **docs/README.md** | 同步修复失效链接，保留现有文档导航 | 待检查 |
-| **版本核对** | 从 `app/core/paths.py` 读取 `APP_VERSION = "7.0.0"` | 已确认 |
+| **版本核对** | 从 `app/core/paths.py` 读取 `APP_VERSION = "7.0.0.0"` | 已确认 |
 | **结构核对** | 核对 `app/main.py`, `app/ui`, `app/ai`, `app/core`, `app/application`, `app/engines`, `app/pipeline` | 结构匹配 |
 | **安装脚本核对** | 核对 `requirements.txt`, `setup.bat`, `run.bat`, `run_console.bat`, `packaging/build_release.py` | 内容一致 |
 | **内部链接检查** | 检查所有本地链接、图片、命令是否真实存在 | 详见验收报告 |
@@ -60,7 +60,7 @@
 ### 13.1 项目维护
 
 - **项目方**：NightSpirit Studio
-- **当前版本**：v7.0.0 (2026-12-21)
+- **当前版本**：v7.0.0.0 (2026-12-21)
 - **主要贡献者**：见 Git 历史
 - **Issue 跟踪**：GitHub Issues（请勿在 README 中留联系方式，转向 Issues）
 - **版本发布**：`packaging/build_release.py` 生成 Windows 安装包，需先运行 `verify_versions()` 与 `verify_bundled_assets()`。
@@ -240,7 +240,7 @@ HCSP/
 │  │  ├─ api_activation.py
 │  │  └─ ...
 │  ├─ core/                # 核心服务层
-│  │  ├─ paths.py          # 路径、版本配置，APP_VERSION = "7.0.0"
+│  │  ├─ paths.py          # 路径、版本配置，APP_VERSION = "7.0.0.0"
 │  │  ├─ model_service.py
 │  │  ├─ model_manager.py
 │  │  ├─ swap.py          # 换脸引擎
@@ -397,7 +397,7 @@ python -m app.main
 
 ### 5.3 关键组件说明
 
-- **`app/core/paths.py`**：管理 `APP_ROOT`, `MODELS_DIR`, `CACHE_DIR` 等目录路径，版本信息 `APP_VERSION = "7.0.0"`。
+- **`app/core/paths.py`**：管理 `APP_ROOT`, `MODELS_DIR`, `CACHE_DIR` 等目录路径，版本信息 `APP_VERSION = "7.0.0.0"`。
 - **`app/core/model_service.py`**：统一模型服务，列出所有模型的类型/版本/路径/哈希/来源/依赖/后端/输入输出规范/安装与可用状态/兼容性。
 - **`app/engines/registry.py`**：8 个内置引擎全部声明，包含 `requires_api_key`, `hardware`, `memory_mb`, `concurrency`, `timeout_s`, `cancellable`, `error_format`, `recoverable` 等字段。
 - **`app/pipeline/video_task.py`**：视频任务管理，分段处理、断点续跑、质量报告。
@@ -460,7 +460,7 @@ python -m app.main
 
 | 项目 | 状态 | 备注 |
 |------|------|------|
-| **版本** | v7.0.0 | 通过 `app/core/paths.py` 确认 |
+| **版本** | v7.0.0.0 | 通过 `app/core/paths.py` 确认 |
 | **发行包** | 已发布 | `build_release.py` 生成的 Windows 安装包 |
 | **源码仓库** | 主分支活跃 | main 分支，最近合入 v6.3.2 系列修复 |
 | **CI/CD** | 存在预先错误 | 已知 CI 在某些环境下报告构建/测试错误，本文档将其标记为“预先存在问题”，不作为已通过状态宣称 |
@@ -472,7 +472,7 @@ python -m app.main
 
 **Local AI Media Workspace**
 
-Version: **7.0.0** (2026-12-21)
+Version: **7.0.0.0** (2026-12-21)
 
 > **Product Stage**: Active Development / v6.3 Series
 > **Official Source**: [GitHub Repository](https://github.com/tmdyl7166-cpu/HCSP)
@@ -483,7 +483,7 @@ Version: **7.0.0** (2026-12-21)
 
 **Local AI Media Workspace**
 
-Version: **7.0.0** (2026-12-21)
+Version: **7.0.0.0** (2026-12-21)
 
 > **Product Stage**: Active Development / v6.3 Series
 > **Official Source**: [GitHub Repository](https://github.com/tmdyl7166-cpu/HCSP)
@@ -509,7 +509,7 @@ Version: **7.0.0** (2026-12-21)
 
 | 项目 | 状态 | 备注 |
 |------|------|------|
-| **版本** | v7.0.0 | 通过 `app/core/paths.py` 确认 |
+| **版本** | v7.0.0.0 | 通过 `app/core/paths.py` 确认 |
 | **发行包** | 已发布 | `build_release.py` 生成的 Windows 安装包 |
 | **源码仓库** | 主分支活跃 | main 分支，最近合入 v6.3.2 系列修复 |
 | **CI/CD** | 存在预先错误 | 已知 CI 在某些环境下报告构建/测试错误，本文档将其标记为“预先存在问题”，不作为已通过状态宣称 |
