@@ -1,7 +1,11 @@
 from __future__ import annotations
 import hashlib
 import hmac as hmac_mod
+import json
+import os
+
 from . import auth_config
+from .error_log import note_swallowed
 from .paths import LICENSE_FILE
 
 SIG_ALGO_ED25519 = "ed25519"
@@ -167,43 +171,74 @@ def license_status() -> tuple[bool, str]:
             return False, f"读取许可证失败: {str(exc)[:80]}"
     
     # 检查是否有会话验证标记（表示已在当前进程中验证过）
-    import settings as settings_module
-    settings_path = os.path.dirname(str(LICENSE_FILE))
-    settings_json = os.path.join(settings_path, "settings.json")
-    if os.path.exists(settings_json):
-        try:
-            settings_data = settings_module.data
-            if settings_data.get("session_verified"):
-                return True, "会话已验证"
-        except Exception:
-            pass
-    
+    if _session_verified():
+        return True, "会话已验证"
+
     # 检查是否有一次性通行证
     if _consume_first_run_pass():
         return True, "一次性通行证有效"
-    
+
     return False, "未检测到许可证"
+
+
+# ---------------------------------------------------------------------------
+# 设置读取（统一走 app.core.settings，禁止裸 import settings）
+# ---------------------------------------------------------------------------
+
+def _settings_data() -> dict:
+    """读取应用设置快照。settings 不可用时返回空字典，不向外抛异常。"""
+    try:
+        from .settings import settings as app_settings
+
+        data = app_settings.data
+        return data if isinstance(data, dict) else {}
+    except Exception as exc:
+        note_swallowed("app/core/licensing.py:_settings_data", exc, level="warning")
+        return {}
+
+
+def _legacy_settings_json() -> dict:
+    """兼容旧版把 session 标记写在 license.json 同级 settings.json 的情况。"""
+    settings_json = os.path.join(os.path.dirname(str(LICENSE_FILE)), "settings.json")
+    if not os.path.exists(settings_json):
+        return {}
+    try:
+        with open(settings_json, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception as exc:
+        note_swallowed("app/core/licensing.py:_legacy_settings_json", exc, level="warning")
+        return {}
+
+
+def _session_verified() -> bool:
+    """当前进程是否已完成过会话验证（应用设置优先，旧版文件兼容）。"""
+    if _settings_data().get("session_verified"):
+        return True
+    return bool(_legacy_settings_json().get("session_verified"))
 
 
 def _consume_first_run_pass() -> bool:
     """消费一次性通行证（内部使用）。
-    
+
+    判定沿用历史语义：只有存在旧版 settings.json（说明本机确实安装运行过）
+    且通行证未被消费时，才发放一次通行证；发放后立刻落盘，避免重复放行。
+
     返回:
         bool: 是否成功消费
     """
-    settings_path = os.path.dirname(str(LICENSE_FILE))
-    settings_json = os.path.join(settings_path, "settings.json")
-    if os.path.exists(settings_json):
-        try:
-            import settings as settings_module
-            settings_data = settings_module.data
-            if settings_data.get("first_run_pass_consumed", False):
-                return False
-            # 标记为已消费
-            settings_data["first_run_pass_consumed"] = True
-            # 写入设置文件
-            settings_module.save_settings(settings_data)
-            return True
-        except Exception:
-            pass
-    return False
+    legacy = _legacy_settings_json()
+    if not legacy:
+        return False
+    if legacy.get("first_run_pass_consumed") or _settings_data().get(
+            "first_run_pass_consumed", False):
+        return False
+    try:
+        from .settings import settings as app_settings
+
+        app_settings.set("first_run_pass_consumed", True)
+        app_settings.save()
+    except Exception as exc:
+        note_swallowed("app/core/licensing.py:_consume_first_run_pass", exc, level="warning")
+        return False
+    return True
