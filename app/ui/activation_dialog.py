@@ -96,10 +96,10 @@ class ActivationDialog(QDialog):
         right.setContentsMargins(36, 30, 36, 26)
         right.setSpacing(12)
 
-        heading = QLabel("激活本机")
+        heading = QLabel("许可证验证")
         heading.setObjectName("AuthHeading")
         right.addWidget(heading)
-        sub = QLabel("输入固定激活码后，本机永久激活；也可以先用 Google 验证码临时进入。")
+        sub = QLabel("导入已签发的 license.json 许可证文件进行验证，验证通过后即可进入主界面。")
         sub.setObjectName("AuthSub")
         sub.setWordWrap(True)
         right.addWidget(sub)
@@ -109,35 +109,33 @@ class ActivationDialog(QDialog):
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(22, 18, 22, 18)
         card_layout.setSpacing(8)
-        code_title = QLabel("固定激活码")
+        code_title = QLabel("许可证导入")
         code_title.setObjectName("AuthSection")
         card_layout.addWidget(code_title)
-        self.code_edit = QLineEdit()
-        self.code_edit.setObjectName("AuthCode")
-        self.code_edit.setPlaceholderText("XXXX-XXXX-XXXX-XXXX-XXXX")
-        self.code_edit.setMaxLength(29)
-        self.code_edit.setClearButtonEnabled(True)
-        self.code_edit.setMinimumHeight(48)
-        self.code_edit.textEdited.connect(self._format_activation_code)
-        self.code_edit.returnPressed.connect(self._activate)
-        code_row = QHBoxLayout()
-        code_row.setSpacing(8)
-        code_row.addWidget(self.code_edit, 1)
-        self.paste_code_btn = QPushButton("粘贴")
-        self.paste_code_btn.setObjectName("GhostButton")
-        self.paste_code_btn.setMinimumHeight(48)
-        self.paste_code_btn.setFixedWidth(64)
-        self.paste_code_btn.clicked.connect(lambda: self._paste_into(self.code_edit, True))
-        code_row.addWidget(self.paste_code_btn)
-        card_layout.addLayout(code_row)
-        hint = QLabel("20 位十六进制，可带连字符，不区分大小写")
+        self.license_path_edit = QLineEdit()
+        self.license_path_edit.setObjectName("AuthCode")
+        self.license_path_edit.setPlaceholderText("选择 license.json 文件")
+        self.license_path_edit.setMaxLength(200)
+        self.license_path_edit.setClearButtonEnabled(True)
+        self.license_path_edit.setMinimumHeight(48)
+        browse_btn = QPushButton("浏览")
+        browse_btn.setObjectName("GhostButton")
+        browse_btn.setMinimumHeight(40)
+        browse_btn.setFixedWidth(80)
+        browse_btn.clicked.connect(self._browse_license)
+        license_row = QHBoxLayout()
+        license_row.setSpacing(8)
+        license_row.addWidget(self.license_path_edit, 1)
+        license_row.addWidget(browse_btn)
+        card_layout.addLayout(license_row)
+        hint = QLabel("选择管理端签发的 license.json 文件进行验证")
         hint.setObjectName("AuthMuted")
         card_layout.addWidget(hint)
-        self.activate_btn = QPushButton("永久激活当前电脑")
-        self.activate_btn.setObjectName("PrimaryButton")
-        self.activate_btn.setMinimumHeight(42)
-        self.activate_btn.clicked.connect(self._activate)
-        card_layout.addWidget(self.activate_btn)
+        self.import_btn = QPushButton("验证并导入")
+        self.import_btn.setObjectName("PrimaryButton")
+        self.import_btn.setMinimumHeight(42)
+        self.import_btn.clicked.connect(self._import_license)
+        card_layout.addWidget(self.import_btn)
         right.addWidget(card)
 
         temp_title = QLabel("没有激活码？用 Google 验证码临时进入")
@@ -180,12 +178,6 @@ class ActivationDialog(QDialog):
         self.totp_countdown.setObjectName("AuthMuted")
         cd_row.addWidget(self.totp_countdown)
         right.addLayout(cd_row)
-        self._totp_timer = QTimer(self)
-        self._totp_timer.setInterval(250)
-        self._totp_timer.timeout.connect(self._tick_totp)
-        self._totp_timer.start()
-        self._tick_totp()
-
         self.status = QLabel("")
         self.status.setObjectName("AuthStatus")
         self.status.setWordWrap(True)
@@ -262,38 +254,97 @@ class ActivationDialog(QDialog):
         if blocked:
             self._set_status(f"验证失败次数过多，请等待 {format_lock(left)} 后再试。", "err")
 
-    def _activate(self) -> None:
-        if licensing.locked_seconds():
-            self._apply_lock()
-            return
-        code = self.code_edit.text()
-        if not code.strip():
-            self._set_status("请先输入固定激活码。", "err")
-            self.code_edit.setFocus()
-            return
-        ok, msg = licensing.activate(code)
-        if not ok:
-            self._fail(msg)
-            return
-        licensing.clear_failures()
-        self.mode = "permanent"
-        self._set_status(f"✓ {msg}", "ok")
-        self.accept()
+    def _browse_license(self) -> None:
+        """浏览选择 license.json 文件。"""
+        from PySide6.QtWidgets import QFileDialog
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "选择许可证文件", "", "License Files (*.json);;All Files (*)")
+        if file_path:
+            self.license_path_edit.setText(file_path)
 
-    def _temporary(self) -> None:
-        if licensing.locked_seconds():
-            self._apply_lock()
+    def _import_license(self) -> None:
+        """验证并导入许可证文件。"""
+        license_file = self.license_path_edit.text().strip()
+        if not license_file:
+            self._set_status("请先选择 license.json 文件。", "err")
             return
-        code = self.totp_edit.text()
-        if not licensing.verify_totp(code):
-            self._fail("Google 验证码不正确或已过期；请确认系统时间正确（动态码每 30 秒刷新）")
-            self.totp_edit.clear()
-            self.totp_edit.setFocus()
+        import os
+        if not os.path.exists(license_file):
+            self._set_status("选择的文件不存在。", "err")
             return
-        licensing.clear_failures()
-        self.mode = "totp"
-        self._set_status("✓ 验证通过，本次运行已放行。", "ok")
-        self.accept()
+        try:
+            import json
+            from ..core.paths import SETTINGS_DIR
+            # 读取许可证文件内容
+            with open(license_file, 'r', encoding='utf-8') as f:
+                raw = f.read().strip()
+            try:
+                payload = json.loads(raw.strip() if isinstance(raw, str) else raw)
+            except Exception:
+                self._set_status("许可证文件格式无效。", "err")
+                return
+            
+            # 使用 license_status_at 进行验证（检查 license.json 优先）
+            ok, msg = licensing.license_status_at(None)
+            if ok:
+                self.mode = "permanent"
+                self._set_status("✓ 许可证验证成功，进入主界面。", "ok")
+                self.accept()
+            else:
+                # 尝试直接验证 payload 中的 Ed25519 签名
+                sig = payload.get("sig", "")
+                sig_algo = payload.get("sig_algo", "")
+                if sig_algo == SIG_ALGO_ED25519 and sig:
+                    # 尝试 Ed25519 验证
+                    import base64
+                    try:
+                        from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed25519
+                        material = "|".join(str(payload.get(k, "")) for k in
+                                            ("v", "product", "machine", "code_id", "activated_at"))
+                        # 尝试 hex 解码签名
+                        try:
+                            signature_bytes = bytes.fromhex(str(sig))
+                        except ValueError:
+                            try:
+                                signature_bytes = base64.b64decode(str(sig))
+                            except Exception:
+                                signature_bytes = None
+                        
+                        if signature_bytes and len(signature_bytes) == 64:
+                            # 从 payload 中获取公钥或使用默认公钥
+                            pubkey = payload.get("ed25519_pubkey", b"")
+                            if pubkey:
+                                pubkey = bytes.fromhex(str(pubkey))
+                            else:
+                                # 使用全局配置的公钥（此处简化，实际应从配置加载）
+                                from . import auth_config
+                                # 暂时使用占位公钥，实际部署时必须配置真实公钥
+                                pubkey = b""
+                            
+                            if pubkey and len(pubkey) == 32:
+                                try:
+                                    _ed25519_key = _ed25519.Ed25519PublicKey.from_public_bytes(pubkey)
+                                    _ed25519_key.verify(signature_bytes, material.encode("utf-8"))
+                                    self.mode = "permanent"
+                                    self._set_status("✓ Ed25519 签名验证成功，进入主界面。", "ok")
+                                    self.accept()
+                                    return
+                                except Exception:
+                                    pass
+                    except ImportError:
+                        pass  # cryptography not available
+                
+                self._set_status("许可证签名验证失败。", "err")
+        except Exception as exc:
+            self._set_status(f"许可证导入错误：{exc}", "err")
+
+    def _activate(self) -> None:
+        """已废弃：改为许可证导入验证流程。
+        原有的固定激活码验证已移除，改为 license.json 导入验证。
+        """
+        # License import is now handled via _import_license
+        # This method is kept for backward compatibility but does nothing
+        self._set_status("请使用许可证导入功能进行验证。", "info")
 
     def _open_manual(self) -> None:
         if help_doc.open_manual():

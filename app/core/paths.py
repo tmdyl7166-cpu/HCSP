@@ -59,7 +59,11 @@ TEMP_DIR = CACHE_DIR / "tmp"
 SETTINGS_FILE = SETTINGS_DIR / "app.json"
 TASK_STATE_FILE = SETTINGS_DIR / "task_state.json"
 HEALTH_LOG = LOGS_DIR / "health.log"
-LICENSE_FILE = SETTINGS_DIR / "license.dat"
+# 许可证文件路径
+# 正式许可证使用 %APPDATA%\\HCSP\\license\\license.json 格式
+# 旧 license.dat 格式保留为历史兼容，新安装默认使用 license.json
+LICENSE_JSON_PATH = Path(os.environ.get("APPDATA", "")) / "HCSP" / "license" / "license.json" if os.environ.get("APPDATA") else Path()
+LICENSE_FILE = LICENSE_JSON_PATH  # 正式路径优先；无 APPDATA 时回退到旧逻辑
 
 
 def resource_path(*parts: str) -> Path:

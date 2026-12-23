@@ -164,44 +164,62 @@ def main() -> int:
     install_excepthook(app)
     log(f"启动 {APP_NAME} v{APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform}")
 
-    # 显卡探测要跑 nvidia-smi / powershell / 导入 onnxruntime，首次 1~8 秒；
-    # 放到后台线程预热，界面用 gpu.snapshot() 非阻塞读取，避免启动假死。
-    try:
-        from app.core import gpu
-        gpu.warm_async()
-    except Exception as exc:
-        log(f"显卡信息预热失败：{exc}")
-
+    # --- 授权门禁：在任何服务初始化之前完成授权验证 ---
     from app.core import licensing
     ok, reason = licensing.license_status()
     log(f"授权状态：{reason}")
     shot_mode = shot_mode_enabled()
 
-    # 启动引导与服务容器集成
-    bootstrap_result = bootstrap()
-    log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
-    if bootstrap_result["errors"]:
-        for err in bootstrap_result["errors"]:
-            log(f"  - {err}")
+    # 未授权时：直接显示许可证导入界面并退出，不初始化任何业务服务
+    if not ok:
+        if not shot_mode:
+            from app.ui.activation_dialog import ensure_licensed
+            if not ensure_licensed():
+                log("授权验证未通过，退出本次启动。")
+                return 0
+        # 即使未永久激活，也允许通过授权窗口 once 进入，但不初始化业务服务
+        # 只有永久激活或通过激活码/通行证验证后，才继续初始化
 
-    # 获取服务容器以供主窗口和页面使用
-    container = service_container
-    log(f"服务容器就绪：{container is not None}")
+    # 显卡探测要跑 nvidia-smi / powershell / 导入 onnxruntime，首次 1~8 秒；
+    # 放到后台线程预热，界面用 gpu.snapshot() 非阻塞读取，避免启动假止。
+    # 只有在授权检通过后才启动显卡预热，避免未授权时浪费资源
+    try:
+        from app.core import gpu
+        # 仅在已授权时才预热；未授权模式下跳过以节省启动时间
+        if ok or shot_mode:
+            gpu.warm_async()
+        else:
+            log("显卡预热已跳过（未授权模式）")
+    except Exception as exc:
+        log(f"显卡信息预热失败：{exc}")
+
+    # 启动引导与服务容器集成 - 仅在授权通过后进行
+    if ok or shot_mode:
+        bootstrap_result = bootstrap()
+        log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
+        if bootstrap_result["errors"]:
+            for err in bootstrap_result["errors"]:
+                log(f"  - {err}")
+
+        # 获取服务容器以供主窗口和页面使用
+        container = service_container
+        log(f"服务容器就绪：{container is not None}")
+    else:
+        container = None
+        log("服务容器已跳过（未授权模式）")
 
     if "--shot" in sys.argv and not shot_mode:
         log(f"忽略 --shot：打包版需设置 {SHOT_ENV}=1 才允许未授权截图旁路。")
-    # 启动门禁：
+
+    # 启动门禁已在上方授权检查中完成
     # - 已永久激活：直接进入；
-    # - 安装器刚写完一次性通行证：首次启动直接进入，不弹第二个授权窗口；
-    # - 已关闭软件后再次启动且未永久激活：只弹一次授权窗口，输入 TOTP 或固定激活码后进入。
-    # 开发截图模式（--shot）不参与门禁，避免自动化截图被授权窗口阻塞。
-    if not shot_mode:
-        from app.ui.activation_dialog import ensure_licensed
-        if not ensure_licensed():
-            log("授权验证未通过，退出本次启动。")
-            # 已获取单实例服务端时须显式移除，否则残留命名管道/套接字文件会阻塞下次启动
-            _release_single_instance()
-            return 0
+    # - 已通过授权窗口验证：直接进入；
+    # - 未授权：已在上方处理，返回或显示导入界面
+
+    # 在授权通过后才创建服务容器，避免在授权前初始化业务服务
+    if container is None:
+        from app.application.service_container import ServiceContainer
+        container = ServiceContainer()
 
     win = MainWindow(container=container)
 

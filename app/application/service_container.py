@@ -112,4 +112,4 @@ class ServiceContainer:
                     pass
 
 
-service_container = ServiceContainer()
+# service_container = ServiceContainer()  # 已移除 - 由主程序在授权后延迟创建

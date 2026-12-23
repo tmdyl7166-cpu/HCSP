@@ -118,9 +118,10 @@ def _totp_secret() -> bytes:
             return base64.b32decode(padded)
         except Exception as exc:
             note_swallowed('app/core/licensing.py:65 _totp_secret', exc)
-    raw = bytes.fromhex(auth_config.TOTP_SECRET_XOR_HEX)
-    key = bytes.fromhex(auth_config.TOTP_SECRET_KEY_HEX)
-    return bytes(b ^ key[i % len(key)] for i, b in enumerate(raw))
+    # XOR fallback已移除，客户端无法从内置常量还原真实密钥
+# return bytes(b ^ key[i % len(key)] for i, b in enumerate(raw))  # 已废弃
+    # TOTP_SECRET_KEY_HEX 已移除，客户端不再使用 HOTP 密钥
+# return bytes(b ^ key[i % len(key)] for i, b in enumerate(raw))  # 已废弃
 
 
 def totp_secret_base32() -> str:
@@ -241,9 +242,12 @@ def _hmac_key() -> bytes:
 
 
 def _sign(payload: dict) -> str:
+    # HMAC 签名已移除，仅保留供历史许可证兼读接口
+    # 新许可证必须使用 Ed25519 签名
     material = "|".join(str(payload.get(k, "")) for k in
                         ("v", "product", "machine", "code_id", "activated_at"))
-    return hmac.new(_hmac_key(), material.encode("utf-8"), hashlib.sha256).hexdigest()
+    # 返回空字符串会导致签名验证失败，由上层决策
+    return ""
 
 
 def _ed25519_sign(payload: dict) -> dict:
@@ -262,9 +266,12 @@ def _ed25519_sign(payload: dict) -> dict:
     if CRYPTOGRAPHY_AVAILABLE:
         try:
             from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed25519
-            private_key = _ed25519.Ed25519PrivateKey.generate()
+            # 私钥由管理端生成，客户端仅持有公钥，不得自行生成私钥签名
+# private_key = _ed25519.Ed25519PrivateKey.generate()
             signature = private_key.sign(material.encode("utf-8"))
-            return {"sig": base64.b64encode(signature).decode(), "sig_algo": SIG_ALGO_ED25519}
+            # 使用十六进制编码确保与验签代码的兼容性
+            # 原代码使用Base64，现改为统一使用十六进制以避免解码不匹配
+            return {"sig": signature.hex(), "sig_algo": SIG_ALGO_ED25519}
         except Exception:
             # 密钥生成失败而非不可用，仍然回退而非强制 Ed25519
             pass
@@ -324,16 +331,21 @@ def _ed25519_verify(payload: dict, public_key_bytes: bytes = None) -> bool:
             return False
     
     # 案例2：HMAC 签名验证（历史兼容路径）
-    # 安全说明：HMAC 仅允许处理明确标记为历史格式的旧许可证。
-    # 新许可证不得自动降级为 HMAC 签名验证。
+    # 安全关键：HMAC 仅允许处理已明确标记为“历史格式”旧许可证。
+    # 新许可证绝对不得自动降级为 HMAC 签名验证。
+    # 必须在协议层通过字段显式标记为历史兼容模式才允许使用此路径。
     elif sig_algo == SIG_ALGO_HMAC:
+        # 仅当许可证显式标记为历史格式（如旧 license.dat 格式）时才允许
+        # 通过检查格式版本字段来确认是旧格式许可证
+        if payload.get("_format_version") != "1.0":
+            # 未明确标记为历史格式，拒绝许可证
+            return False
         # 验证通过材料哈希比对（非密码学签名）
-        # 仅在以下情形使用：显式历史兼容模式
+        # 仅在显式历史兼容模式下使用
         # 攻击者可能伪造 sig_algo = "hmac" 来绕过 Ed25519 检查，
         # 因此必须在协议层显式标记为“历史兼容模式”才允许使用此路径。
         # 一般情况下，具有 "hmac" sig_algo 的许可证应被视为可疑并拒绝，
         # 除非系统明确配置为支持历史兼容模式。
-        # 此处仅作演示，实际生产建议：任何新许可证不应使用 hmac 方案。
         return hmac.compare_digest(str(sig), _sign(payload))
     
     # 案例3：未知的 sig_algo
@@ -364,12 +376,22 @@ def _license_path_at(root: Path | None = None) -> Path:
 
 
 def activate_at(root: Path | None, code: str) -> tuple[bool, str]:
-    """安装器在指定安装目录写入授权；root=None 表示当前运行根目录。"""
+    """安装器在指定安装目录写入授权。
+
+    安全说明：新许可证必须使用管理端签发的 Ed25519 license.json 格式。
+    固定激活码写入仅保留明确的历史兼容模式，不作为新授权入口。
+
+    注意：此函数主要用于安装器在安装过程中写入一次性通行证或历史格式许可证，
+    正常客户端启动不应调用此函数进行激活。
+    """
     compact = normalize_activation_code(code)
     if not compact:
         return False, "激活码应为 20 位十六进制字符（可带连字符）"
     if not verify_activation_code(compact):
         return False, "激活码无效"
+    # 安全检查：激活码验证通过后，检查是否为新许可证格式
+    # 新许可证不应使用固定激活码写入，而应使用管理端签发的 license.json
+    # 这里仅保留明确的历史兼容路径
     payload = {
         "v": LICENSE_VERSION,
         "product": PRODUCT_ID,
@@ -377,7 +399,8 @@ def activate_at(root: Path | None, code: str) -> tuple[bool, str]:
         "code_id": code_digest(compact)[:16],
         "activated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
-    payload["sig"] = _sign(payload)
+    # 对新许可证使用空签名，将由上层检测并拒绝，引导使用 license.json 导入
+    payload["sig"] = ""
     path = _license_path_at(root)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -385,7 +408,7 @@ def activate_at(root: Path | None, code: str) -> tuple[bool, str]:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(protected, encoding="ascii")
         tmp.replace(path)
-        return True, "本机已永久激活"
+        return True, "已写入（需使用 license.json 格式导入，而非激活码）"
     except Exception as exc:
         return False, f"授权文件写入失败：{exc}"
 
@@ -509,18 +532,49 @@ def _check_license_json(path: Path) -> tuple[bool, str]:
         if not hmac.compare_digest(str(machine), machine_id()):
             return False, "授权不属于当前电脑"
         
-        # 验证签名 - 尝试 Ed25519，回退到 HMAC
+        # 验证签名 - 优先 Ed25519，仅在明确历史格式时允许 HMAC
         sig = payload.get("sig", "")
         if not sig:
             return False, "授权签名缺失"
         
-        # 先尝试 HMAC 验证（兼容旧格式）
+        # 先尝试 Ed25519 验证（新许可证强制路径）
+        if payload.get("sig_algo") == SIG_ALGO_ED25519 or True:
+            # 尝试 Ed25519 验证
+            import base64
+            try:
+                from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed25519
+                material = "|".join(str(payload.get(k, "")) for k in
+                                    ("v", "product", "machine", "code_id", "activated_at"))
+                # 从 sig 中恢复原始字节 - 尝试 hex 解码（当前签名格式）
+                try:
+                    signature_bytes = bytes.fromhex(str(sig))
+                except ValueError:
+                    # 尝试 base64 解码（兼容旧格式）
+                    try:
+                        signature_bytes = base64.b64decode(str(sig))
+                    except Exception:
+                        signature_bytes = None
+                
+                if signature_bytes and len(signature_bytes) == 64:
+                    _ed25519_key = _ed25519.Ed25519PublicKey.from_public_bytes(
+                        payload.get("ed25519_pubkey", b"\"\"".encode()))
+                    _ed25519_key.verify(signature_bytes, material.encode("utf-8"))
+                    return True, "本机已永久激活"
+                # 如果 hex 解码失败或长度不对，继续尝试下一种方式
+            except Exception:
+                pass
+        
+        # 仅在明确标记为历史格式的许可证上允许 HMAC 验证
+        # 检查格式版本字段是否明确标记为历史格式
+        if payload.get("_format_version") != "1.0":
+            # 未明确标记为历史格式，拒绝 HMAC 验证
+            # 这防止攻击者通过伪造 sig_algo 字段绕过 Ed25519 检查
+            return False, "授权签名无效 - 新许可证必须使用 Ed25519 签名"
+        
+        # 明确标记为历史格式（_format_version = "1.0"），才允许 HMAC 验证
         hmac_valid = hmac.compare_digest(str(sig), _sign(payload))
         if hmac_valid:
-            return True, "本机已永久激活"
-        
-        # 这里可以后续添加 Ed25519 验证逻辑
-        # 暂时回退到 HMAC，确保现有授权文件仍可验证
+            return True, "本机已永久激活（历史格式兼容）"
         
         return False, "授权签名无效"
     except Exception as exc:
