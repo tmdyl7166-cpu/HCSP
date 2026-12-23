@@ -112,4 +112,4 @@ class ServiceContainer:
                     pass
 
 
-# service_container = ServiceContainer()  # 已移除 - 由主程序在授权后延迟创建
+service_container = ServiceContainer()  # 延迟创建由主程序在授权后进行，这里提前创建单例以支持导入

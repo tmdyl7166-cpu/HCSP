@@ -60,6 +60,6 @@ HCSP 的 API 配置统一管理在 `app/core/api_providers.py`、`app/core/api_u
 
 ## 六、关联文档
 
-- [前后端接口文档.md](./前后端接口文档.md)：接口详细定义
+- [前后端接口文档.md](api/前后端接口文档.md)：接口详细定义
 - [app/core/api_providers.py](../app/core/api_providers.py)：API 提供商实现
 - [app/core/secret_store.py](../app/core/secret_store.py)：密钥加密存储

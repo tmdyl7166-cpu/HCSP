@@ -54,7 +54,7 @@ OBS 的虚拟摄像头是“共享内存 + DirectShow 滤镜”两段式：
 **当前用户注册**（`HKCU\Software\Classes`）：写 CLSID、InprocServer32（ThreadingModel=Both）、
 以及 `CLSID\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\Instance\{...}` 下的 FriendlyName/CLSID。
 同机同用户的 64 位程序即可枚举到该摄像头。程序启动时会自动完成这一步（`vcam.ensure_registered()`），
-也可以手动执行 `tools/install_virtualcam.py`（带枚举验证）或双击 `install_virtualcam.bat`。
+也可以手动执行 `tools/install_virtualcam.py`（带枚举验证）或双击 `tools\install_virtualcam.bat`。
 
 卸载：`python -m tools.install_virtualcam --uninstall`。
 

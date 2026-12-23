@@ -1,13 +1,13 @@
 {
-  "generated": "2026-12-23 03:32:30",
-  "files": 235,
-  "lines": 68317,
-  "defs": 1573,
-  "imports": 1236,
-  "errors": 2,
-  "warnings": 42,
+  "generated": "2026-12-24 00:30:09",
+  "files": 296,
+  "lines": 76845,
+  "defs": 1659,
+  "imports": 1417,
+  "errors": 3,
+  "warnings": 51,
   "warning_codes": {
-    "swallow": 42
+    "swallow": 51
   },
   "details": [
     {
@@ -131,20 +131,90 @@
       "lines": 1017
     },
     {
+      "file": "app/core/licensing.py",
+      "errors": [],
+      "warnings": [
+        "第 178 行 except: pass 吞异常",
+        "第 207 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 2
+      },
+      "imports": 5,
+      "defs": 4,
+      "lines": 210
+    },
+    {
+      "file": "app/core/material_analyzer.py",
+      "errors": [],
+      "warnings": [
+        "第 244 行 except: pass 吞异常",
+        "第 255 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 2
+      },
+      "imports": 7,
+      "defs": 6,
+      "lines": 594
+    },
+    {
+      "file": "app/core/model_capability.py",
+      "errors": [],
+      "warnings": [
+        "第 172 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 3,
+      "defs": 4,
+      "lines": 308
+    },
+    {
+      "file": "app/core/processing_planner.py",
+      "errors": [],
+      "warnings": [
+        "第 444 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 5,
+      "defs": 4,
+      "lines": 496
+    },
+    {
+      "file": "app/ui/activation_dialog.py",
+      "errors": [
+        "第 320 行导入的子模块不存在：.auth_config"
+      ],
+      "warnings": [
+        "第 334 行 except: pass 吞异常",
+        "第 332 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 2
+      },
+      "imports": 9,
+      "defs": 3,
+      "lines": 382
+    },
+    {
       "file": "app/ui/camera_page.py",
       "errors": [],
       "warnings": [
-        "第 853 行 except: pass 吞异常",
-        "第 898 行 except: pass 吞异常",
-        "第 902 行 except: pass 吞异常",
-        "第 166 行 except: pass 吞异常"
+        "第 854 行 except: pass 吞异常",
+        "第 899 行 except: pass 吞异常",
+        "第 903 行 except: pass 吞异常",
+        "第 167 行 except: pass 吞异常"
       ],
       "warning_codes": {
         "swallow": 4
       },
-      "imports": 22,
+      "imports": 23,
       "defs": 6,
-      "lines": 1255
+      "lines": 1256
     },
     {
       "file": "app/ui/media_view.py",
@@ -173,6 +243,30 @@
       "lines": 666
     },
     {
+      "file": "tests/gui/test_workbench_ui.py",
+      "errors": [
+        "第 38 行导入的模块不存在：tools.tests.test_workbench_flow"
+      ],
+      "warnings": [],
+      "warning_codes": {},
+      "imports": 9,
+      "defs": 5,
+      "lines": 321
+    },
+    {
+      "file": "tests/media/test_camera_lifecycle.py",
+      "errors": [],
+      "warnings": [
+        "第 157 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 9,
+      "defs": 4,
+      "lines": 344
+    },
+    {
       "file": "tools/experiments/archive/phase_F/_probe_phase_f.py",
       "errors": [],
       "warnings": [
@@ -185,17 +279,6 @@
       "imports": 6,
       "defs": 3,
       "lines": 130
-    },
-    {
-      "file": "tools/quality_gates/verify_bundled_assets.py",
-      "errors": [
-        "第 28 行导入的模块不存在：tools.stamp_model_hashes"
-      ],
-      "warnings": [],
-      "warning_codes": {},
-      "imports": 6,
-      "defs": 7,
-      "lines": 203
     }
   ]
 }

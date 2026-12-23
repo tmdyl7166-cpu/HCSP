@@ -60,7 +60,7 @@ Models/
 
 ## 五、关联文档
 
-- [内置化与离线交付.md](./内置化与离线交付.md)：随包模型清单、哈希、离线交付边界
-- [本地模型预设与安装.md](./本地模型预设与安装.md)：llama.cpp + Qwen3-VL-2B、作图 AI 预设
+- [内置化与离线交付.md](deployment/内置化与离线交付.md)：随包模型清单、哈希、离线交付边界
+- [本地模型预设与安装.md](user/本地模型预设与安装.md)：llama.cpp + Qwen3-VL-2B、作图 AI 预设
 - [TOOL_REGISTRY.md](./TOOL_REGISTRY.md)：工具注册表说明
 - [最终落地声明.md](../最终落地声明.md)：§三 AI 模型中心

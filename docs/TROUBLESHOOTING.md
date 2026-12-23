@@ -13,7 +13,7 @@
 | 换脸效果差 | 来源人脸检测失败、模型未就绪 | 检查 YuNet/ArcFace/Inswapper 状态 |
 | 视频导出失败 | FFmpeg 缺失、音轨编码问题 | 检查 `app/core/video_write.py` 日志 |
 | 摄像头打不开 | 设备被占用、驱动问题 | 检查设备管理器，关闭其他占用摄像头的程序 |
-| 虚拟摄像头不可见 | DLL 未注册、驱动未加载 | 运行 `install_virtualcam.bat`，重启目标应用 |
+| 虚拟摄像头不可见 | DLL 未注册、驱动未加载 | 运行 `tools\install_virtualcam.bat`，重启目标应用 |
 | 内存无限增长 | 模型会话未释放、任务未取消 | 重启程序，检查 `app/core/job_scheduler.py` |
 | 授权验证失败 | TOTP 时钟不同步、激活码错误 | 检查系统时间，重新输入激活码 |
 
@@ -49,4 +49,4 @@
 
 - [最终落地声明.md](../最终落地声明.md)：§十七 最终需要消除的项目问题
 - [开发/KNOWN_LIMITATIONS.md](./development/KNOWN_LIMITATIONS.md)：当前版本已知限制
-- [性能与画质基线.md](./性能与画质基线.md)：性能监控与基准
+- [性能与画质基线.md](performance/性能与画质基线.md)：性能监控与基准

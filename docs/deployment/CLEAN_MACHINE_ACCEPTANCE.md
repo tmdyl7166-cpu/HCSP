@@ -79,7 +79,7 @@
 |---|---|
 | `setup.bat` 装依赖失败 | 手动切清华源：`-i https://pypi.tuna.tsinghua.edu.cn/simple`；或按“无网络”方式用 `wheels\` 离线装 |
 | 启动报缺少模型 | 确认 `Models\` 下 4 个文件都在（`gfpgan_1.4.onnx` 340 MB、`inswapper_128.onnx` 555 MB、`arcface_w600k_r50.onnx` 174 MB、`face_detection_yunet_2023mar.onnx` 0.2 MB），再跑 `verify_bundled_assets` |
-| 虚拟摄像头列表里没有设备 | 以管理员运行 `install_virtualcam.bat`（会先校验 `vendor\obs-virtualcam\sha256.txt`），装完重启相关应用 |
+| 虚拟摄像头列表里没有设备 | 以管理员运行 `tools\install_virtualcam.bat`（会先校验 `vendor\obs-virtualcam\sha256.txt`），装完重启相关应用 |
 | 视频输出无声 / 提示未检测到 ffmpeg | 依赖 `imageio-ffmpeg` 自带静态 ffmpeg，重装该包即可；系统 PATH 里的 ffmpeg 仅兜底 |
 | 质量评估判定“降级” | 属预期：GFPGAN 修复失败时保留换脸结果并在报告写“降级说明”，不会让整个任务失败 |
 
@@ -88,4 +88,4 @@
 - 运行时版本：`6.2.3`（`app\core\paths.py::APP_VERSION`），三个 Windows 版本资源同为 `6.2.3.0`；`packaging/build_release.py::verify_versions()` 构建前强制校验；
 - 当前交付包（2026-12-21 01:28:39，v6.2.3 / M51）：`dist/夜灵 AI Face Studio 安装程序.exe` **1,190,861,984 B（1135.7 MB）**，SHA256 `a9143299e3d727f4fdf34a873e959d872d08a43a229156204e995252819d47f0`（与 `dist/SHA256.txt` 一致）；
 - 本包 SHA256 见同目录 `*.sha256.txt`；`Models\versions.json` 内四个 `sha256` 与文件一一对应；
-- v6.2.3 专项验证：`packaging\build_release.py --preflight-only`（版本一致 6.2.3 / 6.2.3.0）、`stamp_model_hashes --check` exit 0、`verify_bundled_assets` 29/29、`.venv\Scripts\python.exe -m tools.selftest_v623`（24/24）、`selftest_api_activation`（31/31）、`selftest_v621`（16/16，版本用例动态比对 `APP_VERSION`）、`selftest_v61`（17/17）、`selftest_ui_new`（71/71）、`selftest_layout_fit`（181/181）、`selftest_no_scroll`（142/142）、`_verify_w3_release`（5/5，文件版本 6.2.3.0）、`_verify_v600`（79/80：唯一 FAIL `ai 不横向裁切（1120×720）` 为 v6.2.0 布局的既有离屏时序项，见 [docs/v6/v6.2.2_optimization_record.md](docs/v6/v6.2.2_optimization_record.md) §6.1）；冻结主程序 `--shot` exit 0（38.7 s、1152×626、83,420 B）。v6.2.2 沿用项：`selftest_degradation`（12/12）、`selftest_realtime_tracking`（12/12）、`selftest_gfpgan_gate`（4/4）、`selftest_identity`（7/7）。
+- v6.2.3 专项验证：`packaging\build_release.py --preflight-only`（版本一致 6.2.3 / 6.2.3.0）、`stamp_model_hashes --check` exit 0、`verify_bundled_assets` 29/29、`.venv\Scripts\python.exe -m tools.selftest_v623`（24/24）、`selftest_api_activation`（31/31）、`selftest_v621`（16/16，版本用例动态比对 `APP_VERSION`）、`selftest_v61`（17/17）、`selftest_ui_new`（71/71）、`selftest_layout_fit`（181/181）、`selftest_no_scroll`（142/142）、`_verify_w3_release`（5/5，文件版本 6.2.3.0）、`_verify_v600`（79/80：唯一 FAIL `ai 不横向裁切（1120×720）` 为 v6.2.0 布局的既有离屏时序项，见 [../archive/v6/v6.2.2_optimization_record.md](../archive/v6/v6.2.2_optimization_record.md) §6.1）；冻结主程序 `--shot` exit 0（38.7 s、1152×626、83,420 B）。v6.2.2 沿用项：`selftest_degradation`（12/12）、`selftest_realtime_tracking`（12/12）、`selftest_gfpgan_gate`（4/4）、`selftest_identity`（7/7）。

@@ -3,7 +3,7 @@
 **发布日期**：2026-12-21  
 **版本号**：v6.3.2.1（文件版本 6.3.2.1）  
 **前序版本**：v6.3.0（本文件后半保留其发布说明）  
-**升级依据**：v6.3.0 → v6.3.1 为**核心稳定性与 AI 工作台升级**版本：实时人脸跟踪恢复增强（参考帧身份再确认、运动预测、低置信度策略、结构化失败原因）、视频镜头级状态/质量/独立返工/断点校验/音画一致性、统一任务管理界面（暂停/恢复/优先级/耗时/历史记录）、AI 工作台多素材多镜头流程（`app/ai/workbench.py`）、安全与数据完整性加固、测试分级与报告一致性门禁；落地记录见 [docs/development/V6.3.1_CHANGELOG.md](docs/development/V6.3.1_CHANGELOG.md) 与 [docs/audit/FINAL_AUDIT_REPORT.md](docs/audit/FINAL_AUDIT_REPORT.md)。v6.3.0 的架构与可靠性升级保留在下方历史小节。
+**升级依据**：v6.3.0 → v6.3.1 为**核心稳定性与 AI 工作台升级**版本：实时人脸跟踪恢复增强（参考帧身份再确认、运动预测、低置信度策略、结构化失败原因）、视频镜头级状态/质量/独立返工/断点校验/音画一致性、统一任务管理界面（暂停/恢复/优先级/耗时/历史记录）、AI 工作台多素材多镜头流程（`app/ai/workbench.py`）、安全与数据完整性加固、测试分级与报告一致性门禁；落地记录见 [../development/V6.3.1_CHANGELOG.md](../development/V6.3.1_CHANGELOG.md) 与 [../audit/FINAL_AUDIT_REPORT.md](../audit/FINAL_AUDIT_REPORT.md)。v6.3.0 的架构与可靠性升级保留在下方历史小节。
 
 ---
 
@@ -235,7 +235,7 @@
 **发布日期**：2026-12-20  
 **版本号**：v6.1.0（文件版本 6.1.0.0）  
 **前序版本**：v6.0.1（本文件末尾保留其发布说明）  
-**升级依据**：`docs/archive/v6.1_project_update_optimization_plan.md`；落地记录见 [docs/v6/v6.1_optimization_record.md](docs/v6/v6.1_optimization_record.md)
+**升级依据**：`docs/archive/v6.1_project_update_optimization_plan.md`；落地记录见 [../archive/v6/v6.1_optimization_record.md](../archive/v6/v6.1_optimization_record.md)
 
 ---
 
@@ -257,7 +257,7 @@
 
 | 模块 | 改动 |
 |---|---|
-| 新增 | `app/core/landmarker.py`、`face_parsing.py`、`illumination_match.py`、`quality_assessment.py`、`scheduler.py`、`upscaler.py`、`sam2_segmenter.py`、`tools/selftest_v61.py`、`docs/v6/v6.1_optimization_record.md` |
+| 新增 | `app/core/landmarker.py`、`face_parsing.py`、`illumination_match.py`、`quality_assessment.py`、`scheduler.py`、`upscaler.py`、`sam2_segmenter.py`、`tools/selftest_v61.py`、`../archive/v6/v6.1_optimization_record.md` |
 | `app/core/swap.py` | 解析保护遮罩、LAB 光照匹配、姿态分析写入 `last_swap_info`、修复强度默认值修复、兼容旧 `_swap_one` 替身 |
 | `app/engines/registry.py` | 多维质量报告字段、多脸边缘诊断、SAM 2 背景分割、LAB 融合 |
 | `app/ai/assistant.py` | `smart_schedule` / `upscale` / `quality_report` 阶段；报告 JSON/Markdown 增加详细质量报告、调度计划、超分说明 |
@@ -316,7 +316,7 @@
 
 **发布日期**：2026-12-20  
 **版本号**：v6.0.1（文件版本 6.0.1.0）  
-**前序版本**：v6.0.0（需求基线 [docs/v6/v6.0.0_final_state.md](docs/v6/v6.0.0_final_state.md)，v6.0.1 修订见同文件 §13）
+**前序版本**：v6.0.0（需求基线 [../archive/v6/v6.0.0_final_state.md](../archive/v6/v6.0.0_final_state.md)，v6.0.1 修订见同文件 §13）
 
 ---
 
@@ -346,7 +346,7 @@
 | `app/core/settings.py` | 新增 `image_ai_api_verified`、`image_ai_api_base_url`、`image_ai_api_model`、`image_ai_proxy`、`image_ai_use_system_proxy` |
 | `app/core/paths.py` / `packaging/version_*.txt` | 6.0.1 / `(6, 0, 1, 0)` |
 | 测试 | 新增 `tools/selftest_api_activation.py`、`tools/verification/_verify_v601.py`；更新 `_verify_ar_manual.py`、`_verify_v600.py`、`selftest_ui_new.py` |
-| 文档 | `功能说明书.html`、`docs/v6/v6.0.0_final_state.md` §13、`docs/使用说明.md`、`docs/本地模型预设与安装.md`、`docs/前后端接口文档.md` §7.4、`docs/界面布局优化.md` §十、`隐私说明.md`、`第三方与模型声明.md`、README / 本文件 / 打包与发布 / 里程碑 M47 / 进度评估 §6.10 |
+| 文档 | `功能说明书.html`、`../archive/v6/v6.0.0_final_state.md` §13、`docs/使用说明.md`、`docs/本地模型预设与安装.md`、`docs/前后端接口文档.md` §7.4、`docs/界面布局优化.md` §十、`隐私说明.md`、`第三方与模型声明.md`、README / 本文件 / 打包与发布 / 里程碑 M47 / 进度评估 §6.10 |
 
 ## 三、安装包与构建
 

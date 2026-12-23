@@ -66,5 +66,5 @@
 
 - [ARCHITECTURE.md](./ARCHITECTURE.md)：系统架构概述
 - [TOOL_REGISTRY.md](./TOOL_REGISTRY.md)：工具注册表说明
-- [前后端接口文档.md](./前后端接口文档.md)：接口详细定义
+- [前后端接口文档.md](api/前后端接口文档.md)：接口详细定义
 - [最终落地声明.md](../最终落地声明.md)：§十一 任务管理

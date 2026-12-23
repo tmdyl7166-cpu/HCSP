@@ -1,3 +1,8 @@
+#!/usr/bin/env python3
+# HCSP 统一测试运行器 v6.3.1
+# 
+# 项目根目录定位：tools/ 目录下的脚本应使用 parents[1] 指向仓库根目录
+# 原代码使用 parents[2] 有误，现已修正
 """HCSP 统一测试入口（v6.3.0 引入，v6.3.1 增强隔离/分级/分类）。
 
 用法::
@@ -37,7 +42,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / "reports"
 DEFAULT_TIMEOUT = 300
 #: 真实模型推理类测试要求的最小可用内存（MB）

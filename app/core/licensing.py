@@ -138,3 +138,72 @@ def _ed25519_verify(payload: dict, public_key_bytes: bytes = None) -> tuple[bool
 
     # 案例3：未知的 sig_algo
     return False, f"未知的签名算法: {sig_algo} - 新许可证必须使用 Ed25519 签名"
+
+
+# ---------------------------------------------------------------------------
+# 授权状态检查
+# ---------------------------------------------------------------------------
+
+def license_status() -> tuple[bool, str]:
+    """检查授权状态。
+    
+    返回:
+        (bool, str): (是否通过, 描述信息)
+    - 已永久激活：返回 (True, "本机已永久激活")
+    - 未永久激活但有 license.json：返回验证结果
+    - 未安装许可证：返回 (False, "未检测到许可证")
+    """
+    # 检查许可证文件是否存在
+    if LICENSE_FILE.exists():
+        try:
+            raw = LICENSE_FILE.read_text(encoding="utf-8").strip()
+            if raw:
+                payload = json.loads(raw)
+                ok, msg = _license_validate_format(payload)
+                if ok:
+                    return True, "本机已永久激活"
+                return False, msg
+        except Exception as exc:
+            return False, f"读取许可证失败: {str(exc)[:80]}"
+    
+    # 检查是否有会话验证标记（表示已在当前进程中验证过）
+    import settings as settings_module
+    settings_path = os.path.dirname(str(LICENSE_FILE))
+    settings_json = os.path.join(settings_path, "settings.json")
+    if os.path.exists(settings_json):
+        try:
+            settings_data = settings_module.data
+            if settings_data.get("session_verified"):
+                return True, "会话已验证"
+        except Exception:
+            pass
+    
+    # 检查是否有一次性通行证
+    if _consume_first_run_pass():
+        return True, "一次性通行证有效"
+    
+    return False, "未检测到许可证"
+
+
+def _consume_first_run_pass() -> bool:
+    """消费一次性通行证（内部使用）。
+    
+    返回:
+        bool: 是否成功消费
+    """
+    settings_path = os.path.dirname(str(LICENSE_FILE))
+    settings_json = os.path.join(settings_path, "settings.json")
+    if os.path.exists(settings_json):
+        try:
+            import settings as settings_module
+            settings_data = settings_module.data
+            if settings_data.get("first_run_pass_consumed", False):
+                return False
+            # 标记为已消费
+            settings_data["first_run_pass_consumed"] = True
+            # 写入设置文件
+            settings_module.save_settings(settings_data)
+            return True
+        except Exception:
+            pass
+    return False

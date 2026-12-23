@@ -60,5 +60,5 @@
 ## 四、关联文档
 
 - [development/TESTING_STRATEGY.md](./development/TESTING_STRATEGY.md)：测试金字塔、统一入口、分级/超时策略
-- [手动验证清单.md](./手动验证清单.md)：回归测试与手动验收步骤
+- [手动验证清单.md](testing/手动验证清单.md)：回归测试与手动验收步骤
 - [最终落地声明.md](../最终落地声明.md)：§十六 最终项目应该达到的具体质量标准

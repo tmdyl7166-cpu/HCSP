@@ -52,6 +52,6 @@
 
 ## 五、关联文档
 
-- [前后端接口文档.md](./前后端接口文档.md)：接口详细定义
+- [前后端接口文档.md](api/前后端接口文档.md)：接口详细定义
 - [EXECUTION_FLOW.md](./EXECUTION_FLOW.md)：工具调用执行流程
 - [MODEL_MANAGEMENT.md](./MODEL_MANAGEMENT.md)：模型生命周期管理

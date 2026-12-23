@@ -1,0 +1,31 @@
+{
+  "root_entries": [
+    ".gitignore",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "LICENSE",
+    "README.md",
+    "requirements.txt"
+  ],
+  "kind_dirs": {
+    "asset": [
+      "assets"
+    ],
+    "config": [
+      ".github"
+    ],
+    "doc": [
+      "docs"
+    ],
+    "script": [
+      "tools"
+    ],
+    "test": [
+      "tests"
+    ]
+  },
+  "temp_dirs": [
+    "Cache",
+    "Logs"
+  ]
+}

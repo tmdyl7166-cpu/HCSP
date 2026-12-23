@@ -367,6 +367,7 @@ class ModelManager:
             return _resolve(fallback) if fallback else Path()
 
     def describe(self, key: str) -> dict:
+        from . import models as mod
         with self._lock:
             block = self._data.get("models", {}).get(key) or {}
             current = str(self._active.get(key) or block.get("current") or "")
@@ -376,9 +377,16 @@ class ModelManager:
             ready = False
             size_mb = 0.0
             try:
-                ready = path.exists()
-                if ready:
-                    size_mb = round(path.stat().st_size / 1048576, 1)
+                # 使用与 is_installed 相同的标准：文件存在且大小 >= 92% 期望值
+                path_exists = path.exists()
+                if path_exists:
+                    import os
+                    actual_size = path.stat().st_size
+                    expected_size = mod._expected_size(mod.MODEL_ITEMS[[m.key for m in mod.MODEL_ITEMS].index(key)]) if key in [m.key for m in mod.MODEL_ITEMS] else 0
+                    ready = actual_size >= int(expected_size * 0.92) if expected_size > 0 else False
+                    size_mb = round(actual_size / 1048576, 1) if ready else 0.0
+                else:
+                    ready = False
             except OSError:
                 ready = False
             return {

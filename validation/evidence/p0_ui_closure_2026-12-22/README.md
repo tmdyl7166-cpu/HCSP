@@ -5,12 +5,12 @@
 - 正式 AR 任务：`pipeline_20261222_212808`
 - 质检结论：`pass`，94 / 100，等级 A
 - 合成脸数：5
-- 最终文件：[`outputs/final_result.jpg`](outputs/final_result.jpg)
+- 最终文件：[`../../../Outputs/`](../../../Outputs/)
 
 ## 证据内容
 
 - `inputs/`：本次输入的仓库演示素材副本；原路径与 SHA256 见 `ui_acceptance.json`。
-- `outputs/final_result.jpg`：产品 pipeline 生成、桌面成果回调登记的实际图像。
+- `../../../Outputs/`：产品 pipeline 生成、桌面成果回调登记的实际图像。
 - `outputs/pipeline.json`：正式产品阶段流水线记录。
 - `outputs/quality_report.md` / `.json`：本次运行报告和质检指标。
 - `outputs/comparison.jpg`：正式流程输出的前后对比图。

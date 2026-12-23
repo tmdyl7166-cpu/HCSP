@@ -55,12 +55,14 @@ tools/selftest_*.py.orig
 tools/selftest_*.py.bak
 test_verify_*.py
 
-# 审计/跟踪文件
-PROJECT_EXECUTION_TRACKER.md
+# 临时文件
+# 注：PROJECT_EXECUTION_TRACKER.md 已于 2026-12-24 迁移为 docs/operations/PROJECT_STATUS.md（受版本控制，不再忽略）
 .tmp_*
 
-# 工作区缓存
+# 工作区缓存与工具临时产物
 .cache/
+Cache/tmp/
+docs/**/*.tmp
 
 # HCSP 项目特定忽略
 
@@ -83,3 +85,6 @@ vendor/obs-virtualcam/**/*.bat
 # 本地用户规则和设置（不入库）
 .clinerules/
 Settings/
+
+# AI 工作流生成的状态快照（可随时用 .agents/skills/project-doc-first-protocol/scripts/workspace_scan.py 重建）
+.agents/state/

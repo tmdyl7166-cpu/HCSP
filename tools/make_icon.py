@@ -1,4 +1,4 @@
-"""由项目根目录 yl.jpg 生成窗口图标和多尺寸 Windows ICO。"""
+"""由 assets/brand/yl.jpg 生成窗口图标和多尺寸 Windows ICO。"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "yl.jpg"
+SOURCE = ROOT / "assets" / "brand" / "yl.jpg"
 RES = ROOT / "app" / "resources"
 PACKAGING = ROOT / "packaging"
 SIZES = (16, 24, 32, 48, 64, 128, 256)
