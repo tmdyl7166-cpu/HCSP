@@ -96,6 +96,13 @@ ENTRIES: list[Entry] = [
        ["unit", "ai", "pipeline"], note="质量闭环与 Agent 规则优化"),
     _e("test_model_service", "tests.model.test_model_service", "unittest",
        ["unit"], note="统一模型服务"),
+    
+    _e("test_model_install_status", "tests.model.test_model_install_status", "unittest",
+        ["unit"], note="模型安装与就绪检测",
+        objective="验证模型文件安装状态、完整性、SHA256 校验、EMAP 状态及换脸引擎就绪情况",
+        inputs="无",
+        expected="PASS 如果所有必需模型已安装并通过完整性检查，FAIL 如果模型缺失或损坏",
+        retry_timeout=False),
     _e("test_generative", "tests.api.test_generative", "unittest",
        ["unit", "ai"], note="生成式服务接口（不伪造成功）"),
     _e("test_api_center", "tests.api.test_api_center", "unittest",

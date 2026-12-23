@@ -1,5 +1,6 @@
 # 静态检查报告
 
+<<<<<<< HEAD
 - 生成时间：2026-12-24 00:41:28
 - 扫描文件：296 个（76845 行）
 - 顶层定义：1659 个 · 导入语句：1417 条
@@ -8,6 +9,16 @@
 ## 警告分类
 
 - except: pass 吞异常（swallow）：51
+=======
+- 生成时间：2026-12-23 14:21:00
+- 扫描文件：277 个（76359 行）
+- 顶层定义：1664 个 · 导入语句：1400 条
+- 错误：0 · 警告：49
+
+## 警告分类
+
+- except: pass 吞异常（swallow）：49
+>>>>>>> ccf14989d2edd8d093e280e5b1377288070f9898
 
 ## app/ai/cloud_llm.py
 - 警告：第 280 行 except: pass 吞异常
@@ -37,7 +48,6 @@
 - 警告：第 903 行 except: pass 吞异常
 
 ## app/application/artifact_service.py
-- 错误：第 114 行 subprocess 使用 shell=True
 - 警告：第 169 行 except: pass 吞异常
 
 ## app/application/realtime_service.py
@@ -58,10 +68,13 @@
 ## app/core/image_ai.py
 - 警告：第 987 行 except: pass 吞异常
 
+<<<<<<< HEAD
 ## app/core/licensing.py
 - 警告：第 178 行 except: pass 吞异常
 - 警告：第 207 行 except: pass 吞异常
 
+=======
+>>>>>>> ccf14989d2edd8d093e280e5b1377288070f9898
 ## app/core/material_analyzer.py
 - 警告：第 244 行 except: pass 吞异常
 - 警告：第 255 行 except: pass 吞异常
@@ -73,7 +86,10 @@
 - 警告：第 444 行 except: pass 吞异常
 
 ## app/ui/activation_dialog.py
+<<<<<<< HEAD
 - 错误：第 320 行导入的子模块不存在：.auth_config
+=======
+>>>>>>> ccf14989d2edd8d093e280e5b1377288070f9898
 - 警告：第 334 行 except: pass 吞异常
 - 警告：第 332 行 except: pass 吞异常
 
@@ -89,9 +105,12 @@
 ## app/ui/model_center.py
 - 警告：第 662 行 except: pass 吞异常
 
+<<<<<<< HEAD
 ## tests/gui/test_workbench_ui.py
 - 错误：第 38 行导入的模块不存在：tools.tests.test_workbench_flow
 
+=======
+>>>>>>> ccf14989d2edd8d093e280e5b1377288070f9898
 ## tests/media/test_camera_lifecycle.py
 - 警告：第 157 行 except: pass 吞异常
 
