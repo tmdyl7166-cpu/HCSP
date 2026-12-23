@@ -1,8 +1,0 @@
-Traceback (most recent call last):
-  File "<frozen runpy>", line 198, in _run_module_as_main
-  File "<frozen runpy>", line 88, in _run_code
-  File "D:\A\HCSP\app\main.py", line 20, in <module>
-    from app.ui.main_window import MainWindow
-  File "D:\A\HCSP\app\ui\main_window.py", line 30, in <module>
-    from ..application.service_container import service_container
-ImportError: cannot import name 'service_container' from 'app.application.service_container' (D:\A\HCSP\app\application\service_container.py). Did you mean: 'ServiceContainer'?
