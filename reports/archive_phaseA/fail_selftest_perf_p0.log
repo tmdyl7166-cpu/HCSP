@@ -1,0 +1,48 @@
+=== ROI 贴回等价性 ===
+PASS ROI 贴回等价 · 中心大脸 512 · color=True  | max=0(tol 0) 超差占比=0.00000% mean=0.0000
+PASS ROI 贴回等价 · 中心大脸 512 · color=False  | max=0(tol 0) 超差占比=0.00000% mean=0.0000
+PASS ROI 贴回等价 · 小脸贴左上 128 · color=True  | max=0(tol 0) 超差占比=0.00000% mean=0.0000
+PASS ROI 贴回等价 · 小脸贴左上 128 · color=False  | max=0(tol 0) 超差占比=0.00000% mean=0.0000
+PASS ROI 贴回等价 · 右边缘出框 · color=True  | max=0(tol 0) 超差占比=0.00000% mean=0.0000
+PASS ROI 贴回等价 · 右边缘出框 · color=False  | max=0(tol 0) 超差占比=0.00000% mean=0.0000
+PASS ROI 贴回等价 · 旋转 8° + 大羽化 · color=True  | max=2(tol 8) 超差占比=0.00000% mean=0.0005
+PASS ROI 贴回等价 · 旋转 8° + 大羽化 · color=False  | max=2(tol 8) 超差占比=0.00000% mean=0.0007
+PASS ROI 贴回等价 · 旋转 23° · color=True  | max=1(tol 8) 超差占比=0.00000% mean=0.0002
+PASS ROI 贴回等价 · 旋转 23° · color=False  | max=1(tol 8) 超差占比=0.00000% mean=0.0002
+PASS ROI 贴回等价 · 真实照片 angle=0.0  | max=0 p99.9=0.0 mean=0.00000
+PASS ROI 贴回等价 · 真实照片 angle=8.0  | max=6 p99.9=1.0 mean=0.00173
+PASS ROI 贴回等价 · 真实照片 angle=23.0  | max=7 p99.9=0.0 mean=0.00060
+PASS 脸在画面外时原样返回
+PASS ROI 修复贴回等价 · 1280x720 · strength=1.0  | max=0 mean=0.0000
+PASS ROI 修复贴回等价 · 1280x720 · strength=0.45  | max=0 mean=0.0000
+PASS ROI 修复贴回等价 · 1920x1080 · strength=0.8  | max=0 mean=0.0000
+PASS ROI 覆盖脸框  | roi=(242,142,758,658)
+PASS ROI 明显小于整帧  | 516x516
+PASS ROI 裁到帧内  | (0, 0, 76, 76)
+PASS ROI 内 warp == 整帧 warp 的对应区域  | max=0 mean=0.00000
+=== 收益实测 ===
+PASS ROI 贴回快于整帧实现  | 整帧 418.5ms → ROI 48.9ms（8.6×）
+PASS 同一参数只计算一次  | CacheInfo(hits=19, misses=1, maxsize=32, currsize=1)
+PASS 掩膜缓存命中结果一致  | 冷 1.293ms → 热 0.800ms（仅参考，不作为判定）
+PASS 掩膜返回副本（外部改写不污染缓存）
+PASS 不同羽化参数不共用缓存
+=== 视频编码 ===
+[编码器] ffmpeg/libx264（ffmpeg usable=True）
+PASS ffmpeg 输出可解码且帧数一致  | 30/30 帧, 19 KB, 时长 1.20s
+PASS ffmpeg 首帧失真在容忍范围  | mean=1.67 max=15
+PASS mp4v 输出可解码且帧数一致  | 30/30 帧, 52 KB, 时长 1.20s
+PASS mp4v 首帧失真在容忍范围  | mean=1.73 max=19
+PASS libx264 体积小于 mp4v  | ffmpeg 19 KB vs mp4v 52 KB
+PASS 奇数尺寸自动降级 mp4v  | CvWriter
+PASS 尺寸不符时拒绝写入
+PASS release 之后写入报错
+=== 虚拟摄像头 / 灰度复用 ===
+FAIL 同一帧不重复转换 NV12  | 0 次转换
+FAIL 缓存命中时 Y 平面内容正确
+FAIL push 新帧后重新转换  | 0 次转换
+PASS 传入灰度图与自行转换结果一致  | detect 调用 2 次
+---
+断言结果：存在失败（失败 3 条）
+  · 同一帧不重复转换 NV12
+  · 缓存命中时 Y 平面内容正确
+  · push 新帧后重新转换

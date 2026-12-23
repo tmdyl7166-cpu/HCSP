@@ -1,0 +1,12 @@
+按人物选择自测
+--------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\selftest_person.py", line 164, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "D:\A\HCSP\tools\selftest_person.py", line 119, in main
+    target, rec, persons = pick_project_image()
+                           ^^^^^^^^^^^^^^^^^^^^
+  File "D:\A\HCSP\tools\selftest_person.py", line 70, in pick_project_image
+    raise RuntimeError("项目里没有含 5 人且带缩略图的图片目标")
+RuntimeError: 项目里没有含 5 人且带缩略图的图片目标

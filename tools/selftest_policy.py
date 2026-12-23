@@ -84,13 +84,18 @@ def main() -> int:
         ok = True
     check("执行前拒绝未知插件", ok)
 
-    # 4) 静态审计：AI 层没有执行系统命令的入口
+    # 4) 静态审计：AI 层没有执行系统命令的入口。
+    # 例外白名单：llama_cpp_client 必须用参数列表子进程启动本地 llama-server，
+    # 对它单独做更严格审计（禁 shell=True / os.system / eval / exec），而不是放行一切。
     pattern = re.compile(r"(import\s+subprocess|subprocess\.|os\.system|shell=True|Popen\(|\beval\(|\bexec\()")
+    dangerous = re.compile(r"(os\.system|shell\s*=\s*True|\beval\(|\bexec\()")
+    whitelist = {"llama_cpp_client.py"}
     hits = []
     ai_files = sorted((ROOT / "app" / "ai").glob("*.py"))
     for path in ai_files:
         text = path.read_text(encoding="utf-8")
-        for m in pattern.finditer(text):
+        active = dangerous if path.name in whitelist else pattern
+        for m in active.finditer(text):
             hits.append(f"{path.name}:{m.group(0)}")
     check("AI 层全部文件没有命令执行入口", not hits,
           ", ".join(hits) or f"已扫描 {len(ai_files)} 个 app/ai/*.py 文件")

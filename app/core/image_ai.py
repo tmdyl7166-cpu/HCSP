@@ -931,13 +931,23 @@ def _generate_vidu(base: str, item: ApiImageAI, model: str, prompt: str,
         return False, f"{item.label} 没有返回任务 ID"
     deadline = time.time() + max(30.0, float(timeout))
     last_state = "created"
+    transient = 0  # 轮询遇临时故障（网络错误/429/5xx）时连续重试次数，超过 3 次才判定失败
     while time.time() < deadline:
         time.sleep(5.0)
         poll = _open_json(f"{base}/tasks/{urllib.parse.quote(task_id)}/creations",
                           method="GET", headers=headers, timeout=min(30.0, timeout))
-        if poll.get("status") not in (200, 201):
+        p_status = int(poll.get("status") or 0)
+        if p_status == 0 or p_status == 429 or p_status >= 500:
+            transient += 1
+            if transient <= 3:
+                continue
             msg = _sanitize(_error_message_from_body(poll.get("body") or b""), secret)
-            return False, (f"{item.label} 查询任务失败（HTTP {poll.get('status')}）"
+            return False, (f"{item.label} 查询任务失败（已重试 3 次，HTTP {p_status}）"
+                           + (f"：{msg}" if msg else ""))
+        transient = 0
+        if p_status not in (200, 201):
+            msg = _sanitize(_error_message_from_body(poll.get("body") or b""), secret)
+            return False, (f"{item.label} 查询任务失败（HTTP {p_status}）"
                            + (f"：{msg}" if msg else ""))
         info = _json_of(poll)
         last_state = str(info.get("state") or info.get("status") or last_state)
@@ -961,7 +971,26 @@ def _generate_vidu(base: str, item: ApiImageAI, model: str, prompt: str,
 
 def generate_api(key: str, prompt: str, out_dir: str | Path,
                  reference: str = "", timeout: float = 180.0) -> tuple[bool, str]:
-    """调用所选 API 类型作图 AI 生成；返回 (ok, 输出路径或中文原因)。"""
+    """调用所选 API 类型作图 AI 生成；返回 (ok, 输出路径或中文原因)。
+
+    Phase D：每次真实生成（成功/失败）都记入统一用量统计（请求量 / 任务量），
+    错误文本先脱敏、不含密钥。
+    """
+    from . import api_usage
+
+    ok, payload = _generate_api_impl(key, prompt, out_dir, reference, timeout)
+    try:
+        item = get_api(key)
+        record_key = item.key if item else str(key or "unknown")
+        api_usage.record(record_key, kind="image_generate", ok=bool(ok), task=bool(ok),
+                         error="" if ok else _sanitize(str(payload or ""), stored_key(record_key)))
+    except Exception:
+        pass
+    return ok, payload
+
+
+def _generate_api_impl(key: str, prompt: str, out_dir: str | Path,
+                       reference: str = "", timeout: float = 180.0) -> tuple[bool, str]:
     item = get_api(key)
     if not item:
         return False, f"未知的 API 类型：{key}"

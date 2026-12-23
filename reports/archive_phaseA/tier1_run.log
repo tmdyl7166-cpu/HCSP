@@ -1,0 +1,41 @@
+HCSP 测试运行器 · suite=all · 37 项
+----------------------------------------------------------------
+[1/37] PASS test_tracking_fsm            23 用例 · 2.68s
+[2/37] PASS test_realtime_liveswapper    11 用例 · 1.94s
+[3/37] PASS test_video_task              22 用例 · 17.6s
+[4/37] PASS test_quality_loop            9 用例 · 1.36s
+[5/37] PASS test_model_service           9 用例 · 0.83s
+[6/37] PASS test_generative              6 用例 · 1.54s
+[7/37] PASS test_shot_plan               12 用例 · 1.04s
+[8/37] PASS test_task_manager            13 用例 · 1.88s
+[9/37] PASS test_task_ui                 5 用例 · 3.07s
+[10/37] FAIL test_ai_workbench            8 用例 · 0.76s
+[11/37] FAIL test_workbench_flow          31 用例 · 54.49s
+[12/37] FAIL test_workbench_ui            6 用例 · 69.55s
+[13/37] FAIL test_security                18 用例 · 3.24s
+[14/37] PASS test_camera_lifecycle        12 用例 · 5.23s
+[15/37] PASS test_virtual_camera          14 用例 · 2.27s
+[16/37] PASS selftest_scene_change        6 用例 · 0.54s
+[17/37] PASS selftest_ai_presets          15 用例 · 0.38s
+[18/37] PASS selftest_diagnose            4 用例 · 0.44s
+[19/37] PASS selftest_hardware            18 用例 · 1.88s
+[20/37] PASS selftest_identity            7 用例 · 0.52s
+[21/37] PASS selftest_temporal            7 用例 · 0.9s
+[22/37] PASS selftest_occlusion_gate      9 用例 · 0.96s
+[23/37] PASS selftest_opt                 28 用例 · 1.29s
+[24/37] PASS selftest_performance_monitor 8 用例 · 5.93s
+[25/37] PASS selftest_cancel              10 用例 · 1.68s
+[26/37] PASS selftest_queue               17 用例 · 2.57s
+[27/37] PASS selftest_serial_queue        0 用例 · 2.1s
+[28/37] PASS selftest_ui_new              72 用例 · 42.38s
+[29/37] FAIL selftest_layout_fit          181 用例 · 8.63s
+[30/37] FAIL selftest_no_scroll           142 用例 · 25.98s
+[31/37] FAIL selftest_ui_layout_v2        57 用例 · 5.07s
+[32/37] FAIL selftest_v623                24 用例 · 3.99s
+[33/37] PASS selftest_v625                40 用例 · 28.04s
+[34/37] PASS selftest_vcam                0 用例 · 6.32s
+[35/37] PASS selftest_vcam_app            0 用例 · 3.28s
+[36/37] SKIP selftest_api_activation      需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）
+[37/37] SKIP selftest_chrome_vcam         需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）
+----------------------------------------------------------------
+合计 37 项：通过 27 · 失败 8 · 错误 0 · 未执行 2（超时 0） · 用例 844 · 310.36s

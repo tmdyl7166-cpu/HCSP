@@ -26,6 +26,15 @@ class EngineSpec:
     fallback: str = ""       # 失败时的备选路径说明
     model_key: str = ""      # 绑定的模型 key（用于版本清单/热更换）
     hot_swap: bool = False   # 是否支持不重启进程更换版本
+    # ---- 说明书要求的工具注册中心声明项（Phase D 补齐，全部有默认值不破坏旧插件） ----
+    requires_api_key: bool = False   # 是否需要云端 API Key（本地引擎为 False）
+    hardware: str = "cpu"            # 硬件要求：cpu / cpu+gpu
+    memory_mb: int = 0               # 预计常驻内存增量（MB）；0 表示未实测
+    concurrency: int = 1             # 同时可执行的任务数上限
+    timeout_s: float = 0.0           # 固定超时（秒）；0 表示按任务检查点协作式取消
+    cancellable: bool = False        # 长任务执行中是否支持协作式取消
+    error_format: str = "EngineError(engine_id, 中文原因)"
+    recoverable: bool = True         # 失败后是否可单步重跑/恢复
 
 
 class EngineError(RuntimeError):
@@ -114,6 +123,15 @@ class Engine:
             "model_versions": model_info.get("versions", []),
             "available": ok,
             "reason": reason,
+            # 注册表声明项（工具调用闭环据此判断是否允许被计划命中）
+            "requires_api_key": bool(self.spec.requires_api_key),
+            "hardware": self.spec.hardware,
+            "memory_mb": int(self.spec.memory_mb),
+            "concurrency": int(self.spec.concurrency),
+            "timeout_s": float(self.spec.timeout_s),
+            "cancellable": bool(self.spec.cancellable),
+            "error_format": self.spec.error_format,
+            "recoverable": bool(self.spec.recoverable),
         }
 
 

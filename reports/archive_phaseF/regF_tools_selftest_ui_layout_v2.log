@@ -1,0 +1,62 @@
+﻿工作台布局 v5.2.0 自检
+--------------------------------------------------------
+PASS ai 使用 StudioShell 三区布局  · AiPage
+PASS ai 左栏内部滚动、横向不溢出  · ScrollBarPolicy.ScrollBarAlwaysOff
+PASS ai 主舞台可扩展  · Policy.Expanding
+PASS ai 窄屏改为上下排列  · Direction.TopToBottom
+PASS ai 宽屏恢复左右排列  · Direction.LeftToRight
+PASS ar 使用 StudioShell 三区布局  · ArPage
+PASS ar 左栏内部滚动、横向不溢出  · ScrollBarPolicy.ScrollBarAlwaysOff
+PASS ar 主舞台可扩展  · Policy.Expanding
+PASS ar 窄屏改为上下排列  · Direction.TopToBottom
+PASS ar 宽屏恢复左右排列  · Direction.LeftToRight
+PASS camera 使用 StudioShell 三区布局  · CameraPage
+PASS camera 左栏内部滚动、横向不溢出  · ScrollBarPolicy.ScrollBarAlwaysOff
+PASS camera 主舞台可扩展  · Policy.Expanding
+PASS camera 窄屏改为上下排列  · Direction.TopToBottom
+PASS camera 宽屏恢复左右排列  · Direction.LeftToRight
+PASS ai 1024×680 左栏宽度 ≈272  · got=272
+PASS ai 1024×680 舞台宽度 ≥ 500  · stage=666
+PASS ai 1024×680 主画框高度 ≥ 260  · canvas=193×290
+PASS ai 1024×680 无页面级滚动区  · 2
+PASS ai 1024×680 窄舞台播放条收放正确  · width=666 hidden=True
+PASS ar 1024×680 左栏宽度 ≈272  · got=272
+PASS ar 1024×680 舞台宽度 ≥ 500  · stage=666
+PASS ar 1024×680 主画框高度 ≥ 300  · canvas=259×388
+PASS ar 1024×680 无页面级滚动区  · 1
+PASS camera 1024×680 左栏宽度 ≈272  · got=272
+PASS camera 1024×680 舞台宽度 ≥ 500  · stage=666
+PASS camera 1024×680 主画框高度 ≥ 300  · canvas=285×427
+PASS camera 1024×680 无页面级滚动区  · 1
+PASS ai 1440×900 左栏宽度 ≈340  · got=340
+PASS ai 1440×900 舞台宽度 ≥ 500  · stage=886
+PASS ai 1440×900 主画框高度 ≥ 360  · canvas=340×510
+PASS ai 1440×900 无页面级滚动区  · 2
+PASS ai 1440×900 窄舞台播放条收放正确  · width=886 hidden=False
+PASS ar 1440×900 左栏宽度 ≈340  · got=340
+PASS ar 1440×900 舞台宽度 ≥ 500  · stage=880
+PASS ar 1440×900 主画框高度 ≥ 480  · canvas=387×580
+PASS ar 1440×900 无页面级滚动区  · 1
+PASS camera 1440×900 左栏宽度 ≈340  · got=340
+PASS camera 1440×900 舞台宽度 ≥ 500  · stage=880
+PASS camera 1440×900 主画框高度 ≥ 480  · canvas=422×633
+PASS camera 1440×900 无页面级滚动区  · 1
+PASS ai 1920×1080 左栏宽度 ≈320  · got=320
+PASS ai 1920×1080 舞台宽度 ≥ 500  · stage=1048
+PASS ai 1920×1080 主画框高度 ≥ 520  · canvas=455×682
+PASS ai 1920×1080 无页面级滚动区  · 2
+PASS ai 1920×1080 窄舞台播放条收放正确  · width=1048 hidden=False
+PASS ar 1920×1080 左栏宽度 ≈340  · got=340
+PASS ar 1920×1080 舞台宽度 ≥ 500  · stage=1360
+PASS ar 1920×1080 主画框高度 ≥ 620  · canvas=507×760
+PASS ar 1920×1080 无页面级滚动区  · 1
+PASS camera 1920×1080 左栏宽度 ≈340  · got=340
+PASS camera 1920×1080 舞台宽度 ≥ 500  · stage=1360
+PASS camera 1920×1080 主画框高度 ≥ 620  · canvas=542×813
+PASS camera 1920×1080 无页面级滚动区  · 1
+PASS 1440 宽时参数面板默认收起  · visible=False
+PASS 1920 宽时参数面板不自动展开  · visible=False width=1920
+PASS 手动打开参数面板可见  · visible=True
+--------------------------------------------------------
+结果：57/57 通过
+

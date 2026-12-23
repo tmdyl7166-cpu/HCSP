@@ -1,0 +1,227 @@
+﻿{
+  "hardware_summary": "9.8 GB 内存 · 6 核 CPU · VirtualBox Graphics Adapter (WDDM) · 处理器模式",
+  "ram_gb": 9.8,
+  "cuda": false,
+  "vram_gb": 0.0,
+  "tier": "low",
+  "cpu_cores": 6,
+  "available_mb": 4053.0,
+  "disk_free_gb": 5.4,
+  "disk_total_gb": 9.76,
+  "models": [
+    {
+      "key": "本地YL模型1",
+      "label": "本地 YL 模型 1",
+      "components": [
+        "FLUX.2 Klein 4B",
+        "Wan 2.2 TI2V-5B"
+      ],
+      "min": "内存 16 GB+ / 显存 8 GB+ / 磁盘 50 GB+",
+      "total": "建议内存 32 GB / 显存 12 GB / 磁盘 100 GB",
+      "installed": false,
+      "files": [
+        {
+          "status": 0,
+          "error": "HTTPError: HTTP Error 404: Not Found",
+          "bytes": 0,
+          "gb": 0.0,
+          "path": "flux2_klein_4b/flux2_klein_4b.safetensors",
+          "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4b/resolve/main/flux2_klein_4b.safetensors"
+        },
+        {
+          "status": 0,
+          "error": "HTTPError: HTTP Error 404: Not Found",
+          "bytes": 0,
+          "gb": 0.0,
+          "path": "wan_ti2v_5b/wan2.2_ti2v_5b.safetensors",
+          "url": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B/resolve/main/Wan2.2_TI2V_5B.safetensors"
+        }
+      ],
+      "fits": {
+        "ok": false,
+        "title": "配置不足（仍可自行决定）",
+        "warnings": [
+          "内存 9.8 GB 低于最低要求 16 GB",
+          "未检测到 NVIDIA 显卡加速，生成速度会很慢",
+          "磁盘剩余 5.4 GB 低于最低要求 50 GB"
+        ]
+      },
+      "total_download_gb": 0
+    },
+    {
+      "key": "本地YL模型2",
+      "label": "本地 YL 模型 2",
+      "components": [
+        "FLUX.2 [dev]",
+        "Wan 2.2 I2V-14B"
+      ],
+      "min": "内存 32 GB+ / 显存 16 GB+ / 磁盘 100 GB+",
+      "total": "建议内存 64 GB / 显存 24 GB / 磁盘 200 GB",
+      "installed": false,
+      "files": [
+        {
+          "status": 0,
+          "error": "HTTPError: HTTP Error 401: Unauthorized",
+          "bytes": 0,
+          "gb": 0.0,
+          "path": "flux_dev/flux2_dev.safetensors",
+          "url": "https://huggingface.co/black-forest-labs/FLUX.2-dev/resolve/main/flux2_dev.safetensors"
+        },
+        {
+          "status": 0,
+          "error": "HTTPError: HTTP Error 401: Unauthorized",
+          "bytes": 0,
+          "gb": 0.0,
+          "path": "wan_i2v_14b/wan2.2_i2v_14b.safetensors",
+          "url": "https://huggingface.co/Wan-AI/Wan2.2-I2V-14B/resolve/main/Wan2.2_I2V_14B.safetensors"
+        }
+      ],
+      "fits": {
+        "ok": false,
+        "title": "配置不足（仍可自行决定）",
+        "warnings": [
+          "内存 9.8 GB 低于最低要求 32 GB",
+          "未检测到 NVIDIA 显卡加速，生成速度会很慢",
+          "磁盘剩余 5.4 GB 低于最低要求 100 GB"
+        ]
+      },
+      "total_download_gb": 0
+    },
+    {
+      "key": "本地YL模型3",
+      "label": "本地 YL 模型 3",
+      "components": [
+        "FLUX.2 [dev]",
+        "Wan2.2-Animate-14B"
+      ],
+      "min": "内存 32 GB+ / 显存 24 GB+ / 磁盘 150 GB+",
+      "total": "建议内存 64 GB / 显存 32 GB / 磁盘 300 GB",
+      "installed": false,
+      "files": [
+        {
+          "status": 0,
+          "error": "HTTPError: HTTP Error 401: Unauthorized",
+          "bytes": 0,
+          "gb": 0.0,
+          "path": "flux_dev/flux2_dev.safetensors",
+          "url": "https://huggingface.co/black-forest-labs/FLUX.2-dev/resolve/main/flux2_dev.safetensors"
+        },
+        {
+          "status": 0,
+          "error": "HTTPError: HTTP Error 404: Not Found",
+          "bytes": 0,
+          "gb": 0.0,
+          "path": "wan_animate_14b/wan2.2_animate_14b.safetensors",
+          "url": "https://huggingface.co/Wan-AI/Wan2.2-Animate-14B/resolve/main/Wan2.2_Animate_14B.safetensors"
+        }
+      ],
+      "fits": {
+        "ok": false,
+        "title": "配置不足（仍可自行决定）",
+        "warnings": [
+          "内存 9.8 GB 低于最低要求 32 GB",
+          "未检测到 NVIDIA 显卡加速，生成速度会很慢",
+          "磁盘剩余 5.4 GB 低于最低要求 150 GB"
+        ]
+      },
+      "total_download_gb": 0
+    }
+  ],
+  "generative_status": {
+    "image_generation": {
+      "capability": "image_generation",
+      "capability_label": "生成式图片",
+      "available": false,
+      "provider": "",
+      "reason": "未配置可用的生成式图片服务（需要填写并激活 YL2API/YL3API/YL4API/YL5API 的密钥）；尚未下载本地生成模型，且本地推理后端尚未接入；请到设置页下载模型并使用云端 API 生成",
+      "services": [
+        {
+          "id": "cloud_api",
+          "name": "云端绘图 / 视频 API",
+          "capability": "image_generation",
+          "capability_label": "生成式图片",
+          "available": false,
+          "reason": "未配置可用的生成式图片服务（需要填写并激活 YL2API/YL3API/YL4API/YL5API 的密钥）",
+          "requirements": [
+            "在设置页填写对应服务商的 API 密钥并点击「激活」",
+            "生成会消耗服务商额度"
+          ],
+          "ready": [],
+          "pending": [
+            "YL2API",
+            "YL3API",
+            "YL4API",
+            "YL5API"
+          ]
+        },
+        {
+          "id": "local_generative",
+          "name": "本地生成模型（FLUX / Wan）",
+          "capability": "image_generation",
+          "capability_label": "生成式图片",
+          "available": false,
+          "reason": "尚未下载本地生成模型，且本地推理后端尚未接入；请到设置页下载模型并使用云端 API 生成",
+          "requirements": [
+            "下载本地生成模型（Models/generation）",
+            "本地推理后端（当前版本未接入）"
+          ],
+          "installed_models": []
+        }
+      ]
+    },
+    "video_generation": {
+      "capability": "video_generation",
+      "capability_label": "生成式视频",
+      "available": false,
+      "provider": "",
+      "reason": "未配置可用的生成式视频服务（需要填写并激活 YL1API 的密钥）；尚未下载本地生成模型，且本地推理后端尚未接入；请到设置页下载模型并使用云端 API 生成",
+      "services": [
+        {
+          "id": "cloud_api",
+          "name": "云端绘图 / 视频 API",
+          "capability": "video_generation",
+          "capability_label": "生成式视频",
+          "available": false,
+          "reason": "未配置可用的生成式视频服务（需要填写并激活 YL1API 的密钥）",
+          "requirements": [
+            "在设置页填写对应服务商的 API 密钥并点击「激活」",
+            "生成会消耗服务商额度"
+          ],
+          "ready": [],
+          "pending": [
+            "YL1API"
+          ]
+        },
+        {
+          "id": "local_generative",
+          "name": "本地生成模型（FLUX / Wan）",
+          "capability": "video_generation",
+          "capability_label": "生成式视频",
+          "available": false,
+          "reason": "尚未下载本地生成模型，且本地推理后端尚未接入；请到设置页下载模型并使用云端 API 生成",
+          "requirements": [
+            "下载本地生成模型（Models/generation）",
+            "本地推理后端（当前版本未接入）"
+          ],
+          "installed_models": []
+        }
+      ]
+    }
+  },
+  "generative_describe": [
+    {
+      "capability": "image_generation",
+      "label": "生成式图片",
+      "available": false,
+      "provider": "",
+      "reason": "未配置可用的生成式图片服务（需要填写并激活 YL2API/YL3API/YL4API/YL5API 的密钥）；尚未下载本地生成模型，且本地推理后端尚未接入；请到设置页下载模型并使用云端 API 生成"
+    },
+    {
+      "capability": "video_generation",
+      "label": "生成式视频",
+      "available": false,
+      "provider": "",
+      "reason": "未配置可用的生成式视频服务（需要填写并激活 YL1API 的密钥）；尚未下载本地生成模型，且本地推理后端尚未接入；请到设置页下载模型并使用云端 API 生成"
+    }
+  ]
+}

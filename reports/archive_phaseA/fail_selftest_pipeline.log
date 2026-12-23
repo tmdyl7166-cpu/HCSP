@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\selftest_pipeline.py", line 185, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "D:\A\HCSP\tools\selftest_pipeline.py", line 167, in main
+    src, tgt, video = _assets()
+                      ^^^^^^^^^
+  File "D:\A\HCSP\tools\selftest_pipeline.py", line 46, in _assets
+    raise RuntimeError("缺少演示素材，请先跑 python -m tools.make_demo")
+RuntimeError: 缺少演示素材，请先跑 python -m tools.make_demo

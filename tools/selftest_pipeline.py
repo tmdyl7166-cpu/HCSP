@@ -35,13 +35,26 @@ def _imread(path) -> np.ndarray | None:
 
 
 def _assets() -> tuple[str, str]:
+    # 优先用既有项目素材；缺失时回退到运行器现造的 Cache/demo 演示素材
+    from tools.make_demo import DEMO, ensure_demo_assets
+
+    ensure_demo_assets()
     srcs = sorted(ROOT.glob("Projects/*/sources/*/source_face*.jpg"))
+    if not srcs and (DEMO / "source_face.jpg").is_file():
+        srcs = [DEMO / "source_face.jpg"]
     tgts = []
     for p in sorted(ROOT.glob("Projects/*/targets/*/photo_*.jpg")):
         img = _imread(p)
         if img is not None and img.shape[1] >= 800:
             tgts.append(p)
+    if not tgts:
+        for p in (DEMO / "target_group.jpg",):
+            img = _imread(p)
+            if img is not None and img.shape[1] >= 800:
+                tgts.append(p)
     vids = sorted(ROOT.glob("Projects/*/targets/*/target_video.mp4"))
+    if not vids and (DEMO / "target_video.mp4").is_file():
+        vids = [DEMO / "target_video.mp4"]
     if not srcs or not tgts:
         raise RuntimeError("缺少演示素材，请先跑 python -m tools.make_demo")
     return str(srcs[0]), str(tgts[0]), (str(vids[0]) if vids else "")

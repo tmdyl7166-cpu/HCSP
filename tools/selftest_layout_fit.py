@@ -11,7 +11,10 @@
 from __future__ import annotations
 
 import os
-os.environ.pop("HCSP_HOME", None)  # 自测固定读项目本地 Models/，不受终端残留影响
+# 布局契约按默认设置验证：隔离 HCSP_HOME，避免用户手动偏好
+# （如 ui_nav_manual=true 关闭侧栏自动折叠）污染断点，也避免测试写回用户设置。
+import tempfile
+os.environ["HCSP_HOME"] = tempfile.mkdtemp(prefix="hcsp_layout_home_")
 import sys
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

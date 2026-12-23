@@ -1,0 +1,49 @@
+test_cancel_and_resume_from_ui (tools.tests.test_workbench_ui.ProjectAndTaskUIControlTest.test_cancel_and_resume_from_ui) ... FAIL
+test_narrow_screen_1024_layout_keeps_controls_usable (tools.tests.test_workbench_ui.ProjectAndTaskUIControlTest.test_narrow_screen_1024_layout_keeps_controls_usable) ... ok
+test_project_save_open_restore_and_corrupt_error (tools.tests.test_workbench_ui.ProjectAndTaskUIControlTest.test_project_save_open_restore_and_corrupt_error) ... FAIL
+test_ai_page_mode_toggle_keeps_single_task_ui (tools.tests.test_workbench_ui.WorkbenchModeAndFlowTest.test_ai_page_mode_toggle_keeps_single_task_ui) ... ok
+test_failed_task_never_shows_success_in_ui (tools.tests.test_workbench_ui.WorkbenchModeAndFlowTest.test_failed_task_never_shows_success_in_ui) ... FAIL
+test_full_flow_from_import_to_delivery (tools.tests.test_workbench_ui.WorkbenchModeAndFlowTest.test_full_flow_from_import_to_delivery) ... FAIL
+
+======================================================================
+FAIL: test_cancel_and_resume_from_ui (tools.tests.test_workbench_ui.ProjectAndTaskUIControlTest.test_cancel_and_resume_from_ui)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_ui.py", line 293, in test_cancel_and_resume_from_ui
+    self.assertTrue(wait_until(self.app, lambda: second.status == TS.DONE,
+AssertionError: False is not true : 工作台任务拒绝标记完成：报告读取/解析失败：NameError: name 'json' is not defined
+
+======================================================================
+FAIL: test_project_save_open_restore_and_corrupt_error (tools.tests.test_workbench_ui.ProjectAndTaskUIControlTest.test_project_save_open_restore_and_corrupt_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_ui.py", line 242, in test_project_save_open_restore_and_corrupt_error
+    self.assertEqual(job.status, TS.DONE, job.error)
+AssertionError: '失败' != '已完成'
+- 失败
++ 已完成
+ : 工作台任务拒绝标记完成：报告读取/解析失败：NameError: name 'json' is not defined
+
+======================================================================
+FAIL: test_failed_task_never_shows_success_in_ui (tools.tests.test_workbench_ui.WorkbenchModeAndFlowTest.test_failed_task_never_shows_success_in_ui)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_ui.py", line 222, in test_failed_task_never_shows_success_in_ui
+    self.assertIn("模拟失败", job.error)
+AssertionError: '模拟失败' not found in '没有可交付的镜头结果：请先完成至少一个镜头并通过输出校验'
+
+======================================================================
+FAIL: test_full_flow_from_import_to_delivery (tools.tests.test_workbench_ui.WorkbenchModeAndFlowTest.test_full_flow_from_import_to_delivery)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\tests\test_workbench_ui.py", line 181, in test_full_flow_from_import_to_delivery
+    self.assertEqual(job.status, TS.DONE, job.error)
+AssertionError: '失败' != '已完成'
+- 失败
++ 已完成
+ : 工作台任务拒绝标记完成：报告读取/解析失败：NameError: name 'json' is not defined
+
+----------------------------------------------------------------------
+Ran 6 tests in 51.462s
+
+FAILED (failures=4)

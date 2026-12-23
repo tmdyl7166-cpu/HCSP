@@ -1,0 +1,728 @@
+{
+  "时间": "2026-12-23 07:30:28",
+  "任务类型": "视频",
+  "用户需求": "自然真实地把来源照片里的脸换到目标画面",
+  "素材": {
+    "来源照片": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg",
+    "目标素材": "C:\\Users\\Y\\Desktop\\sp\\1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+    "大小MB": 0.21
+  },
+  "素材分析": {
+    "kind": "video",
+    "width": 720,
+    "height": 888,
+    "duration": 3.2666666666666666,
+    "fps": 30.0,
+    "faces": 1,
+    "people": 1,
+    "source_suitable": true,
+    "source_tips": [],
+    "sharpness": 6.425603355404736,
+    "min_face": 237.6463623046875,
+    "size_mb": 0.21,
+    "motion": 1.0004455919067066,
+    "face_ratio": 0.3301,
+    "face_frames": 12,
+    "side_ratio": 0.083,
+    "blur_ratio": 1.0,
+    "occlusion_ratio": 0.0,
+    "occlusion_types": [],
+    "occluded_frames": [],
+    "motion_blur_type": "global",
+    "blur_frames": [
+      4,
+      8,
+      12,
+      20,
+      24,
+      28,
+      36,
+      40,
+      44,
+      57,
+      73,
+      89
+    ],
+    "expression_consistency": 0.489,
+    "occlusion_report": [],
+    "target_notes": [
+      "人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材",
+      "检测到相机抖动/整体失焦（12 个样帧）"
+    ],
+    "tracks": [
+      {
+        "id": null,
+        "from_frame": 4,
+        "to_frame": 89,
+        "samples": 12
+      }
+    ]
+  },
+  "AI计划": {
+    "summary": "按标准流程处理：分析 → 换脸 → 质评",
+    "source": "规则",
+    "policy": {},
+    "restore": true,
+    "swap_all": true,
+    "threshold": 0.38,
+    "note": "本次使用内置规则计划（AI 模型不可用）。",
+    "target_person_ids": [],
+    "understanding": "把来源照片里的脸，按你的要求换到目标画面里，并逐帧保持同一个人；优先自然过渡、色彩匹配，避免明显的贴脸感",
+    "analysis": "类型=视频；分辨率=720×888；时长=3.3s；帧率=30fps；统计到的人数=1；运动量=1；有人脸样帧=12；侧脸占比=8%；人脸糊帧=100%；遮挡样帧=0%；模糊类型=全局/相机抖动；表情一致性=100%；目标人脸数=1；人脸最小边=238px；最小脸占比=33.0%；画面清晰度=6；来源照片可用=是；目标提示=人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材、检测到相机抖动/整体失焦（12 个样帧）",
+    "expected": "输出一段换脸后的视频，原音轨尽量保留",
+    "risks": [
+      "人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材",
+      "检测到相机抖动/整体失焦（12 个样帧）"
+    ],
+    "questions": [
+      "画面有较强运动/相机抖动，换脸边缘可能不稳；仍继续吗？"
+    ],
+    "steps": [
+      {
+        "engine": "detect_faces",
+        "why": "先确认目标画面里的人脸位置与大小",
+        "params": {}
+      },
+      {
+        "engine": "swap_faces",
+        "why": "把来源脸替换到目标人脸",
+        "params": {
+          "color": true,
+          "feather": 0.22,
+          "only_largest": false
+        }
+      },
+      {
+        "engine": "restore_faces",
+        "why": "画面偏软或来源质量一般，补一次清晰度",
+        "params": {}
+      },
+      {
+        "engine": "evaluate_quality",
+        "why": "检查身份相似度与清晰度",
+        "params": {}
+      }
+    ]
+  },
+  "执行记录": [
+    {
+      "stage": "analyze_source",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:32",
+      "seconds": 0.17,
+      "inputs": {
+        "path": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg"
+      },
+      "outputs": {
+        "suitable": true,
+        "tips": []
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "analyze_video",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:32",
+      "seconds": 3.17,
+      "inputs": {
+        "path": "C:\\Users\\Y\\Desktop\\sp\\1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4"
+      },
+      "outputs": {
+        "frames": 98,
+        "fps": 30.0,
+        "people": 1,
+        "samples": 12
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "audio_precheck",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:35",
+      "seconds": 0.04,
+      "inputs": {},
+      "outputs": {
+        "audio": false,
+        "duration": 3.27
+      },
+      "error": "",
+      "note": "原片无音轨"
+    },
+    {
+      "stage": "plan",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:35",
+      "seconds": 0.0,
+      "inputs": {
+        "request": "自然真实地把来源照片里的脸换到目标画面",
+        "use_ai": false,
+        "override": false
+      },
+      "outputs": {
+        "source": "规则",
+        "steps": [
+          "detect_faces",
+          "swap_faces",
+          "restore_faces",
+          "evaluate_quality"
+        ],
+        "policy": {},
+        "threshold": 0.38,
+        "threshold_note": "素材清晰度 6<40，阈值 0.45→0.38（报告按放宽后的阈值判定）"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "smart_schedule",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:35",
+      "seconds": 0.31,
+      "inputs": {
+        "mode": "offline"
+      },
+      "outputs": {
+        "decisions": [
+          {
+            "name": "quality_check",
+            "run": true,
+            "reason": "记录输入/输出质量评分",
+            "strength": 0.0
+          },
+          {
+            "name": "landmarker",
+            "run": true,
+            "reason": "正脸素材，使用关键点做姿态匹配与质量评估",
+            "strength": 0.0
+          },
+          {
+            "name": "face_parsing",
+            "run": true,
+            "reason": "离线合成默认启用分割遮罩，保护头发与边界",
+            "strength": 0.0
+          },
+          {
+            "name": "illumination_match",
+            "run": true,
+            "reason": "肤色略有差异（ΔE 3.7），做肤色与阴影匹配（强度 0.75）",
+            "strength": 0.75
+          },
+          {
+            "name": "restore",
+            "run": true,
+            "reason": "目标人脸明显模糊（清晰度 6），启用适度修复",
+            "strength": 0.75
+          },
+          {
+            "name": "restore_model",
+            "run": true,
+            "reason": "自动选择：人脸清晰度 6 < 35，优先 CodeFormer（保真度 0.7 兼顾身份）",
+            "strength": 0.75
+          },
+          {
+            "name": "codeformer_compare",
+            "run": true,
+            "reason": "人脸细节不足，建议对比 CodeFormer 与 GFPGAN 效果后择优",
+            "strength": 0.0
+          },
+          {
+            "name": "sam2",
+            "run": false,
+            "reason": "SAM 2 模型未安装",
+            "strength": 0.0
+          },
+          {
+            "name": "upscaler",
+            "run": false,
+            "reason": "输出分辨率已足够，跳过超分辨率",
+            "strength": 0.0
+          },
+          {
+            "name": "realtime_tracking",
+            "run": false,
+            "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+            "strength": 0.0
+          }
+        ],
+        "notes": [
+          "像素增强（Pixel Boost）只提高处理分辨率，不等同于 Real-ESRGAN 超分辨率"
+        ],
+        "input_score": 0.245,
+        "region_score": 1.0
+      },
+      "error": "",
+      "note": "",
+      "module": "scheduler",
+      "fallback": "调度失败时保持原计划步骤继续执行"
+    },
+    {
+      "stage": "engine_prepare",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:35",
+      "seconds": 0.07,
+      "inputs": {},
+      "outputs": {
+        "source_face": "已提取",
+        "person_ids": []
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "process",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:36",
+      "seconds": 108.46,
+      "inputs": {
+        "restore": true,
+        "selective": true,
+        "segment_frames": 15,
+        "face_parsing": true,
+        "illumination_strength": 0.75,
+        "restore_model": "codeformer"
+      },
+      "outputs": {
+        "frames": 15,
+        "face_swaps": 15,
+        "selective_restores": 0,
+        "segments": 1,
+        "detection": {
+          "frames": 15,
+          "full_detections": 2,
+          "tracked_frames": 14,
+          "recoveries": 1,
+          "fallbacks": 0,
+          "detect_ms": 140.36090000001877,
+          "track_ms": 39.92210000006935,
+          "held_frames": 0,
+          "hold_events": 0,
+          "lost_events": 0,
+          "recover_events": 0,
+          "full_ratio": 0.133,
+          "detect_reduction": 0.867,
+          "avg_ms": 12.02
+        },
+        "artifact": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\result_20261223_072832.mp4",
+        "concat": "ffmpeg 无损拼接（1 片）"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "evaluate",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:30:24",
+      "seconds": 3.23,
+      "inputs": {
+        "threshold": 0.38,
+        "quality_mode": "sample",
+        "samples": 6
+      },
+      "outputs": {
+        "verdict": "retry",
+        "defect": "expression",
+        "identity_min": 0.558,
+        "identity_std": 0.013,
+        "flicker": 7.0
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "quality_map",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:30:27",
+      "seconds": 0.02,
+      "inputs": {
+        "mode": "affected_segments",
+        "frames": 6
+      },
+      "outputs": {
+        "bad": 6,
+        "mode": "affected_segments"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "audio_mux",
+      "attempt": 1,
+      "status": "skipped",
+      "started": "07:30:28",
+      "seconds": 0.0,
+      "inputs": {},
+      "outputs": {},
+      "error": "",
+      "note": "原视频无音轨，输出保持无声"
+    },
+    {
+      "stage": "output_check",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:30:28",
+      "seconds": 0.11,
+      "inputs": {},
+      "outputs": {},
+      "error": "",
+      "note": "可播放，时长 0.50s，帧数 15"
+    },
+    {
+      "stage": "report",
+      "attempt": 1,
+      "status": "running",
+      "started": "07:30:28",
+      "seconds": 0.0,
+      "inputs": {},
+      "outputs": {},
+      "error": "",
+      "note": ""
+    }
+  ],
+  "质量结果": {
+    "identity_best": 0.596,
+    "identity_min": 0.558,
+    "identity_avg": 0.572,
+    "quality_report": {
+      "version": "6.1",
+      "overall": 0.68,
+      "overall_100": 68,
+      "grade": "C",
+      "verdict": "retry",
+      "scores": {
+        "identity": 0.687,
+        "structure": 1.0,
+        "pose": 0.011,
+        "edge": 0.938,
+        "occlusion": 1.0,
+        "sharpness": 0.192,
+        "color": 0.797
+      },
+      "scores_100": {
+        "identity": 69,
+        "structure": 100,
+        "pose": 1,
+        "edge": 94,
+        "occlusion": 100,
+        "sharpness": 19,
+        "color": 80
+      },
+      "dimension_labels": {
+        "identity": "身份一致性",
+        "structure": "五官结构",
+        "pose": "人脸姿态",
+        "edge": "边缘融合",
+        "occlusion": "遮挡情况",
+        "sharpness": "图像清晰度",
+        "color": "颜色一致性",
+        "restore": "修复失真"
+      },
+      "weights": {
+        "identity": 0.26,
+        "structure": 0.14,
+        "pose": 0.1,
+        "edge": 0.14,
+        "occlusion": 0.1,
+        "sharpness": 0.12,
+        "color": 0.09
+      },
+      "defects": [
+        "sharpness",
+        "pose"
+      ],
+      "defect_labels": [
+        "图像清晰度",
+        "人脸姿态"
+      ],
+      "suggestions": [
+        "画面偏软：建议开启适度人脸修复（GFPGAN/CodeFormer），避免过度锐化",
+        "姿态偏转较大：建议使用更接近正面的目标素材，或降低对该帧的预期"
+      ],
+      "reason": "画面偏软：建议开启适度人脸修复（GFPGAN/CodeFormer），避免过度锐化",
+      "strong_identity_loss": false,
+      "metrics": {
+        "faces": 6,
+        "identity": 0.5715,
+        "threshold": 0.38,
+        "pose_score": 0.9892,
+        "occlusion_ratio": 0.0,
+        "sharpness": 6.6167,
+        "color_step": 0.0908,
+        "edge_stop": 0.0,
+        "blended_ratio": 0.0,
+        "expression_valid": true,
+        "face_size": 256.1782
+      },
+      "threshold": 0.38
+    },
+    "quality_overall": 0.68,
+    "quality_grade": "C",
+    "quality_scores": {
+      "identity": 0.687,
+      "structure": 1.0,
+      "pose": 0.011,
+      "edge": 0.938,
+      "occlusion": 1.0,
+      "sharpness": 0.192,
+      "color": 0.797
+    },
+    "identity_std": 0.013,
+    "sharpness": 6.6,
+    "flicker": 7.0,
+    "frames_checked": 6,
+    "per_frame": [
+      {
+        "identity": 0.596,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 5.0,
+        "seam_index": 0.88,
+        "color_step": 0.077,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.0,
+        "frame": 1
+      },
+      {
+        "identity": 0.58,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 6.6,
+        "seam_index": 0.98,
+        "color_step": 0.092,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.312,
+        "frame": 7
+      },
+      {
+        "identity": 0.56,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 7.1,
+        "seam_index": 0.79,
+        "color_step": 0.098,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.703,
+        "frame": 11
+      },
+      {
+        "identity": 0.567,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 6.6,
+        "seam_index": 0.91,
+        "color_step": 0.094,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.738,
+        "frame": 4
+      },
+      {
+        "identity": 0.558,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 7.0,
+        "seam_index": 0.92,
+        "color_step": 0.098,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.118,
+        "frame": 8
+      },
+      {
+        "identity": 0.568,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 7.4,
+        "seam_index": 0.91,
+        "color_step": 0.086,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.684,
+        "frame": 12
+      }
+    ],
+    "worst_index": 4,
+    "seam_index": 0.98,
+    "occlusion_ratio": 0.0,
+    "occlusion_types": [],
+    "occlusion_frames": [],
+    "expression_consistency": 0.489,
+    "expression_worst_change": 0.738,
+    "expression_worst_index": 3,
+    "expression_jump_frames": [
+      11,
+      4,
+      12
+    ],
+    "verdict": "retry",
+    "defect": "expression",
+    "reason": "画面偏软，建议开启画质修复；样帧表情突变（变化 0.74）",
+    "threshold": 0.38,
+    "sample_frames": [
+      1,
+      7,
+      11,
+      4,
+      8,
+      12
+    ],
+    "worst_frame": 8,
+    "occlusion_sample_indices": [],
+    "expression_jump_indices": [
+      2,
+      3,
+      5
+    ],
+    "expression_worst_frame": 4,
+    "bad_frames": [
+      1,
+      4,
+      7,
+      8,
+      11,
+      12
+    ],
+    "bad_frame_runs": [
+      [
+        1,
+        1
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        7,
+        8
+      ],
+      [
+        11,
+        12
+      ]
+    ]
+  },
+  "详细质量报告": {},
+  "调度计划": {},
+  "自动诊断": {
+    "summary": "任务完成，主要问题：流程正常完成，没有失败步骤",
+    "causes": [
+      "流程正常完成，没有失败步骤"
+    ],
+    "suggestions": [
+      "无需处理；想更自然可开启修复与更大羽化"
+    ],
+    "source": "规则"
+  },
+  "产出": {
+    "output": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\result_20261223_072832.mp4",
+    "attempts": 1,
+    "audio": "原视频无音轨，输出保持无声",
+    "output_check": "可播放，时长 0.50s，帧数 15",
+    "frames": 15,
+    "quality_mode": "sample",
+    "segments": 1,
+    "frame_quality_map": 6,
+    "micro_segments": [],
+    "blocked_micro": [],
+    "shots": [
+      {
+        "id": "shot_0001",
+        "index": 1,
+        "start_frame": 0,
+        "end_frame": 15,
+        "fps": 30.0,
+        "source": "C:\\Users\\Y\\Desktop\\sp\\1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+        "requirement": "自然真实地把来源照片里的脸换到目标画面",
+        "tool": "swap_faces",
+        "status": "done",
+        "quality": {},
+        "score": 0.0,
+        "rework_count": 0,
+        "attempts": 0,
+        "output": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\artifacts_20261223_072832\\segments\\seg_0001.mp4",
+        "error": "",
+        "params": {
+          "threshold": 0.38,
+          "restore": true,
+          "quality_mode": "sample",
+          "segment_frames": 15
+        },
+        "rework_history": [],
+        "updated": "2026-12-23 07:30:24",
+        "frames": 15,
+        "start_s": 0.0,
+        "end_s": 0.5,
+        "ok": true,
+        "status_label": "已完成"
+      }
+    ],
+    "shots_stats": {
+      "total": 1,
+      "done": 1,
+      "reworked": 0,
+      "failed": 0,
+      "pending": 0,
+      "frames": 15,
+      "rework_total": 0,
+      "avg_score": 0.0,
+      "fps": 30.0,
+      "total_frames": 15
+    },
+    "detection": {
+      "frames": 15,
+      "full_detections": 2,
+      "tracked_frames": 14,
+      "recoveries": 1,
+      "fallbacks": 0,
+      "detect_ms": 140.36090000001877,
+      "track_ms": 39.92210000006935,
+      "held_frames": 0,
+      "hold_events": 0,
+      "lost_events": 0,
+      "recover_events": 0,
+      "full_ratio": 0.133,
+      "detect_reduction": 0.867,
+      "avg_ms": 12.02
+    },
+    "selective_restores": 0,
+    "retries": [],
+    "compare": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\compare_20261223_072832.jpg",
+    "seconds": 116.3,
+    "replan": [],
+    "peak_mb": 2207.0,
+    "threshold_note": "素材清晰度 6<40，阈值 0.45→0.38（报告按放宽后的阈值判定）",
+    "runtime": "CPU（AzureExecutionProvider,CPUExecutionProvider），CPU 推理，跳过显存预检",
+    "pipeline": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\pipeline_20261223_072832.json"
+  }
+}

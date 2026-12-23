@@ -8,7 +8,10 @@ import os
 import sys
 import time
 
-os.environ.pop("HCSP_HOME", None)
+# 布局契约按默认设置验证：隔离 HCSP_HOME，避免用户手动偏好
+# （如 ui_nav_manual=true 关闭侧栏自动折叠）污染断点，也避免测试写回用户设置。
+import tempfile
+os.environ["HCSP_HOME"] = tempfile.mkdtemp(prefix="hcsp_layout_home_")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

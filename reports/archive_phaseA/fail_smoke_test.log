@@ -1,0 +1,11 @@
+PASS 项目自动加载  [D:\A\HCSP\Projects\我的项目 001_20261222]
+PASS 来源素材 ≥1 个  [1]
+FAIL 目标素材 ≥2 个  [0]
+Traceback (most recent call last):
+  File "D:\A\HCSP\tools\smoke_test.py", line 143, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "D:\A\HCSP\tools\smoke_test.py", line 62, in main
+    next(t for t in prj.targets if t["kind"] == "image"))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+StopIteration

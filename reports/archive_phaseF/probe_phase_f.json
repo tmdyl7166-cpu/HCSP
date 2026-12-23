@@ -1,0 +1,205 @@
+﻿生成演示视频 target_video.mp4 …
+{
+  "project": "C:\\Users\\Y\\AppData\\Local\\Temp\\hcsp_phase_f_mi2edpjf\\Projects\\示例项目 · 夜景人像_20261223",
+  "scenes": 2,
+  "sources": 1,
+  "targets": 2,
+  "persons_image": 5,
+  "persons_video": 5
+}
+{
+  "nav_compact_at_1500": true,
+  "nav": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "nav_expected": [
+    "项目概览",
+    "AI 自动合成工作台",
+    "AR 自动合成",
+    "成果内容",
+    "虚拟摄像头",
+    "系统设置"
+  ],
+  "pages": [
+    {
+      "key": "overview",
+      "text": "项目概览",
+      "widget": "OverviewPage",
+      "visible": true,
+      "error": "",
+      "stack_index": 0
+    },
+    {
+      "key": "ai",
+      "text": "AI 自动合成工作台",
+      "widget": "AiPage",
+      "visible": true,
+      "error": "",
+      "stack_index": 1
+    },
+    {
+      "key": "ar",
+      "text": "AR 自动合成",
+      "widget": "ArPage",
+      "visible": true,
+      "error": "",
+      "stack_index": 2
+    },
+    {
+      "key": "outputs",
+      "text": "成果内容",
+      "widget": "OutputsPage",
+      "visible": true,
+      "error": "",
+      "stack_index": 3
+    },
+    {
+      "key": "camera",
+      "text": "虚拟摄像头",
+      "widget": "CameraPage",
+      "visible": true,
+      "error": "",
+      "stack_index": 4
+    },
+    {
+      "key": "settings",
+      "text": "系统设置",
+      "widget": "SettingsPage",
+      "visible": true,
+      "error": "",
+      "stack_index": 5
+    }
+  ],
+  "overview": {
+    "health_snapshot": {
+      "level": "ok",
+      "time": "05:47:04",
+      "cpu_percent": 14.2,
+      "cpu_count": 6,
+      "disk_free_gb": 27.5,
+      "models": {
+        "blocked": 0,
+        "blocked_reasons": [],
+        "missing_required": 0,
+        "ready": true
+      },
+      "queue": {
+        "active": 0,
+        "interrupted": 0,
+        "max_concurrent": 1,
+        "monitor": {
+          "available": false,
+          "free_mb": 0.0,
+          "name": "",
+          "peak_used_mb": 0.0,
+          "pressure": false,
+          "samples": 3,
+          "time": "2026-12-23T05:47:02",
+          "total_mb": 0.0,
+          "used_mb": 0.0
+        },
+        "paused": 0,
+        "pressure": false,
+        "queued": 0,
+        "reserve_mb": 512.0,
+        "serial": true,
+        "vram": {
+          "available": false,
+          "free_mb": 0.0,
+          "name": "",
+          "peak_used_mb": 0.0,
+          "pressure": false,
+          "time": "2026-12-23T05:47:02",
+          "total_mb": 0.0,
+          "used_mb": 0.0
+        }
+      },
+      "issues": []
+    },
+    "memory": {
+      "available_mb": 3835.0,
+      "percent": 61.0,
+      "total_mb": 10018.0
+    },
+    "cache": {
+      "bytes": 2340551,
+      "files": 3,
+      "mb": 2.2
+    },
+    "tiles": {
+      "level": [
+        "总体状态",
+        "运行正常",
+        "自检时间 05:47:04"
+      ],
+      "cpu": [
+        "CPU 负载",
+        "14%",
+        "6 核 · 队列 0/0"
+      ],
+      "mem": [
+        "可用内存",
+        "3835 MB",
+        "内存占用 61%"
+      ],
+      "disk": [
+        "磁盘剩余",
+        "27.5 GB",
+        "缓存 2.2 MB · 3 个临时文件"
+      ]
+    },
+    "config_cells": [
+      "当前配置",
+      "项目",
+      "示例项目 · …· 2 个场景",
+      "当前场景",
+      "场景 01 · 合影照片",
+      "运算方式",
+      "CPU · V… (WDDM)",
+      "换脸引擎",
+      "就绪",
+      "输出目录",
+      "C:\\User…outputs",
+      "修复门禁",
+      "开启"
+    ],
+    "model_rows": [
+      "模型工具管理",
+      "人脸定位",
+      "已安装",
+      "人脸特征",
+      "已安装",
+      "换脸推理",
+      "已安装",
+      "换脸栈",
+      "可用"
+    ]
+  },
+  "settings_api_labels": [
+    "建议使用云端 API（待配置） · 轻量配置",
+    "自动 → 本机模型（未配置 API Key，暂用本机）",
+    "YL1API（vidu 接口）",
+    "YL2API（gemini 接口）",
+    "YL3API（gpt 接口）",
+    "YL4API（alibaba 接口）",
+    "YL5API（alibaba_cloud 接口）",
+    "本地 YL 模型 1（FLUX.2 Klein 4B + Wan 2.2 TI2V-5B）",
+    "本地 YL 模型 2（FLUX.2 [dev] + Wan 2.2 I2V-14B）",
+    "本地 YL 模型 3（FLUX.2 [dev] + Wan2.2-Animate-14B）"
+  ],
+  "nav_expanded": [
+    "项目概览",
+    "AI 自动合成工作台",
+    "AR 自动合成",
+    "成果内容",
+    "虚拟摄像头",
+    "系统设置"
+  ],
+  "settings_api_label_count": 10,
+  "settings_class": "SettingsPage"
+}

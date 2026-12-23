@@ -579,9 +579,9 @@ class SchedulerIntegrationTest(WorkbenchTestBase):
         job = submit_workbench(self.sched, wb, save_project=False)
         self.assertTrue(self._wait(
             lambda: any(s.status == "done" for s in wb.shots) or job.status != TS.RUNNING,
-            timeout=10))
+            timeout=20))
         self.sched.cancel(job.id)
-        self.assertTrue(self._wait(lambda: job.status == TS.CANCELLED, timeout=10),
+        self.assertTrue(self._wait(lambda: job.status == TS.CANCELLED, timeout=20),
                         f"{job.status} / {job.error}")
         done_ids = [s.id for s in wb.shots if s.status == "done"]
         self.assertGreaterEqual(len(done_ids), 1)

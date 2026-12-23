@@ -1,0 +1,682 @@
+{
+  "时间": "2026-12-23 07:30:28",
+  "任务类型": "视频",
+  "用户需求": "自然真实地把来源照片里的脸换到目标画面",
+  "素材": {
+    "来源照片": "D:\\A\\HCSP",
+    "目标素材": "D:\\A\\HCSP",
+    "大小MB": 0.0
+  },
+  "素材分析": {
+    "kind": "video",
+    "width": 0,
+    "height": 0,
+    "duration": 0.0,
+    "fps": 0.0,
+    "faces": 0,
+    "people": 0,
+    "source_suitable": true,
+    "source_tips": [],
+    "sharpness": 0.0,
+    "min_face": 0.0,
+    "size_mb": 0.0,
+    "motion": 0.0,
+    "face_ratio": 0.0,
+    "face_frames": 0,
+    "side_ratio": 0.0,
+    "blur_ratio": 0.0,
+    "occlusion_ratio": 0.0,
+    "occlusion_types": [],
+    "occluded_frames": [],
+    "motion_blur_type": "none",
+    "blur_frames": [],
+    "expression_consistency": 1.0,
+    "occlusion_report": [],
+    "target_notes": [],
+    "tracks": []
+  },
+  "AI计划": {
+    "summary": "按标准流程处理：分析 → 换脸 → 质评",
+    "source": "规则",
+    "policy": {},
+    "restore": true,
+    "swap_all": true,
+    "threshold": 0.38,
+    "note": "本次使用内置规则计划（AI 模型不可用）。",
+    "target_person_ids": [],
+    "understanding": "把来源照片里的脸，按你的要求换到目标画面里，并逐帧保持同一个人；优先自然过渡、色彩匹配，避免明显的贴脸感",
+    "analysis": "类型=视频；分辨率=720×888；时长=3.3s；帧率=30fps；统计到的人数=1；运动量=1；有人脸样帧=12；侧脸占比=8%；人脸糊帧=100%；遮挡样帧=0%；模糊类型=全局/相机抖动；表情一致性=100%；目标人脸数=1；人脸最小边=238px；最小脸占比=33.0%；画面清晰度=6；来源照片可用=是；目标提示=人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材、检测到相机抖动/整体失焦（12 个样帧）",
+    "expected": "输出一段换脸后的视频，原音轨尽量保留",
+    "risks": [
+      "人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材",
+      "检测到相机抖动/整体失焦（12 个样帧）"
+    ],
+    "questions": [
+      "画面有较强运动/相机抖动，换脸边缘可能不稳；仍继续吗？"
+    ],
+    "steps": [
+      {
+        "engine": "detect_faces",
+        "why": "先确认目标画面里的人脸位置与大小",
+        "params": {}
+      },
+      {
+        "engine": "swap_faces",
+        "why": "把来源脸替换到目标人脸",
+        "params": {
+          "color": true,
+          "feather": 0.22,
+          "only_largest": false
+        }
+      },
+      {
+        "engine": "restore_faces",
+        "why": "画面偏软或来源质量一般，补一次清晰度",
+        "params": {}
+      },
+      {
+        "engine": "evaluate_quality",
+        "why": "检查身份相似度与清晰度",
+        "params": {}
+      }
+    ]
+  },
+  "执行记录": [
+    {
+      "stage": "replan",
+      "status": "failed"
+    }
+  ],
+  "质量结果": {
+    "identity_best": 0.596,
+    "identity_min": 0.558,
+    "identity_avg": 0.572,
+    "quality_report": {
+      "version": "6.1",
+      "overall": 0.68,
+      "overall_100": 68,
+      "grade": "C",
+      "verdict": "retry",
+      "scores": {
+        "identity": 0.687,
+        "structure": 1.0,
+        "pose": 0.011,
+        "edge": 0.938,
+        "occlusion": 1.0,
+        "sharpness": 0.192,
+        "color": 0.797
+      },
+      "scores_100": {
+        "identity": 69,
+        "structure": 100,
+        "pose": 1,
+        "edge": 94,
+        "occlusion": 100,
+        "sharpness": 19,
+        "color": 80
+      },
+      "dimension_labels": {
+        "identity": "身份一致性",
+        "structure": "五官结构",
+        "pose": "人脸姿态",
+        "edge": "边缘融合",
+        "occlusion": "遮挡情况",
+        "sharpness": "图像清晰度",
+        "color": "颜色一致性",
+        "restore": "修复失真"
+      },
+      "weights": {
+        "identity": 0.26,
+        "structure": 0.14,
+        "pose": 0.1,
+        "edge": 0.14,
+        "occlusion": 0.1,
+        "sharpness": 0.12,
+        "color": 0.09
+      },
+      "defects": [
+        "sharpness",
+        "pose"
+      ],
+      "defect_labels": [
+        "图像清晰度",
+        "人脸姿态"
+      ],
+      "suggestions": [
+        "画面偏软：建议开启适度人脸修复（GFPGAN/CodeFormer），避免过度锐化",
+        "姿态偏转较大：建议使用更接近正面的目标素材，或降低对该帧的预期"
+      ],
+      "reason": "画面偏软：建议开启适度人脸修复（GFPGAN/CodeFormer），避免过度锐化",
+      "strong_identity_loss": false,
+      "metrics": {
+        "faces": 6,
+        "identity": 0.5715,
+        "threshold": 0.38,
+        "pose_score": 0.9892,
+        "occlusion_ratio": 0.0,
+        "sharpness": 6.6167,
+        "color_step": 0.0908,
+        "edge_stop": 0.0,
+        "blended_ratio": 0.0,
+        "expression_valid": true,
+        "face_size": 256.1782
+      },
+      "threshold": 0.38
+    },
+    "quality_overall": 0.68,
+    "quality_grade": "C",
+    "quality_scores": {
+      "identity": 0.687,
+      "structure": 1.0,
+      "pose": 0.011,
+      "edge": 0.938,
+      "occlusion": 1.0,
+      "sharpness": 0.192,
+      "color": 0.797
+    },
+    "identity_std": 0.013,
+    "sharpness": 6.6,
+    "flicker": 7.0,
+    "frames_checked": 6,
+    "per_frame": [
+      {
+        "identity": 0.596,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 5.0,
+        "seam_index": 0.88,
+        "color_step": 0.077,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.0,
+        "frame": 1
+      },
+      {
+        "identity": 0.58,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 6.6,
+        "seam_index": 0.98,
+        "color_step": 0.092,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.312,
+        "frame": 7
+      },
+      {
+        "identity": 0.56,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 7.1,
+        "seam_index": 0.79,
+        "color_step": 0.098,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.703,
+        "frame": 11
+      },
+      {
+        "identity": 0.567,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 6.6,
+        "seam_index": 0.91,
+        "color_step": 0.094,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.738,
+        "frame": 4
+      },
+      {
+        "identity": 0.558,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 7.0,
+        "seam_index": 0.92,
+        "color_step": 0.098,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.118,
+        "frame": 8
+      },
+      {
+        "identity": 0.568,
+        "verdict": "retry",
+        "defect": "sharpness",
+        "reason": "画面偏软，建议开启画质修复",
+        "sharpness": 7.4,
+        "seam_index": 0.91,
+        "color_step": 0.086,
+        "blended_ratio": 0.0,
+        "occlusion_ratio": 0.0,
+        "occlusion_types": [],
+        "occlusion_boxes": [],
+        "expression_change": 0.684,
+        "frame": 12
+      }
+    ],
+    "worst_index": 4,
+    "seam_index": 0.98,
+    "occlusion_ratio": 0.0,
+    "occlusion_types": [],
+    "occlusion_frames": [],
+    "expression_consistency": 0.489,
+    "expression_worst_change": 0.738,
+    "expression_worst_index": 3,
+    "expression_jump_frames": [
+      11,
+      4,
+      12
+    ],
+    "verdict": "retry",
+    "defect": "expression",
+    "reason": "画面偏软，建议开启画质修复；样帧表情突变（变化 0.74）",
+    "threshold": 0.38,
+    "sample_frames": [
+      1,
+      7,
+      11,
+      4,
+      8,
+      12
+    ],
+    "worst_frame": 8,
+    "occlusion_sample_indices": [],
+    "expression_jump_indices": [
+      2,
+      3,
+      5
+    ],
+    "expression_worst_frame": 4,
+    "bad_frames": [
+      1,
+      4,
+      7,
+      8,
+      11,
+      12
+    ],
+    "bad_frame_runs": [
+      [
+        1,
+        1
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        7,
+        8
+      ],
+      [
+        11,
+        12
+      ]
+    ]
+  },
+  "详细质量报告": {},
+  "调度计划": {},
+  "自动诊断": {
+    "summary": "任务完成，主要问题：流程正常完成，没有失败步骤",
+    "causes": [
+      "流程正常完成，没有失败步骤"
+    ],
+    "suggestions": [
+      "无需处理；想更自然可开启修复与更大羽化"
+    ],
+    "source": "规则"
+  },
+  "产出": {
+    "output": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\result_20261223_072832.mp4",
+    "attempts": 2,
+    "seconds": 116.3,
+    "replan": [
+      {
+        "attempt": 1,
+        "stage": "evaluate",
+        "reason": "画面偏软，建议开启画质修复；样帧表情突变（变化 0.74）",
+        "action": "restore",
+        "quality": {
+          "identity_best": 0.596,
+          "identity_min": 0.558,
+          "identity_avg": 0.572,
+          "quality_report": {
+            "version": "6.1",
+            "overall": 0.68,
+            "overall_100": 68,
+            "grade": "C",
+            "verdict": "retry",
+            "scores": {
+              "identity": 0.687,
+              "structure": 1.0,
+              "pose": 0.011,
+              "edge": 0.938,
+              "occlusion": 1.0,
+              "sharpness": 0.192,
+              "color": 0.797
+            },
+            "scores_100": {
+              "identity": 69,
+              "structure": 100,
+              "pose": 1,
+              "edge": 94,
+              "occlusion": 100,
+              "sharpness": 19,
+              "color": 80
+            },
+            "dimension_labels": {
+              "identity": "身份一致性",
+              "structure": "五官结构",
+              "pose": "人脸姿态",
+              "edge": "边缘融合",
+              "occlusion": "遮挡情况",
+              "sharpness": "图像清晰度",
+              "color": "颜色一致性",
+              "restore": "修复失真"
+            },
+            "weights": {
+              "identity": 0.26,
+              "structure": 0.14,
+              "pose": 0.1,
+              "edge": 0.14,
+              "occlusion": 0.1,
+              "sharpness": 0.12,
+              "color": 0.09
+            },
+            "defects": [
+              "sharpness",
+              "pose"
+            ],
+            "defect_labels": [
+              "图像清晰度",
+              "人脸姿态"
+            ],
+            "suggestions": [
+              "画面偏软：建议开启适度人脸修复（GFPGAN/CodeFormer），避免过度锐化",
+              "姿态偏转较大：建议使用更接近正面的目标素材，或降低对该帧的预期"
+            ],
+            "reason": "画面偏软：建议开启适度人脸修复（GFPGAN/CodeFormer），避免过度锐化",
+            "strong_identity_loss": false,
+            "metrics": {
+              "faces": 6,
+              "identity": 0.5715,
+              "threshold": 0.38,
+              "pose_score": 0.9892,
+              "occlusion_ratio": 0.0,
+              "sharpness": 6.6167,
+              "color_step": 0.0908,
+              "edge_stop": 0.0,
+              "blended_ratio": 0.0,
+              "expression_valid": true,
+              "face_size": 256.1782
+            },
+            "threshold": 0.38
+          },
+          "quality_overall": 0.68,
+          "quality_grade": "C",
+          "quality_scores": {
+            "identity": 0.687,
+            "structure": 1.0,
+            "pose": 0.011,
+            "edge": 0.938,
+            "occlusion": 1.0,
+            "sharpness": 0.192,
+            "color": 0.797
+          },
+          "identity_std": 0.013,
+          "sharpness": 6.6,
+          "flicker": 7.0,
+          "frames_checked": 6,
+          "per_frame": [
+            {
+              "identity": 0.596,
+              "verdict": "retry",
+              "defect": "sharpness",
+              "reason": "画面偏软，建议开启画质修复",
+              "sharpness": 5.0,
+              "seam_index": 0.88,
+              "color_step": 0.077,
+              "blended_ratio": 0.0,
+              "occlusion_ratio": 0.0,
+              "occlusion_types": [],
+              "occlusion_boxes": [],
+              "expression_change": 0.0,
+              "frame": 1
+            },
+            {
+              "identity": 0.58,
+              "verdict": "retry",
+              "defect": "sharpness",
+              "reason": "画面偏软，建议开启画质修复",
+              "sharpness": 6.6,
+              "seam_index": 0.98,
+              "color_step": 0.092,
+              "blended_ratio": 0.0,
+              "occlusion_ratio": 0.0,
+              "occlusion_types": [],
+              "occlusion_boxes": [],
+              "expression_change": 0.312,
+              "frame": 7
+            },
+            {
+              "identity": 0.56,
+              "verdict": "retry",
+              "defect": "sharpness",
+              "reason": "画面偏软，建议开启画质修复",
+              "sharpness": 7.1,
+              "seam_index": 0.79,
+              "color_step": 0.098,
+              "blended_ratio": 0.0,
+              "occlusion_ratio": 0.0,
+              "occlusion_types": [],
+              "occlusion_boxes": [],
+              "expression_change": 0.703,
+              "frame": 11
+            },
+            {
+              "identity": 0.567,
+              "verdict": "retry",
+              "defect": "sharpness",
+              "reason": "画面偏软，建议开启画质修复",
+              "sharpness": 6.6,
+              "seam_index": 0.91,
+              "color_step": 0.094,
+              "blended_ratio": 0.0,
+              "occlusion_ratio": 0.0,
+              "occlusion_types": [],
+              "occlusion_boxes": [],
+              "expression_change": 0.738,
+              "frame": 4
+            },
+            {
+              "identity": 0.558,
+              "verdict": "retry",
+              "defect": "sharpness",
+              "reason": "画面偏软，建议开启画质修复",
+              "sharpness": 7.0,
+              "seam_index": 0.92,
+              "color_step": 0.098,
+              "blended_ratio": 0.0,
+              "occlusion_ratio": 0.0,
+              "occlusion_types": [],
+              "occlusion_boxes": [],
+              "expression_change": 0.118,
+              "frame": 8
+            },
+            {
+              "identity": 0.568,
+              "verdict": "retry",
+              "defect": "sharpness",
+              "reason": "画面偏软，建议开启画质修复",
+              "sharpness": 7.4,
+              "seam_index": 0.91,
+              "color_step": 0.086,
+              "blended_ratio": 0.0,
+              "occlusion_ratio": 0.0,
+              "occlusion_types": [],
+              "occlusion_boxes": [],
+              "expression_change": 0.684,
+              "frame": 12
+            }
+          ],
+          "worst_index": 4,
+          "seam_index": 0.98,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_frames": [],
+          "expression_consistency": 0.489,
+          "expression_worst_change": 0.738,
+          "expression_worst_index": 3,
+          "expression_jump_frames": [
+            11,
+            4,
+            12
+          ],
+          "verdict": "retry",
+          "defect": "expression",
+          "reason": "画面偏软，建议开启画质修复；样帧表情突变（变化 0.74）",
+          "threshold": 0.38,
+          "sample_frames": [
+            1,
+            7,
+            11,
+            4,
+            8,
+            12
+          ],
+          "worst_frame": 8,
+          "occlusion_sample_indices": [],
+          "expression_jump_indices": [
+            2,
+            3,
+            5
+          ],
+          "expression_worst_frame": 4,
+          "bad_frames": [
+            1,
+            4,
+            7,
+            8,
+            11,
+            12
+          ],
+          "bad_frame_runs": [
+            [
+              1,
+              1
+            ],
+            [
+              4,
+              4
+            ],
+            [
+              7,
+              8
+            ],
+            [
+              11,
+              12
+            ]
+          ]
+        },
+        "tried_params": {
+          "threshold": 0.38,
+          "steps": [
+            {
+              "engine": "detect_faces",
+              "params": {}
+            },
+            {
+              "engine": "swap_faces",
+              "params": {
+                "color": true,
+                "feather": 0.22,
+                "only_largest": false
+              }
+            },
+            {
+              "engine": "restore_faces",
+              "params": {}
+            },
+            {
+              "engine": "evaluate_quality",
+              "params": {}
+            }
+          ]
+        },
+        "plan": {
+          "summary": "按标准流程处理：分析 → 换脸 → 质评",
+          "source": "规则",
+          "policy": {},
+          "restore": true,
+          "swap_all": true,
+          "threshold": 0.38,
+          "note": "本次使用内置规则计划（AI 模型不可用）。",
+          "target_person_ids": [],
+          "understanding": "把来源照片里的脸，按你的要求换到目标画面里，并逐帧保持同一个人；优先自然过渡、色彩匹配，避免明显的贴脸感",
+          "analysis": "类型=视频；分辨率=720×888；时长=3.3s；帧率=30fps；统计到的人数=1；运动量=1；有人脸样帧=12；侧脸占比=8%；人脸糊帧=100%；遮挡样帧=0%；模糊类型=全局/相机抖动；表情一致性=100%；目标人脸数=1；人脸最小边=238px；最小脸占比=33.0%；画面清晰度=6；来源照片可用=是；目标提示=人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材、检测到相机抖动/整体失焦（12 个样帧）",
+          "expected": "输出一段换脸后的视频，原音轨尽量保留",
+          "risks": [
+            "人脸偏糊的样帧较多（100%），建议开修复或换更清晰素材",
+            "检测到相机抖动/整体失焦（12 个样帧）"
+          ],
+          "questions": [
+            "画面有较强运动/相机抖动，换脸边缘可能不稳；仍继续吗？"
+          ],
+          "steps": [
+            {
+              "engine": "detect_faces",
+              "why": "先确认目标画面里的人脸位置与大小",
+              "params": {}
+            },
+            {
+              "engine": "swap_faces",
+              "why": "把来源脸替换到目标人脸",
+              "params": {
+                "color": true,
+                "feather": 0.22,
+                "only_largest": false
+              }
+            },
+            {
+              "engine": "restore_faces",
+              "why": "画面偏软或来源质量一般，补一次清晰度",
+              "params": {}
+            },
+            {
+              "engine": "evaluate_quality",
+              "why": "检查身份相似度与清晰度",
+              "params": {}
+            }
+          ]
+        },
+        "recommendations": [
+          "安装或修复 GFPGAN 模型后重跑；暂时可用 USM 降级，但清晰度提升有限。",
+          "如果连续两轮同一动作仍失败，建议停止自动重试，按报告中的帧区间更换源素材。"
+        ],
+        "stop_reason": "已达到最多 0 轮重规划"
+      }
+    ],
+    "pipeline": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\video\\pipeline_20261223_072832.json",
+    "recommendations": [
+      "安装或修复 GFPGAN 模型后重跑；暂时可用 USM 降级，但清晰度提升有限。",
+      "如果连续两轮同一动作仍失败，建议停止自动重试，按报告中的帧区间更换源素材。"
+    ]
+  }
+}

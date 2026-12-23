@@ -1,0 +1,185 @@
+布局落地自检（文字裁切 / 字段成对 / 控件底色 / 占位文字）
+--------------------------------------------------------
+PASS overview 1024×680 不横向裁切  · hscroll=0
+FAIL overview 1024×680 标签文字无裁切  · [('0 核 · 队列 0/0', '117x11 need_h=26'), ('缓存 0 MB · 0 个临时文件', '117x11 need_h=26')]
+PASS overview 1024×680 名称与控件成对紧贴  · 12 对 []
+PASS overview 1024×680 主按钮底色已绘制
+PASS overview 1024×680 卡片底色已绘制
+PASS overview 1024×680 画框占位文字放得下
+PASS ai 1024×680 不横向裁切  · hscroll=0
+PASS ai 1024×680 标签文字无裁切
+PASS ai 1024×680 名称与控件成对紧贴  · 0 对 []
+PASS ai 1024×680 主按钮底色已绘制
+PASS ai 1024×680 卡片底色已绘制
+PASS ai 1024×680 画框占位文字放得下
+PASS ar 1024×680 不横向裁切  · hscroll=0
+PASS ar 1024×680 标签文字无裁切
+PASS ar 1024×680 名称与控件成对紧贴  · 0 对 []
+PASS ar 1024×680 主按钮底色已绘制
+PASS ar 1024×680 卡片底色已绘制
+PASS ar 1024×680 画框占位文字放得下
+PASS outputs 1024×680 不横向裁切  · hscroll=0
+PASS outputs 1024×680 标签文字无裁切
+PASS outputs 1024×680 名称与控件成对紧贴  · 0 对 []
+PASS outputs 1024×680 主按钮底色已绘制
+PASS outputs 1024×680 卡片底色已绘制
+PASS outputs 1024×680 画框占位文字放得下
+PASS camera 1024×680 不横向裁切  · hscroll=0
+PASS camera 1024×680 标签文字无裁切
+PASS camera 1024×680 名称与控件成对紧贴  · 0 对 []
+PASS camera 1024×680 主按钮底色已绘制
+PASS camera 1024×680 卡片底色已绘制
+PASS camera 1024×680 画框占位文字放得下
+FAIL settings 1024×680 不横向裁切  · hscroll=33
+PASS settings 1024×680 标签文字无裁切
+PASS settings 1024×680 名称与控件成对紧贴  · 0 对 []
+PASS settings 1024×680 主按钮底色已绘制
+PASS settings 1024×680 卡片底色已绘制
+PASS settings 1024×680 画框占位文字放得下
+PASS overview 1120×720 不横向裁切  · hscroll=0
+PASS overview 1120×720 标签文字无裁切
+PASS overview 1120×720 名称与控件成对紧贴  · 12 对 []
+PASS overview 1120×720 主按钮底色已绘制
+PASS overview 1120×720 卡片底色已绘制
+PASS overview 1120×720 画框占位文字放得下
+PASS ai 1120×720 不横向裁切  · hscroll=0
+PASS ai 1120×720 标签文字无裁切
+PASS ai 1120×720 名称与控件成对紧贴  · 0 对 []
+PASS ai 1120×720 主按钮底色已绘制
+PASS ai 1120×720 卡片底色已绘制
+PASS ai 1120×720 画框占位文字放得下
+PASS ar 1120×720 不横向裁切  · hscroll=0
+PASS ar 1120×720 标签文字无裁切
+PASS ar 1120×720 名称与控件成对紧贴  · 0 对 []
+PASS ar 1120×720 主按钮底色已绘制
+PASS ar 1120×720 卡片底色已绘制
+PASS ar 1120×720 画框占位文字放得下
+PASS outputs 1120×720 不横向裁切  · hscroll=0
+PASS outputs 1120×720 标签文字无裁切
+PASS outputs 1120×720 名称与控件成对紧贴  · 0 对 []
+PASS outputs 1120×720 主按钮底色已绘制
+PASS outputs 1120×720 卡片底色已绘制
+PASS outputs 1120×720 画框占位文字放得下
+PASS camera 1120×720 不横向裁切  · hscroll=0
+PASS camera 1120×720 标签文字无裁切
+PASS camera 1120×720 名称与控件成对紧贴  · 0 对 []
+PASS camera 1120×720 主按钮底色已绘制
+PASS camera 1120×720 卡片底色已绘制
+PASS camera 1120×720 画框占位文字放得下
+PASS settings 1120×720 不横向裁切  · hscroll=0
+PASS settings 1120×720 标签文字无裁切
+PASS settings 1120×720 名称与控件成对紧贴  · 0 对 []
+PASS settings 1120×720 主按钮底色已绘制
+PASS settings 1120×720 卡片底色已绘制
+PASS settings 1120×720 画框占位文字放得下
+PASS overview 1294×771 不横向裁切  · hscroll=0
+PASS overview 1294×771 标签文字无裁切
+PASS overview 1294×771 名称与控件成对紧贴  · 12 对 []
+PASS overview 1294×771 主按钮底色已绘制
+PASS overview 1294×771 卡片底色已绘制
+PASS overview 1294×771 画框占位文字放得下
+PASS ai 1294×771 不横向裁切  · hscroll=0
+PASS ai 1294×771 标签文字无裁切
+PASS ai 1294×771 名称与控件成对紧贴  · 0 对 []
+PASS ai 1294×771 主按钮底色已绘制
+PASS ai 1294×771 卡片底色已绘制
+PASS ai 1294×771 画框占位文字放得下
+PASS ar 1294×771 不横向裁切  · hscroll=0
+PASS ar 1294×771 标签文字无裁切
+PASS ar 1294×771 名称与控件成对紧贴  · 0 对 []
+PASS ar 1294×771 主按钮底色已绘制
+PASS ar 1294×771 卡片底色已绘制
+PASS ar 1294×771 画框占位文字放得下
+PASS outputs 1294×771 不横向裁切  · hscroll=0
+PASS outputs 1294×771 标签文字无裁切
+PASS outputs 1294×771 名称与控件成对紧贴  · 0 对 []
+PASS outputs 1294×771 主按钮底色已绘制
+PASS outputs 1294×771 卡片底色已绘制
+PASS outputs 1294×771 画框占位文字放得下
+PASS camera 1294×771 不横向裁切  · hscroll=0
+PASS camera 1294×771 标签文字无裁切
+PASS camera 1294×771 名称与控件成对紧贴  · 0 对 []
+PASS camera 1294×771 主按钮底色已绘制
+PASS camera 1294×771 卡片底色已绘制
+PASS camera 1294×771 画框占位文字放得下
+PASS settings 1294×771 不横向裁切  · hscroll=0
+PASS settings 1294×771 标签文字无裁切
+PASS settings 1294×771 名称与控件成对紧贴  · 0 对 []
+PASS settings 1294×771 主按钮底色已绘制
+PASS settings 1294×771 卡片底色已绘制
+PASS settings 1294×771 画框占位文字放得下
+PASS overview 1440×900 不横向裁切  · hscroll=0
+PASS overview 1440×900 标签文字无裁切
+PASS overview 1440×900 名称与控件成对紧贴  · 12 对 []
+PASS overview 1440×900 主按钮底色已绘制
+PASS overview 1440×900 卡片底色已绘制
+PASS overview 1440×900 画框占位文字放得下
+PASS ai 1440×900 不横向裁切  · hscroll=0
+PASS ai 1440×900 标签文字无裁切
+PASS ai 1440×900 名称与控件成对紧贴  · 0 对 []
+PASS ai 1440×900 主按钮底色已绘制
+PASS ai 1440×900 卡片底色已绘制
+PASS ai 1440×900 画框占位文字放得下
+PASS ar 1440×900 不横向裁切  · hscroll=0
+PASS ar 1440×900 标签文字无裁切
+PASS ar 1440×900 名称与控件成对紧贴  · 0 对 []
+PASS ar 1440×900 主按钮底色已绘制
+PASS ar 1440×900 卡片底色已绘制
+PASS ar 1440×900 画框占位文字放得下
+PASS outputs 1440×900 不横向裁切  · hscroll=0
+PASS outputs 1440×900 标签文字无裁切
+PASS outputs 1440×900 名称与控件成对紧贴  · 0 对 []
+PASS outputs 1440×900 主按钮底色已绘制
+PASS outputs 1440×900 卡片底色已绘制
+PASS outputs 1440×900 画框占位文字放得下
+PASS camera 1440×900 不横向裁切  · hscroll=0
+PASS camera 1440×900 标签文字无裁切
+PASS camera 1440×900 名称与控件成对紧贴  · 0 对 []
+PASS camera 1440×900 主按钮底色已绘制
+PASS camera 1440×900 卡片底色已绘制
+PASS camera 1440×900 画框占位文字放得下
+PASS settings 1440×900 不横向裁切  · hscroll=0
+PASS settings 1440×900 标签文字无裁切
+PASS settings 1440×900 名称与控件成对紧贴  · 0 对 []
+PASS settings 1440×900 主按钮底色已绘制
+PASS settings 1440×900 卡片底色已绘制
+PASS settings 1440×900 画框占位文字放得下
+PASS overview 1920×1080 不横向裁切  · hscroll=0
+PASS overview 1920×1080 标签文字无裁切
+PASS overview 1920×1080 名称与控件成对紧贴  · 12 对 []
+PASS overview 1920×1080 主按钮底色已绘制
+PASS overview 1920×1080 卡片底色已绘制
+PASS overview 1920×1080 画框占位文字放得下
+PASS ai 1920×1080 不横向裁切  · hscroll=0
+PASS ai 1920×1080 标签文字无裁切
+PASS ai 1920×1080 名称与控件成对紧贴  · 0 对 []
+PASS ai 1920×1080 主按钮底色已绘制
+PASS ai 1920×1080 卡片底色已绘制
+PASS ai 1920×1080 画框占位文字放得下
+PASS ar 1920×1080 不横向裁切  · hscroll=0
+PASS ar 1920×1080 标签文字无裁切
+PASS ar 1920×1080 名称与控件成对紧贴  · 0 对 []
+PASS ar 1920×1080 主按钮底色已绘制
+PASS ar 1920×1080 卡片底色已绘制
+PASS ar 1920×1080 画框占位文字放得下
+PASS outputs 1920×1080 不横向裁切  · hscroll=0
+PASS outputs 1920×1080 标签文字无裁切
+PASS outputs 1920×1080 名称与控件成对紧贴  · 0 对 []
+PASS outputs 1920×1080 主按钮底色已绘制
+PASS outputs 1920×1080 卡片底色已绘制
+PASS outputs 1920×1080 画框占位文字放得下
+PASS camera 1920×1080 不横向裁切  · hscroll=0
+PASS camera 1920×1080 标签文字无裁切
+PASS camera 1920×1080 名称与控件成对紧贴  · 0 对 []
+PASS camera 1920×1080 主按钮底色已绘制
+PASS camera 1920×1080 卡片底色已绘制
+PASS camera 1920×1080 画框占位文字放得下
+PASS settings 1920×1080 不横向裁切  · hscroll=0
+PASS settings 1920×1080 标签文字无裁切
+PASS settings 1920×1080 名称与控件成对紧贴  · 0 对 []
+PASS settings 1920×1080 主按钮底色已绘制
+PASS settings 1920×1080 卡片底色已绘制
+PASS settings 1920×1080 画框占位文字放得下
+PASS 字段成对检查确实覆盖到了控件  · 60 对
+--------------------------------------------------------
+结果：179/181 通过

@@ -1,0 +1,29 @@
+﻿v6.2.3 自检：YL4API（Alibaba MaaS）+ 密钥激活根因修复
+------------------------------------------------------------
+PASS YL4API 已注册且 provider=alibaba  · alibaba / YL4API
+PASS YL4API 默认 Base = https://maas-api.antdigital.com/v1  · https://maas-api.antdigital.com/v1
+PASS YL4API 鉴权 Bearer + 探针 GET /models + 默认模型 qwen-image  · bearer / /models / qwen-image
+PASS 作图 AI 共 8 个选项（5 API + 3 本地）  · ['YL1API', 'YL2API', 'YL3API', 'YL4API', 'YL5API']
+PASS 默认值含 image_ai_y4_api_key 与 YL4API 四项字典条目  · https://maas-api.antdigital.com/v1
+PASS 旧配置迁移只补 YL4API，不动用户已存值  · https://my.relay/v1
+PASS 迁移幂等（再次调用不产生改动）
+PASS Alibaba 错误密钥 → invalid_key（HTTP 401）  · 密钥无效或没有权限（HTTP 401）：Invalid API key
+PASS 失败提示列出 4 个接口类型（含 YL4API=Alibaba MaaS）  · 请确认密钥来自该服务商的「API Key 管理」，且未过期、未被禁用；请确认密钥与接口类型匹配：YL1API=vidu / YL2API=gemini / YL
+PASS 错误信息不含明文密钥
+PASS Alibaba 正确密钥激活成功  · YL4API 已激活：密钥验证通过（http://127.0.0.1:56236/ali/models）
+PASS 密钥存 DPAPI 密文并标记已激活  · 已设置（已加密）：goo…-ali
+PASS 激活后 readiness 通过  · YL4API 已激活（密钥已验证）
+PASS YL4API 生成图片（OpenAI 兼容 /images/generations）  · Local\Temp\hcsp_v623_kys8nzzj\gen\ai_gen_20261223_053843.png
+PASS 网关无 /models（404）时回退 POST /chat/completions  · http://127.0.0.1:56236/ali404/chat/completions
+PASS 恢复默认后回到 maas-api.antdigital.com  · https://maas-api.antdigital.com/v1
+PASS AI 页 5 个 API 按钮（YL1–YL5）  · ['YL1API', 'YL2API', 'YL3API', 'YL4API', 'YL5API']
+PASS AI 页保留 3 个本地模型按钮  · ['本地YL模型1', '本地YL模型2', '本地YL模型3']
+PASS API 按钮为 2 列网格（4 个按钮不排一行）  · {'YL1API': (0, 0), 'YL2API': (0, 1), 'YL3API': (1, 0), 'YL4API': (1, 1)}
+PASS 第 4 个按钮没有撑宽左栏卡片（最小宽 ≤ 330）  · 222px
+PASS 模型中心有 5 个 API 行  · ['YL1API', 'YL2API', 'YL3API', 'YL4API', 'YL5API']
+PASS 模型中心提示密钥必须与接口类型匹配  · 密钥必须与所点「激活」的接口类型匹配：YL1API=vidu · YL2API=gemini · YL3API=GPT · YL4API=Alibaba Maa
+PASS 模型中心密钥框是密码态
+PASS 设置页「作图 AI 配置」卡片含 YL4API 行  · YL4API（alibaba 接口）
+------------------------------------------------------------
+结果：24/24 通过
+

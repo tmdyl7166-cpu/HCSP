@@ -870,33 +870,43 @@ def register(e: Engine) -> Engine:
 register(FuncEngine(
     EngineSpec("detect_faces", "人脸定位", "detect", "OpenCV YuNet（自研集成）",
                "Apache-2.0", "找出画面里的人脸和五个关键点", ["画面"], ["人脸框", "关键点"], "很快",
-               version="YuNet 2023mar", model_key="yunet", hot_swap=True),
+               version="YuNet 2023mar", model_key="yunet", hot_swap=True,
+               hardware="cpu+gpu", memory_mb=200, timeout_s=30.0, cancellable=False,
+               recoverable=True),
     _detect, _detect_ready))
 register(FuncEngine(
     EngineSpec("embed_identity", "人脸特征", "embed", "InsightFace ArcFace w600k_r50（模型非商业）",
                "代码 MIT / 模型仅限研究", "提取身份特征，并判断照片是否适合当来源脸",
                ["画面"], ["512 维特征", "清晰度", "可用性建议"], "快",
-               model_key="arcface", hot_swap=True),
+               model_key="arcface", hot_swap=True,
+               hardware="cpu+gpu", memory_mb=700, timeout_s=30.0, cancellable=False,
+               recoverable=True),
     _embed, _embed_ready))
 
 register(FuncEngine(
     EngineSpec("swap_faces", "人脸合成", "swap", "FaceFusion inswapper_128（模型非商业）",
                "AGPL-3.0 / 模型仅限研究", "把来源脸替换到目标人脸",
                ["画面或帧列表", "来源照片", "目标人脸框", "可选帧下标"], ["换脸后的画面", "换了几个"], "CPU 上约 1 秒/脸",
-               version="inswapper_128 + emap", model_key="inswapper", hot_swap=True),
+               version="inswapper_128 + emap", model_key="inswapper", hot_swap=True,
+               hardware="cpu+gpu", memory_mb=900, timeout_s=0.0, cancellable=True,
+               recoverable=True),
     _swap, _swap_ready))
 
 register(FuncEngine(
     EngineSpec("restore_faces", "人脸修复", "restore", "GFPGAN 1.4（TencentARC）",
                "Apache-2.0", "把换脸后面部补清晰", ["画面"], ["更清晰的画面"], "CPU 上约 2 秒/脸",
                version="GFPGAN 1.4 ONNX", fallback="GFPGAN 失败时单脸降级为 USM 锐化，并在结果里标注",
-               model_key="gfpgan", hot_swap=True),
+               model_key="gfpgan", hot_swap=True,
+               hardware="cpu+gpu", memory_mb=700, timeout_s=0.0, cancellable=True,
+               recoverable=True),
     _restore, _restore_ready))
 
 register(FuncEngine(
     EngineSpec("blend_fusion", "画面融合", "blend", "自研颜色/光照匹配 + 羽化",
                "本项目自有实现", "让换上去的脸和原画面肤色、亮度一致",
-               ["换脸前的画面或帧列表", "换脸后的画面", "人脸框", "可选帧下标"], ["融合后的画面"], "很快"),
+               ["换脸前的画面或帧列表", "换脸后的画面", "人脸框", "可选帧下标"], ["融合后的画面"], "很快",
+               hardware="cpu", memory_mb=120, timeout_s=10.0, cancellable=False,
+               recoverable=True),
     _blend))
 
 
@@ -910,20 +920,26 @@ register(FuncEngine(
                "按需求更换背景：模糊虚化 / 纯色 / 渐变棚拍，只改人像以外的区域",
                ["画面", "模式", "颜色", "强度"], ["换好背景的画面", "处理说明"], "较快",
                version="bg-1.0",
-               fallback="人像分割失败时用头肩椭圆近似，并在结果里标注"),
+               fallback="人像分割失败时用头肩椭圆近似，并在结果里标注",
+               hardware="cpu", memory_mb=300, timeout_s=60.0, cancellable=False,
+               recoverable=True),
     _background, _background_ready))
 
 register(FuncEngine(
     EngineSpec("track_faces", "视频追踪", "track", "自研 IoU/中心距关联",
                "本项目自有实现", "把跨帧的同一张脸串成同一个人",
-               ["逐帧人脸框"], ["人物轨迹", "人数"], "很快"),
+               ["逐帧人脸框"], ["人物轨迹", "人数"], "很快",
+               hardware="cpu", memory_mb=30, timeout_s=10.0, cancellable=False,
+               recoverable=True),
     _track))
 
 register(FuncEngine(
     EngineSpec("evaluate_quality", "质量评估", "evaluate", "自研：ArcFace 相似度 + 清晰度",
                "本项目自有实现", "判断换脸结果是否达标，不合格建议返工",
                ["换脸后的画面", "来源照片"], ["相似度", "清晰度", "结论"], "快",
-               model_key="arcface", hot_swap=True),
+               model_key="arcface", hot_swap=True,
+               hardware="cpu+gpu", memory_mb=600, timeout_s=30.0, cancellable=False,
+               recoverable=True),
     _evaluate, _evaluate_ready))
 
 
