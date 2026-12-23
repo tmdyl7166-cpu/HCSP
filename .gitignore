@@ -61,7 +61,8 @@ test_verify_*.py
 
 # 工作区缓存与工具临时产物
 .cache/
-Cache/tmp/
+# 运行数据：Cache/ 整体不入版本库（内容全部可重建，见 docs/operations/RUNTIME_DATA_DIRS.md）
+Cache/
 docs/**/*.tmp
 
 # HCSP 项目特定忽略

@@ -235,7 +235,7 @@ class SubprocessAndStaticCheckTest(unittest.TestCase):
         self.assertIn("ok", proc.stdout)
 
     def test_static_check_has_no_errors(self):
-        from tools import static_check
+        from tools.quality_gates import static_check
 
         payload = static_check.run()
         self.assertEqual(payload["errors"], 0,

@@ -65,3 +65,29 @@
    `smoke_test` 需要本机已保存的 5 人项目；`selftest_v623` 需要 Windows DPAPI；
    `verify_v601`/`selftest_policy`/`selftest_backend` 需要随包模型——上述均已登记为
    客观前置条件（`project`/`win`/`models`），缺条件时记为“未执行（原因）”。
+
+## 五、迁移后全量门禁暴露的既有缺口（2026-12-24 实测，非迁移引入）
+
+以下问题在 `git tag pre-migration-20261224` 之前既已存在，迁移未改动相关代码，此处登记以免每轮重复排查。
+
+1. **静态检查 3 个错误（真实缺陷，未修）**
+   - `app/application/artifact_service.py:114`：`subprocess` 使用 `shell=True`（安全风险）；
+   - `app/ui/activation_dialog.py:320`：导入的子模块 `.auth_config` 不存在（该分支一旦执行必崩）；
+   - `tests/gui/test_workbench_ui.py:38`：导入 `tools.tests.test_workbench_flow` 不存在（真实模块为 `tests.integration.test_workbench_flow`）。
+   直接后果：`tests/unit/test_security.py::test_static_check_has_no_errors` 断言 `errors == 0` 失败。
+
+2. **`tools/test_runner.py` 4 条注册路径失效**（注册于 2026-12-21 commit `2a1f79b`）
+   `selftest_diagnose`、`selftest_hardware`、`selftest_backend`、`selftest_performance_monitor` 注册为 `tools/selftest_*.py`，
+   实际位于 `tools/diagnostics/{environment,hardware,backend,performance}/`；运行即 `rc=2`（文件不存在），报告中显示“失败 / 0 用例”。
+
+3. **2 个已登记但模块不存在的测试项**：`tests.integration.test_phase_e_cloudgen`、`tests.unit.test_task_manager` 仓库内无对应文件，运行即报错。
+
+4. **`tests/unit/test_quality_loop.py::test_rejects_regression_and_stops` 断言与实现漂移**：
+   断言期待 `stopped_reason` 含“没有改善”，实现返回“没有匹配当前缺陷的修复策略”。属文案/行为漂移，与路径无关。
+
+5. **`verify_reports` 事实区块快照过期**：`docs/audit/FINAL_AUDIT_REPORT.md` 记录
+   `static_check_files/errors/warnings = 230/0/29`（2026-12-21 快照），当前实际为 `296/3/51`。
+   该文档为历史审计快照，**未改写其数字**；如需门禁转绿，应在交付版本重新生成审计报告，而不是手改历史记录。
+
+6. **`tools/make_icon.py` 未实跑**：`.venv` 缺 Pillow（`ModuleNotFoundError: No module named 'PIL'`），图标生成属 NOT RUN；
+   仅用 `assets/brand/yl.jpg` 存在性替代核对，不记为已验证。

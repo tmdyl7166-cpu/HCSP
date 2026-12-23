@@ -138,3 +138,28 @@
 - 回滚: `git reset --hard pre-migration-20261224`（未跟踪文件需从 tools/experiments/archive/root_cleanup_2026-12 移回根目录）
 - 状态: DONE（B1–B3）；B4 目录 README、B5 .gitignore 与六步命令修正、B6 全量门禁未执行
 - 执行者: ai
+
+## OP-0009 · 2026-12-24 · migrate · 目录 README（B4）、入口命令收尾（B5）、全量门禁（B6）
+
+- 目标: 补齐全库目录说明文档，收口 AI 入口命令，跑通 B6 门禁并如实登记结果
+- 变更:
+  - B4 新增/重写 18 份说明文档：`app/README.md` 重写（分层表 + 放什么/不放什么 + 层级约束）、`app/{core,ai,engines,application,pipeline,ui}/README.md`、`tools/README.md`、`tests/README.md`、`packaging/README.md`、`installer/README.md`、`validation/README.md`、`reports/README.md`、`releases/README.md`、`Models/README.md`、`vendor/README.md`、`assets/README.md`、`docs/operations/RUNTIME_DATA_DIRS.md`（六个运行数据目录合并为一份，按方案决定不每目录一写）
+  - `docs/README.md`: 登记 `RUNTIME_DATA_DIRS.md` 与 `workspace-map.json`（运行产物表）
+  - 六个 AI 入口文件（AGENTS/CLAUDE/GEMINI/.windsurfrules/copilot-instructions/.clinerules）把 `doc_impact_check.py` 命令补 `--root .`（默认根会解析到 `.agents/skills`，不补会扫错目录）
+  - `.gitignore`: `Cache/tmp/` → `Cache/`（整个缓存目录不入库，与 RUNTIME_DATA_DIRS 一致）
+  - `tests/unit/test_security.py:238`: `from tools import static_check` → `from tools.quality_gates import static_check`（**迁移引入的唯一代码级断链**，B2 把门禁脚本移入 `tools/quality_gates/` 后该导入失效）
+  - `docs/development/KNOWN_LIMITATIONS.md` 新增「五、迁移后全量门禁暴露的既有缺口」6 条
+- 偏差:
+  - 方案 §6.4 的“`tools/selftest_*.py` 47 个归入 `tools/selftest/`”**未执行**：实测 19/47 个脚本用 `Path(__file__).resolve().parents[1]` 推断仓库根，直接下移一层会让它们静默找不到模型/配置；须先统一改 `parents[2]` 或引入 `tools/_root.py` 再整体移动，属独立批次
+  - `docs/audit/FINAL_AUDIT_REPORT.md` 事实区块未改写（历史审计快照），仅登记数字漂移
+- 验证:
+  - 全库相对链接检查（排除 `.venv`/`.git`/`docs/archive`/`reports`）=> PASS — 92 份 md、156 条相对链接、0 断链
+  - 新增文档中的 23 条文档引用逐个 `Test-Path` 核对 => PASS — 0 缺失
+  - `python -m tools.quality_gates.verify_versions` => PASS（6.3.2.1）
+  - `python -m tools.quality_gates.static_check` => 扫描 296 文件，错误 3 / 警告 51（3 个错误均为迁移前既有，见 KNOWN_LIMITATIONS 五.1）
+  - `python -m tools.test_runner --suite unit` => 36 项：通过 20 / 失败 5 / 错误 4 / 未执行 7，288 用例，135.9 s（失败与错误逐条归因见 KNOWN_LIMITATIONS 五）
+  - `python -m tools.quality_gates.verify_reports` => FAIL — 审计快照 230/0/29 与当前 296/3/51 不一致，未改写历史记录
+  - `tools/make_icon.py` => NOT RUN（.venv 缺 Pillow），仅核对 `assets/brand/yl.jpg` 存在
+- 回滚: `git reset --hard pre-migration-20261224`（未跟踪的归档文件需从 `tools/experiments/archive/root_cleanup_2026-12/` 移回根目录）
+- 状态: DONE（B4、B5 收尾）；B6 已执行，结果如上（3 项 PASS、1 项 FAIL 已登记、1 项 NOT RUN）
+- 执行者: ai

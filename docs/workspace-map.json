@@ -1,17 +1,30 @@
 {
   "root_entries": [
+    ".gitattributes",
     ".gitignore",
+    ".windsurfrules",
     "AGENTS.md",
     "CLAUDE.md",
+    "EULA.md",
+    "GEMINI.md",
     "LICENSE",
     "README.md",
-    "requirements.txt"
+    "requirements.txt",
+    "run.bat",
+    "run_console.bat",
+    "run_tests.bat",
+    "setup.bat",
+    "发布说明.md",
+    "最终落地声明.md",
+    "逻辑设计说明书.md"
   ],
   "kind_dirs": {
     "asset": [
       "assets"
     ],
     "config": [
+      ".agents",
+      ".clinerules",
       ".github"
     ],
     "doc": [
@@ -25,7 +38,12 @@
     ]
   },
   "temp_dirs": [
+    "Backups",
     "Cache",
-    "Logs"
+    "Logs",
+    "Outputs",
+    "Projects",
+    "Settings",
+    "reports"
   ]
 }

@@ -20,9 +20,9 @@
 | B1 三份根文档 | **完成** | `SYSTEM_DESIGN.md` → 根 `逻辑设计说明书.md`；`PRODUCT_REQUIREMENTS.md` → 根 `最终落地声明.md`；原始粘贴稿 → `docs/archive/`；`docs/product/` 已取消 |
 | B2 根目录散落文件 | **完成** | 根目录 45 → 17 个文件；脚本 28 → 4（含保留的 `run_console.bat`） |
 | B3 `docs/` 收敛 | **完成（1 处偏差）** | 根级 23 → 10；子目录 15 → 14；`v6/` → `archive/v6/`；`performance/*.json` 未移动（见偏差 1） |
-| B4 目录 README 21 份 | **未执行** | 下一批 |
-| B5 联动更新 | **部分完成** | 索引已重写、路径引用已修；`.gitignore` 增补与 `AGENTS.md` 六步命令修正未做 |
-| B6 全量验证 | **部分完成** | 链接断链 0、`verify_versions` PASS；`static_check`/`verify_reports`/`test_runner` 未跑 |
+| B4 目录 README | **完成（18 份，方案 21 份合并）** | `app/` + 6 个子包、`tools/`、`tests/`、`packaging/`、`installer/`、`validation/`、`reports/`、`releases/`、`Models/`、`vendor/`、`assets/` 各一份；六个运行数据目录合并为 `docs/operations/RUNTIME_DATA_DIRS.md`（见偏差 5） |
+| B5 联动更新 | **完成** | 索引重写、路径引用修复、`.gitignore` 增补（含 `Cache/`）、六份 AI 入口文件的六步命令改为真实脚本并补 `--root .`、生成 `docs/workspace-map.json` 使 `placement_check` 可用 |
+| B6 全量验证 | **完成（结果含 1 FAIL、1 NOT RUN）** | 断链 0/156 条、文档引用 0 缺失、`verify_versions` PASS；`static_check` 296 文件 3 错 51 警（3 错为迁移前既有）；`test_runner --suite unit` 36 项 20 通过/5 失败/4 错误/7 未执行；`verify_reports` FAIL（历史审计快照 230/0/29 vs 实际 296/3/51，未改写历史）；`make_icon` NOT RUN（缺 Pillow） |
 
 **执行偏差（与原方案不同，均有依据）**
 
@@ -30,6 +30,9 @@
 2. `run_console.bat` 保留在根：`run.bat` 的失败分支直接提示"请改用 run_console.bat"，移走会造成死指引。
 3. `install_virtualcam.bat` 移到 `tools/`（不是归档区）：5 份现行文档指引用户双击它，路径已同步改为 `tools\install_virtualcam.bat`。
 4. `tools/make_icon.py` 的图标源路径由 `ROOT/yl.jpg` 改为 `ROOT/assets/brand/yl.jpg`——这是移动 `yl.jpg` 的必要联动，否则图标生成会静默失效。
+5. 目录 README 由方案 §5 的 21 份收敛为 18 份：`Projects/`、`Outputs/`、`Cache/`、`Logs/`、`Backups/`、`Settings/` 六个运行数据目录的规则完全一致，合并为 `docs/operations/RUNTIME_DATA_DIRS.md` 一份，避免六份同构文档各自漂移。
+
+6. `tools/selftest_*.py`（47 个）**未下移**到 `tools/selftest/`：实测其中 19 个用 `Path(__file__).resolve().parents[1]` 推断仓库根，整体下移一层会让它们静默找不到模型与配置。要移动须先统一改 `parents[2]` 或引入 `tools/_root.py`，属独立批次（已在 `tools/README.md` 写明）。
 
 ---
 
