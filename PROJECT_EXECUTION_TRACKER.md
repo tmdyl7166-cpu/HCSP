@@ -314,10 +314,17 @@
 | opencv_faces/deploy.prototxt | Models/opencv_faces/deploy.prototxt | 28,104 B | N/A | ✅ |
 | opencv_faces/res10_300x300_ssd_iter_140000.caffemodel | Models/opencv_faces/res10_300x300_ssd_iter_140000.caffemodel | 10,666,211 B | N/A | ✅ |
 
-## Key modifications
-1. `tools/quality_gates/verify_bundled_assets.py` - Added import of `sha256_file` from `stamp_model_hashes` module
-2. `Models/versions.json` - Updated SHA256 hashes and size for all 4 model entries
-3. `Models/inswapper_emap.npy` - Generated and added (extracted from inswapper_128.onnx)
+## Cache and Log Cleanup (Completed)
+
+- **Date**: 2026/12/23
+- **Actions**:
+  - Removed `.pytest_cache/` directory (pytest cached metadata)
+  - Removed `Cache/` directory (test cache data including media files, JSON configs)
+  - Removed `Logs/` directory (runtime logs, error records)
+  - Removed `tools/__pycache__/` directory (Python bytecode cache)
+- **Result**: Project workspace freed from accumulated sediment
+- **Verification**: Python syntax check passed for remaining modules
+- **Git Status**: Cache and Logs directories removed
 
 ## Verification Command
 ```
