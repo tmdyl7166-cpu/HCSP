@@ -926,11 +926,8 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------
     def _update_engine_pills(self) -> None:
-        service_container.image_service.swap_ready()
-        if swap_info.get("ready", False):
-            self.engine_pill.set_kind("ok", "引擎就绪")
-        else:
-            self.engine_pill.set_kind("warn", "换脸不可用")
+        swap_info = service_container.image_service.swap_ready()
+        swap_ready = swap_info.get("ready", False)
         self.engine_pill.setToolTip(swap_info.get("reason", ""))
         # 设备信息用非阻塞快照：probe() 会跑 nvidia-smi / powershell，
         # 首次调用在 1~8 秒，放在这里会直接把首屏和切页拖成“假死”。
@@ -945,7 +942,7 @@ class MainWindow(QMainWindow):
         self.gpu_pill.set_kind("ok" if info.get("ort_ok") else "muted", text)
         self.gpu_pill.setToolTip(gpu.summary(info))
         self.status_engine.setText(
-            f"运算 {info.get('device', 'CPU')} · 换脸{'可用' if st.swap_ready else '未就绪'}")
+            f"运算 {info.get('device', 'CPU')} · 换脸{'可用' if swap_ready else '未就绪'}")
         # 后台预热完成后补刷一次（最多 3 次），避免状态永远停在“检测中…”
         if not gpu.ready() and getattr(self, "_gpu_recheck", 0) < 3:
             self._gpu_recheck = getattr(self, "_gpu_recheck", 0) + 1

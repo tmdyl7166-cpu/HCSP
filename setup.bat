@@ -93,7 +93,7 @@ if errorlevel 2 (
 
 echo.
 echo ---------- 环境检测 ----------
-".venv\Scripts\python.exe" -m tools.diagnostics.env_check
+".venv\Scripts\python.exe" -m tools.diagnostics.environment.env_check
 echo.
 echo ============================================================
 echo   安装完成！双击 run.bat 即可启动软件。
