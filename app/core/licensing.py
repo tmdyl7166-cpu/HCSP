@@ -3,6 +3,8 @@ import hashlib
 import hmac as hmac_mod
 import json
 import os
+import time
+from pathlib import Path
 
 from . import auth_config
 from .error_log import note_swallowed
@@ -148,6 +150,33 @@ def _ed25519_verify(payload: dict, public_key_bytes: bytes = None) -> tuple[bool
 # 授权状态检查
 # ---------------------------------------------------------------------------
 
+def _read_license(path=None) -> tuple[bool, str]:
+    """读取并校验指定许可证文件（格式层）。
+
+    ``path`` 为 None 时校验当前正式许可证 ``LICENSE_FILE``。
+    文件不存在、内容损坏、字段缺失都返回可读中文原因，不抛异常。
+    """
+    target = Path(path) if path is not None else LICENSE_FILE
+    if not target.exists():
+        return False, "未检测到许可证"
+    try:
+        raw = target.read_text(encoding="utf-8").strip()
+    except Exception as exc:
+        return False, f"读取许可证失败: {str(exc)[:80]}"
+    if not raw:
+        return False, "许可证文件为空"
+    try:
+        payload = json.loads(raw)
+    except Exception as exc:
+        return False, f"许可证文件损坏（JSON 解析失败）: {str(exc)[:80]}"
+    if not isinstance(payload, dict):
+        return False, "许可证文件损坏（顶层不是对象）"
+    ok, msg = _license_validate_format(payload)
+    if ok:
+        return True, "本机已永久激活"
+    return False, msg
+
+
 def license_status() -> tuple[bool, str]:
     """检查授权状态。
     
@@ -159,16 +188,7 @@ def license_status() -> tuple[bool, str]:
     """
     # 检查许可证文件是否存在
     if LICENSE_FILE.exists():
-        try:
-            raw = LICENSE_FILE.read_text(encoding="utf-8").strip()
-            if raw:
-                payload = json.loads(raw)
-                ok, msg = _license_validate_format(payload)
-                if ok:
-                    return True, "本机已永久激活"
-                return False, msg
-        except Exception as exc:
-            return False, f"读取许可证失败: {str(exc)[:80]}"
+        return _read_license(LICENSE_FILE)
     
     # 检查是否有会话验证标记（表示已在当前进程中验证过）
     if _session_verified():
@@ -242,3 +262,117 @@ def _consume_first_run_pass() -> bool:
         note_swallowed("app/core/licensing.py:_consume_first_run_pass", exc, level="warning")
         return False
     return True
+
+
+# ---------------------------------------------------------------------------
+# 对外公共接口（界面与启动门禁使用；此处是唯一实现，禁止各处另写一份）
+# ---------------------------------------------------------------------------
+
+#: TOTP 窗口（秒）与最大连续失败次数、锁定时长
+TOTP_PERIOD = 30
+MAX_FAILED_ATTEMPTS = 5
+LOCKOUT_SECONDS = 300
+
+_FAIL_COUNT_KEY = "license_fail_count"
+_LOCK_UNTIL_KEY = "license_locked_until"
+_SESSION_KEY = "session_verified"
+
+
+def _app_settings():
+    """返回应用设置单例；不可用时返回 None（不抛异常）。"""
+    try:
+        from .settings import settings as app_settings
+
+        return app_settings
+    except Exception as exc:
+        note_swallowed("app/core/licensing.py:_app_settings", exc, level="warning")
+        return None
+
+
+def totp_seconds_left(period: int = TOTP_PERIOD) -> int:
+    """当前 TOTP 窗口剩余秒数（1..period），供激活窗口显示倒计时。"""
+    span = max(1, int(period or TOTP_PERIOD))
+    return int(span - (int(time.time()) % span))
+
+
+def session_verified() -> bool:
+    """本次启动是否已通过授权窗口/通行证完成会话验证。"""
+    return _session_verified()
+
+
+def mark_session_verified() -> None:
+    """把“本次会话已验证”写入设置；失败只记录日志，不影响调用方继续。"""
+    app_settings = _app_settings()
+    if app_settings is None:
+        return
+    try:
+        app_settings.set(_SESSION_KEY, True)
+        app_settings.save()
+    except Exception as exc:
+        note_swallowed("app/core/licensing.py:mark_session_verified", exc, level="warning")
+
+
+def consume_first_run_pass() -> bool:
+    """消费一次性通行证（公共入口，内部走同一实现）。"""
+    return _consume_first_run_pass()
+
+
+def license_status_at(path=None) -> tuple[bool, str]:
+    """校验指定路径的许可证（None = 当前正式许可证），用于导入前预检。"""
+    return _read_license(path)
+
+
+def locked_seconds() -> int:
+    """剩余锁定秒数；0 表示未锁定。锁定过期后自动清零。"""
+    app_settings = _app_settings()
+    if app_settings is None:
+        return 0
+    try:
+        until = float(app_settings.get(_LOCK_UNTIL_KEY, 0) or 0)
+    except (TypeError, ValueError):
+        until = 0.0
+    left = int(until - time.time())
+    if left <= 0:
+        if until:
+            app_settings.set(_LOCK_UNTIL_KEY, 0)
+            app_settings.save()
+        return 0
+    return left
+
+
+def record_failure() -> tuple[bool, str]:
+    """记录一次授权验证失败并返回 ``(是否已锁定, 中文提示)``。
+
+    连续失败达到 ``MAX_FAILED_ATTEMPTS`` 后锁定 ``LOCKOUT_SECONDS`` 秒，
+    计数清零重新开始；计数与锁定时间持久化到应用设置，重启不失效。
+    """
+    app_settings = _app_settings()
+    if app_settings is None:
+        return False, "无法读取设置，未能记录失败次数"
+    try:
+        count = int(app_settings.get(_FAIL_COUNT_KEY, 0) or 0) + 1
+    except (TypeError, ValueError):
+        count = 1
+    if count >= MAX_FAILED_ATTEMPTS:
+        until = time.time() + LOCKOUT_SECONDS
+        app_settings.set(_FAIL_COUNT_KEY, 0)
+        app_settings.set(_LOCK_UNTIL_KEY, until)
+        app_settings.save()
+        return True, f"验证失败次数过多，已锁定 {LOCKOUT_SECONDS // 60} 分钟"
+    app_settings.set(_FAIL_COUNT_KEY, count)
+    app_settings.save()
+    left = MAX_FAILED_ATTEMPTS - count
+    return False, f"还剩 {left} 次尝试机会"
+
+
+def clear_failures() -> None:
+    """清空失败计数与锁定状态（验证成功后调用）。"""
+    app_settings = _app_settings()
+    if app_settings is None:
+        return
+    try:
+        app_settings.set(_FAIL_COUNT_KEY, 0)
+        app_settings.set(_LOCK_UNTIL_KEY, 0)
+        app_settings.save()
+    except Exception as exc:
+        note_swallowed("app/core/licensing.py:clear_failures", exc, level="warning")

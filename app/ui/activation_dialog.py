@@ -317,7 +317,7 @@ class ActivationDialog(QDialog):
                                 pubkey = bytes.fromhex(str(pubkey))
                             else:
                                 # 使用全局配置的公钥（此处简化，实际应从配置加载）
-                                from . import auth_config
+                                from ..core import auth_config  # noqa: F401 保持配置来源统一
                                 # 暂时使用占位公钥，实际部署时必须配置真实公钥
                                 pubkey = b""
                             

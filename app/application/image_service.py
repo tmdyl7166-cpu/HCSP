@@ -14,6 +14,7 @@ from app.core.job_scheduler import JobScheduler
 from app.core.media import imread_unicode, imwrite_unicode
 from app.core.paths import OUTPUTS_DIR
 from app.core.settings import settings
+from app.core.error_log import note_swallowed
 
 
 class ImageService:
@@ -45,6 +46,56 @@ class ImageService:
             self._engine = engine_registry.engine()
         return self._engine
 
+    @property
+    def engine(self):
+        """底层换脸引擎（``SwapEngine``）。
+
+        UI 与页面控制器需要 ``engine.status`` / ``prepare_source`` / ``refresh``
+        等引擎能力时必须从这里取，不能再把 ImageService 当成引擎使用。
+        """
+        return self._get_engine()
+
+    def _engine_status(self):
+        return getattr(self._get_engine(), "status", None)
+
+    def swap_ready(self) -> dict[str, Any]:
+        """换脸能力是否就绪：真实读取引擎状态，不做恒真返回。
+
+        返回结构固定包含：
+        - ``ready`` / ``swap_ready``：bool，两者语义一致（同一状态的两个别名）；
+        - ``reason``：未就绪时的中文原因（就绪时为空串）；
+        - ``detail`` / ``backend`` / ``device`` / ``provider`` / ``label``：状态细节。
+        """
+        try:
+            st = self._engine_status()
+        except Exception as exc:
+            note_swallowed("app/application/image_service.py:swap_ready", exc,
+                           level="warning")
+            return {
+                "ready": False, "swap_ready": False, "reason": "",
+                "detail": f"换脸引擎状态查询失败：{type(exc).__name__}: {exc}",
+                "backend": "", "device": "", "provider": "", "label": "",
+            }
+        if st is None:
+            return {
+                "ready": False, "swap_ready": False, "reason": "换脸引擎未初始化",
+                "detail": "换脸引擎未初始化", "backend": "", "device": "",
+                "provider": "", "label": "",
+            }
+        ready = bool(getattr(st, "swap_ready", False))
+        detail = getattr(st, "detail", "") or ""
+        reason = "" if ready else (detail or getattr(st, "reason", "") or "换脸模型未就绪")
+        return {
+            "ready": ready,
+            "swap_ready": ready,
+            "reason": reason,
+            "detail": detail,
+            "backend": getattr(st, "backend", ""),
+            "device": getattr(st, "device", ""),
+            "provider": getattr(st, "provider", ""),
+            "label": getattr(st, "label", ""),
+        }
+
     def prewarm(self, include_restore: bool = False) -> bool:
         """预热模型Session，完成后回主线程更新状态栏。
 
@@ -66,22 +117,19 @@ class ImageService:
         """返回换脸引擎当前状态。
 
         Returns:
-            包含 backend, swap_ready, device, provider, reason, detail, label 的字典
+            包含 backend, swap_ready, ready, device, provider, reason, detail, label 的字典
         """
-        try:
-            eng = self._get_engine()
-            st = eng.status
-            return {
-                "backend": st.backend,
-                "swap_ready": st.swap_ready,
-                "device": st.device,
-                "provider": st.provider,
-                "reason": st.reason,
-                "detail": st.detail or st.reason,
-                "label": st.label,
-            }
-        except Exception:
-            return {"ready": False, "reason": "引擎状态查询失败"}
+        info = self.swap_ready()
+        return {
+            "backend": info["backend"],
+            "swap_ready": info["swap_ready"],
+            "ready": info["ready"],
+            "device": info["device"],
+            "provider": info["provider"],
+            "reason": info["reason"],
+            "detail": info["detail"] or info["reason"],
+            "label": info["label"],
+        }
 
     # ------------------------------------------------------------------
     # 单图处理

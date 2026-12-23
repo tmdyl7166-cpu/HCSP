@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import time
 from collections import deque
@@ -1107,3 +1108,120 @@ class FrameStats:
             return 0.0
         span = self._t[-1] - self._t[0]
         return (len(self._t) - 1) / span if span > 0 else 0.0
+
+
+class CameraCapture:
+    """真实摄像头采集适配（服务层用，不依赖 Qt）。
+
+    与界面里的 ``_FrameGrabber``（UI 抓帧线程）分工不同：这里是
+    “打开 → 读帧 → 释放”的同步封装，供 ``RealtimeService`` 与无界面调用方
+    按需驱动。不做任何伪造：打开失败、读帧失败都返回失败并带上可追踪原因。
+    """
+
+    def __init__(self, device_index: int = 0, width: int = 1280, height: int = 720,
+                 fps: int = 30, mirror: bool = True) -> None:
+        self.device_index = int(device_index)
+        self.request_width = int(width)
+        self.request_height = int(height)
+        self.request_fps = int(fps)
+        self.mirror = bool(mirror)
+        self._cap = None
+        self._frames = 0
+        self._failures = 0
+        self.last_error = ""
+
+    # ---- 状态 ----
+    @property
+    def is_open(self) -> bool:
+        return bool(self._cap is not None and self._cap.isOpened())
+
+    @property
+    def frames_read(self) -> int:
+        return self._frames
+
+    @property
+    def read_failures(self) -> int:
+        return self._failures
+
+    @property
+    def actual(self) -> dict:
+        """协商后的真实参数；未打开时全部为 0（不猜设备规格）。"""
+        if not self.is_open:
+            return {"width": 0, "height": 0, "fps": 0.0}
+        try:
+            return {
+                "width": int(self._cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0),
+                "height": int(self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0),
+                "fps": float(self._cap.get(cv2.CAP_PROP_FPS) or 0.0),
+            }
+        except Exception as exc:
+            note_swallowed("app/core/realtime.py:CameraCapture.actual", exc)
+            return {"width": 0, "height": 0, "fps": 0.0}
+
+    # ---- 生命周期 ----
+    def open(self) -> bool:
+        """打开设备并读一帧验证。返回 True 才算真正可用。"""
+        self.close()
+        cap = None
+        try:
+            backend = getattr(cv2, "CAP_DSHOW", 0) if sys.platform == "win32" else 0
+            cap = cv2.VideoCapture(self.device_index, backend) if backend \
+                else cv2.VideoCapture(self.device_index)
+            if not cap.isOpened():
+                self.last_error = (f"无法打开第 {self.device_index} 个摄像头："
+                                   "设备不存在或已被其它程序占用")
+                cap.release()
+                return False
+            if self.request_width > 0:
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.request_width)
+            if self.request_height > 0:
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.request_height)
+            if self.request_fps > 0:
+                cap.set(cv2.CAP_PROP_FPS, self.request_fps)
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                self.last_error = "摄像头已打开但读不到画面：可能被其它程序占用或没有访问权限"
+                cap.release()
+                return False
+            self._cap = cap
+            self._frames = 0
+            self._failures = 0
+            self.last_error = ""
+            return True
+        except Exception as exc:
+            self.last_error = f"打开摄像头异常：{type(exc).__name__}: {exc}"
+            note_swallowed("app/core/realtime.py:CameraCapture.open", exc, level="warning")
+            if cap is not None:
+                try:
+                    cap.release()
+                except Exception as rel_exc:
+                    note_swallowed("app/core/realtime.py:CameraCapture.open.release", rel_exc)
+            return False
+
+    def read(self) -> np.ndarray | None:
+        """读一帧；失败返回 None 并记录原因（不静默）。"""
+        if not self.is_open:
+            self.last_error = "摄像头未打开"
+            return None
+        ok = False
+        frame = None
+        try:
+            ok, frame = self._cap.read()
+        except Exception as exc:
+            note_swallowed("app/core/realtime.py:CameraCapture.read", exc, level="warning")
+            ok, frame = False, None
+        if not ok or frame is None:
+            self._failures += 1
+            self.last_error = "读取摄像头画面失败：设备可能被拔出或被其它程序占用"
+            return None
+        self._frames += 1
+        return cv2.flip(frame, 1) if self.mirror else frame
+
+    def close(self) -> None:
+        cap, self._cap = self._cap, None
+        if cap is None:
+            return
+        try:
+            cap.release()
+        except Exception as exc:
+            note_swallowed("app/core/realtime.py:CameraCapture.close", exc)

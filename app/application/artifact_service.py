@@ -111,9 +111,12 @@ class ArtifactService:
             return False
         folder = str(p.parent if p.is_file() else p)
         try:
-            subprocess.Popen(f'explorer "{folder}"', shell=True)
+            # 用参数列表调用，避免 shell=True 带来的命令拼接与注入风险
+            subprocess.Popen(["explorer", folder])
             return True
-        except Exception:
+        except Exception as exc:
+            note_swallowed("app/application/artifact_service.py:open_containing_folder",
+                           exc, level="warning")
             return False
 
     def delete_artifact(self, artifact_path: str, confirm: bool = False) -> bool:

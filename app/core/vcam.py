@@ -393,8 +393,79 @@ def directshow_names() -> list[str]:
     try:
         from pygrabber.dshow_graph import FilterGraph
         return [str(n) for n in FilterGraph().get_input_devices()]
-    except Exception:
+    except Exception as exc:
+        note_swallowed("app/core/vcam.py:directshow_names", exc, level="warning")
         return []
+
+
+def _qt_media_names() -> list[str]:
+    """DirectShow 枚举不可用时的回退：Qt Multimedia 设备列表（只有名字，没有序号）。"""
+    try:
+        from PySide6.QtMultimedia import QMediaDevices
+
+        return [str(d.description()) for d in QMediaDevices.videoInputs()]
+    except Exception as exc:
+        note_swallowed("app/core/vcam.py:_qt_media_names", exc, level="warning")
+        return []
+
+
+def _probe_camera_index(index: int) -> tuple[bool, str]:
+    """真实占用探测：打开并读一帧。
+
+    返回 (是否可用, 不可用原因)。原因区分“打不开（不存在/被占用）”
+    与“能打开但读不到画面（被其它程序抢占、驱动无输出）”，
+    不再把两者混成一句“没有摄像头”。
+    """
+    cap = None
+    try:
+        backend = getattr(cv2, "CAP_DSHOW", 0)
+        cap = cv2.VideoCapture(int(index), backend) if backend else cv2.VideoCapture(int(index))
+        if not cap.isOpened():
+            return False, "打不开设备：不存在或已被其它程序占用"
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            return False, "设备可打开但读不到画面：可能被占用或无访问权限"
+        return True, ""
+    except Exception as exc:
+        note_swallowed("app/core/vcam.py:_probe_camera_index", exc, level="warning")
+        return False, f"访问失败：{type(exc).__name__}: {exc}"
+    finally:
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception as exc:
+                note_swallowed("app/core/vcam.py:_probe_camera_index.release", exc)
+
+
+def enumerate_devices(probe: bool = True, max_devices: int = 8) -> list[dict]:
+    """统一摄像头设备发现（全仓唯一入口，禁止各处自行拼 VideoCapture 枚举）。
+
+    返回 ``[{"index": int, "name": str, "available": bool, "reason": str}]``：
+
+    - ``available=True`` 表示该序号能真实打开并读到一帧；
+    - ``available=False`` 时 ``reason`` 说明是“被占用/无权限/打不开”，
+      不能当成“本机没有摄像头”；
+    - 只有设备列表本身取不到（无 pygrabber 且 Qt 回退也失败）时才返回空列表，
+      失败原因写入 ``error_log``，便于排查。
+    """
+    names = directshow_names()
+    if not names:
+        names = _qt_media_names()
+
+    devices: list[dict] = []
+    for index, name in enumerate(names[:max_devices]):
+        low = str(name).lower()
+        if "obs virtual" in low or "hcsp" in low or "虚拟摄像头" in low:
+            continue  # 本程序自己的虚拟摄像头不作为采集源
+        entry = {"index": index, "name": str(name), "available": False, "reason": ""}
+        if probe:
+            ok, reason = _probe_camera_index(index)
+            entry["available"] = bool(ok)
+            entry["reason"] = reason
+        else:
+            entry["available"] = True
+        devices.append(entry)
+    return devices
 
 
 def _registered_path() -> str:

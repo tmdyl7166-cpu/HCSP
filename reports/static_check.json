@@ -1,13 +1,13 @@
 {
-  "generated": "2026-12-24 00:41:28",
-  "files": 296,
-  "lines": 76845,
-  "defs": 1659,
-  "imports": 1417,
-  "errors": 3,
-  "warnings": 51,
+  "generated": "2026-12-24 01:35:11",
+  "files": 308,
+  "lines": 79017,
+  "defs": 1700,
+  "imports": 1486,
+  "errors": 0,
+  "warnings": 47,
   "warning_codes": {
-    "swallow": 51
+    "swallow": 47
   },
   "details": [
     {
@@ -59,34 +59,16 @@
     },
     {
       "file": "app/application/artifact_service.py",
-      "errors": [
-        "第 114 行 subprocess 使用 shell=True"
-      ],
+      "errors": [],
       "warnings": [
-        "第 169 行 except: pass 吞异常"
+        "第 172 行 except: pass 吞异常"
       ],
       "warning_codes": {
         "swallow": 1
       },
       "imports": 6,
       "defs": 1,
-      "lines": 172
-    },
-    {
-      "file": "app/application/realtime_service.py",
-      "errors": [],
-      "warnings": [
-        "第 154 行 except: pass 吞异常",
-        "第 85 行 except: pass 吞异常",
-        "第 128 行 except: pass 吞异常",
-        "第 176 行 except: pass 吞异常"
-      ],
-      "warning_codes": {
-        "swallow": 4
-      },
-      "imports": 9,
-      "defs": 1,
-      "lines": 186
+      "lines": 175
     },
     {
       "file": "app/application/service_container.py",
@@ -102,6 +84,19 @@
       "imports": 10,
       "defs": 1,
       "lines": 116
+    },
+    {
+      "file": "app/application/video_service.py",
+      "errors": [],
+      "warnings": [
+        "第 187 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 7,
+      "defs": 1,
+      "lines": 216
     },
     {
       "file": "app/core/api_usage.py",
@@ -129,20 +124,6 @@
       "imports": 6,
       "defs": 49,
       "lines": 1017
-    },
-    {
-      "file": "app/core/licensing.py",
-      "errors": [],
-      "warnings": [
-        "第 178 行 except: pass 吞异常",
-        "第 207 行 except: pass 吞异常"
-      ],
-      "warning_codes": {
-        "swallow": 2
-      },
-      "imports": 5,
-      "defs": 4,
-      "lines": 210
     },
     {
       "file": "app/core/material_analyzer.py",
@@ -186,9 +167,7 @@
     },
     {
       "file": "app/ui/activation_dialog.py",
-      "errors": [
-        "第 320 行导入的子模块不存在：.auth_config"
-      ],
+      "errors": [],
       "warnings": [
         "第 334 行 except: pass 吞异常",
         "第 332 行 except: pass 吞异常"
@@ -243,17 +222,6 @@
       "lines": 666
     },
     {
-      "file": "tests/gui/test_workbench_ui.py",
-      "errors": [
-        "第 38 行导入的模块不存在：tools.tests.test_workbench_flow"
-      ],
-      "warnings": [],
-      "warning_codes": {},
-      "imports": 9,
-      "defs": 5,
-      "lines": 321
-    },
-    {
       "file": "tests/media/test_camera_lifecycle.py",
       "errors": [],
       "warnings": [
@@ -279,6 +247,19 @@
       "imports": 6,
       "defs": 3,
       "lines": 130
+    },
+    {
+      "file": "tools/verification/manual/landing_probe_stage5b.py",
+      "errors": [],
+      "warnings": [
+        "第 66 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 5,
+      "defs": 1,
+      "lines": 102
     }
   ]
 }

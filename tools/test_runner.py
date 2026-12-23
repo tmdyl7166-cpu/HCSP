@@ -87,6 +87,13 @@ ENTRIES: list[Entry] = [
        objective="验证 LiveSwapper 真实接入跟踪状态机（参考帧、平滑器清理、多脸、场景切换、错误计数）",
        inputs="合成 160×120 模拟帧 + 脚本化检测器 + 假引擎",
        expected="所有场景断言通过（10 用例）"),
+    _e("test_p0_startup_contracts", "tests.integration.test_p0_startup_contracts",
+       "unittest", ["unit", "integration"], note="P0 启动与接口契约（阶段 1）",
+       objective="验证四种授权文件状态不崩溃、ImageService.swap_ready 契约、VideoService 无假依赖、"
+                 "RealtimeService 真实枚举、MainWindow 可构造",
+       inputs="临时许可证文件 + 内存设置替身 + 离屏 Qt",
+       expected="所有断言通过（18 用例）",
+       tier=2, timeout=300),
     _e("test_video_task", "tests.media.test_video_task", "unittest",
        ["unit", "pipeline"], note="视频分段/续跑/镜头级状态",
        objective="验证视频任务分段、断点校验、镜头级质量/返工、音画一致性、失败保留恢复数据与清理",
