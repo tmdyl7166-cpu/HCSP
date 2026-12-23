@@ -319,11 +319,57 @@ def analyze_regions(image: np.ndarray, box, landmark=None) -> dict:
             "note": res.get("note") or ""}
 
 
+# --------------------------------------------------------------------------
+# 质量门禁配置：关键指标必须具备有效结果，缺失标记 unknown 不可默认通过
+# --------------------------------------------------------------------------
+
+#: 关键指标：必须具备有效测量结果，缺失时不得给出 pass 结论
+KEY_METRICS: tuple[str, ...] = ("identity",)
+
+#: 独立质量门禁：每个门禁对应一个缺陷码，缺失时标记 unknown
+QUALITY_GATES: dict[str, dict] = {
+    "identity": {
+        "metric_key": "identity",
+        "defect": "identity",
+        "threshold": 0.45,   # 低于此阈值视为身份相似度不足
+        "strong_margin": 0.10,  # 再低此值且无遮挡/姿态可接受时，判定为强身份丢失
+    },
+    "occlusion": {
+        "metric_key": "occlusion_ratio",
+        "defect": "occlusion",
+        "threshold": 0.30,   # 遮挡比例超过此值视为不合格
+    },
+    "misalignment": {
+        "metric_key": "pose_score",
+        "defect": "pose",
+        "threshold": 0.40,   # 姿态偏转超过此值视为不可靠
+    },
+}
+
+#: 最低指标覆盖率：必须有多少比例的指标具备有效结果，才允许给出最终结论
+MIN_METRIC_COVERAGE = 0.60  # 至少 60% 的维度有有效测量
+
+
+def _metric_available(value) -> bool:
+    """判断一个指标是否具有有效测量结果。"""
+    if value is None:
+        return False
+    if isinstance(value, float) and (value != value):  # NaN
+        return False
+    return True
+
+
 def assess_final(metrics: dict | None = None) -> dict:
     """阶段五：最终多维度质量评分与结论。
 
-    metrics 全部来自可测量指标；缺失的维度自动跳过并重新归一化权重，
-    不会因为缺少来源照片就把整体分数拉成 0。
+    质量门禁逻辑（v7.0 修正）：
+    1. 关键指标（identity）必须具备有效结果，缺失时不得 pass；
+    2. 缺失的指标标记为 unknown，不参与综合分计算，但记录在缺陷列表中；
+    3. 身份、遮挡、姿态设置独立质量门禁，任一门禁未通过即判定 retry/fail；
+    4. 只有达到最低指标覆盖率（MIN_METRIC_COVERAGE），才允许给出最终合格结论；
+    5. 同时保留综合评分和各维度独立评分。
+
+    metrics 全部来自可测量指标；缺失的维度不再自动跳过并重新归一化权重。
     """
     m = dict(metrics or {})
     threshold = float(m.get("threshold", 0.45) or 0.45)
@@ -341,44 +387,110 @@ def assess_final(metrics: dict | None = None) -> dict:
     expression_valid = m.get("expression_valid")
     face_size = m.get("face_size")
     restore_delta = m.get("restore_identity_delta")
+    no_face = bool(m.get("no_face")) or int(m.get("faces", 1) or 0) == 0
 
     scores: dict[str, float] = {}
-    if identity is not None:
+    missing_metrics: list[str] = []
+
+    if _metric_available(identity):
         scores["identity"] = clamp01((float(identity) - 0.18) / 0.57)
+    else:
+        missing_metrics.append("identity")
+
     small_pen = (max(0.0, (48.0 - float(face_size)) / 48.0) * 0.25
                  if face_size is not None else 0.0)
     scores["structure"] = clamp01(1.0 - 0.55 * min(1.0, occlusion_ratio / 0.40)
                                   - (0.15 if expression_valid is False else 0.0)
                                   - small_pen)
-    if pose_score is not None:
+
+    if _metric_available(pose_score):
         scores["pose"] = clamp01(1.0 - float(pose_score))
+    else:
+        missing_metrics.append("pose")
+
     if edge_stop is not None or color_step is not None:
         e = (1.0 - 0.5 * clamp01(((float(edge_stop or 0.0)) - 0.25) / 0.60)
              - 0.5 * clamp01(((float(color_step or 0.0)) - 0.06) / 0.25))
         scores["edge"] = clamp01(e)
+    else:
+        missing_metrics.append("edge")
+
     scores["occlusion"] = clamp01(1.0 - occlusion_ratio / 0.35)
-    if sharpness is not None:
+
+    if _metric_available(sharpness):
         scores["sharpness"] = sharpness_score(float(sharpness))
+    else:
+        missing_metrics.append("sharpness")
+
     if color_de is not None:
         scores["color"] = clamp01(1.0 - float(color_de) / 24.0)
     elif color_step is not None:
         scores["color"] = clamp01(1.0 - clamp01((float(color_step) - 0.04) / 0.25))
+    else:
+        missing_metrics.append("color")
+
     if restore_delta is not None:
         scores["restore"] = clamp01(1.0 - max(0.0, float(restore_delta)) / 0.25)
+    else:
+        missing_metrics.append("restore")
 
-    total_w = sum(WEIGHTS[k] for k in scores if k in WEIGHTS)
-    overall = (sum(scores[k] * WEIGHTS[k] for k in scores if k in WEIGHTS) / total_w
+    available_dims = [k for k in scores if k in WEIGHTS]
+    total_w = sum(WEIGHTS[k] for k in available_dims)
+    overall = (sum(scores[k] * WEIGHTS[k] for k in available_dims) / total_w
                if total_w > 0 else 0.0)
+
+    total_defined = len(WEIGHTS)
+    coverage = len(available_dims) / total_defined if total_defined > 0 else 0.0
+
     grade = "A" if overall >= 0.85 else ("B" if overall >= 0.72
                                         else ("C" if overall >= 0.60 else "D"))
 
+    gate_results: dict[str, dict] = {}
+    gate_failures: list[str] = []
+
+    def _check_gate(gate_name, gate_cfg, metric_value, metric_score):
+        result = {
+            "metric": gate_cfg["metric_key"],
+            "available": _metric_available(metric_value),
+            "passed": True,
+            "defect": gate_cfg["defect"],
+            "reason": "",
+        }
+        if not _metric_available(metric_value):
+            result["passed"] = False
+            result["reason"] = f"{gate_cfg['metric_key']} 指标缺失，无法验证"
+            gate_failures.append(gate_cfg["defect"])
+        elif gate_cfg["defect"] == "identity" and metric_value is not None:
+            if float(metric_value) < threshold:
+                result["passed"] = False
+                result["reason"] = f"身份相似度 {float(metric_value):.3f} < 阈值 {threshold:.3f}"
+                gate_failures.append("identity")
+        elif gate_cfg["defect"] == "occlusion":
+            if occlusion_ratio >= gate_cfg["threshold"]:
+                result["passed"] = False
+                result["reason"] = f"遮挡比例 {occlusion_ratio:.1%} >= 阈值 {gate_cfg['threshold']:.0%}"
+                gate_failures.append("occlusion")
+        elif gate_cfg["defect"] == "pose" and metric_score is not None:
+            if metric_score > gate_cfg["threshold"]:
+                result["passed"] = False
+                result["reason"] = f"姿态分数 {metric_score:.3f} > 阈值 {gate_cfg['threshold']:.3f}"
+                gate_failures.append("pose")
+        gate_results[gate_name] = result
+
+    for gate_name, gate_cfg in QUALITY_GATES.items():
+        if gate_cfg["defect"] == "identity":
+            _check_gate(gate_name, gate_cfg, identity, None)
+        elif gate_cfg["defect"] == "occlusion":
+            _check_gate(gate_name, gate_cfg, occlusion_ratio, None)
+        elif gate_cfg["defect"] == "pose":
+            _check_gate(gate_name, gate_cfg, pose_score, scores.get("pose"))
+
     defects: list[str] = []
-    no_face = bool(m.get("no_face")) or int(m.get("faces", 1) or 0) == 0
     if no_face:
         defects.append("no_face")
-    if identity is not None and float(identity) < threshold:
+    if "identity" in gate_failures:
         defects.append("identity")
-    if occlusion_ratio >= 0.30:
+    if "occlusion" in gate_failures:
         defects.append("occlusion")
     if sharpness is not None and float(sharpness) < 25:
         defects.append("sharpness")
@@ -394,14 +506,24 @@ def assess_final(metrics: dict | None = None) -> dict:
         defects.append("small_face")
     if "color" in scores and scores["color"] < 0.50 and "seam" not in defects:
         defects.append("color")
+    for missing in missing_metrics:
+        if missing not in defects:
+            defects.append(missing)
 
     strong_identity = (identity is not None and float(identity) < threshold - 0.10
                        and float(pose_score if pose_score is not None else 0.0) < 0.22
                        and occlusion_ratio < 0.30
                        and float(face_size if face_size is not None else 100.0) >= 56)
     retry_codes = {"occlusion", "sharpness", "seam", "restore_distortion", "small_face"}
-    if no_face or (overall < 0.30 and "identity" in defects):
+
+    if no_face:
         verdict = "fail"
+    elif (overall < 0.30 and "identity" in defects):
+        verdict = "fail"
+    elif ("identity" in missing_metrics or coverage < MIN_METRIC_COVERAGE):
+        verdict = "retry"
+    elif gate_failures:
+        verdict = "retry"
     elif (defects and (retry_codes & set(defects) or strong_identity)) or grade == "D":
         verdict = "retry"
     else:
@@ -418,12 +540,15 @@ def assess_final(metrics: dict | None = None) -> dict:
         "small_face": "人脸偏小、细节不足：建议提高分辨率或靠近镜头",
         "color": "肤色/光照差异仍偏大：确认目标画面光照均匀或提高颜色匹配强度",
     }
+    for missing in missing_metrics:
+        if missing not in advice:
+            advice[missing] = f"{missing} 指标缺失，无法验证该维度质量"
     suggestions = [advice[c] for c in defects if c in advice]
     reason = suggestions[0] if suggestions else "质量达标"
 
     rounded_scores = {k: round(v, 3) for k, v in scores.items()}
     return {
-        "version": "6.1",
+        "version": "7.0",
         "overall": round(overall, 3), "overall_100": int(round(overall * 100)),
         "grade": grade, "verdict": verdict,
         "scores": rounded_scores,
@@ -432,8 +557,13 @@ def assess_final(metrics: dict | None = None) -> dict:
         "weights": {k: WEIGHTS[k] for k in scores if k in WEIGHTS},
         "defects": defects,
         "defect_labels": [_DIM_CN.get(d, d) for d in defects],
+        "missing_metrics": missing_metrics,
+        "metric_coverage": round(coverage, 3),
+        "min_metric_coverage": MIN_METRIC_COVERAGE,
         "suggestions": suggestions, "reason": reason,
         "strong_identity_loss": bool(strong_identity),
+        "gate_results": gate_results,
+        "gate_failures": gate_failures,
         "metrics": {k: (round(v, 4) if isinstance(v, float) else v)
                     for k, v in m.items() if k not in ("pose", "occlusion_types")},
         "threshold": threshold,

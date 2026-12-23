@@ -32,6 +32,29 @@ from ..engines import registry
 from . import diagnose, llama_cpp_client as ollama_client, planner, policy, replanner
 from .planner import MaterialFacts, Plan, PlanStep
 from ..core.error_log import note_swallowed
+from ..core.material_analyzer import MaterialAnalyzer, analyze_material, MaterialAnalysis
+from ..core.processing_planner import ProcessingPlanner, plan_processing, ProcessingPlan
+from ..core.model_capability import (
+    ModelCapabilityRegistry, DeviceProfile, get_model_registry,
+)
+
+# 全局调度器实例（懒加载）
+_scheduler_planner: ProcessingPlanner | None = None
+_model_registry: ModelCapabilityRegistry | None = None
+
+
+def _get_planner() -> ProcessingPlanner:
+    global _scheduler_planner
+    if _scheduler_planner is None:
+        _scheduler_planner = ProcessingPlanner()
+    return _scheduler_planner
+
+
+def _get_model_registry() -> ModelCapabilityRegistry:
+    global _model_registry
+    if _model_registry is None:
+        _model_registry = get_model_registry()
+    return _model_registry
 
 Progress = Callable[[int, str], None]
 SEGMENT_FRAMES = 200   # 每 200 帧（25fps 约 8 秒）落一个分片，断点最坏丢一个分片
@@ -246,13 +269,36 @@ def analyze_video(path: str, samples: int = 6, progress: Progress = _noop) -> di
             "samples": len(records)}
 
 
+# 素材分析结果缓存：供 _prepare_schedule / _prepare_video_schedule 复用
+_material_analysis_cache: dict[str, MaterialAnalysis] = {}
+
+
+def _get_cached_material_analysis(path: str) -> MaterialAnalysis | None:
+    return _material_analysis_cache.get(path)
+
+
+def _cache_material_analysis(path: str, analysis: MaterialAnalysis) -> None:
+    _material_analysis_cache[path] = analysis
+
+
 def analyze_target(path: str, source_path: str, progress: Progress = _noop) -> MaterialFacts:
-    """目标素材分析：视频走抽样，图片直接检测。"""
+    """目标素材分析：视频走抽样，图片直接检测。
+
+    v7.0 增强：同时运行 MaterialAnalyzer 进行统一内容分析，
+    结果缓存供后续智能调度使用。
+    """
     size_mb = round(os.path.getsize(path) / 1048576, 2)
     src = analyze_source(source_path)
     if path.lower().endswith((".mp4", ".mov", ".mkv", ".avi", ".webm")):
         meta = _video_meta(path)
         stats = analyze_video(path, progress=progress)
+        # v7.0：MaterialAnalyzer 统一内容分析（视频镜头级）
+        try:
+            ma = analyze_material(path, samples=6, progress=progress)
+            _cache_material_analysis(path, ma)
+        except Exception as exc:
+            note_swallowed("assistant:analyze_target:material_analyzer_video", exc)
+            ma = None
         return MaterialFacts(kind="video", width=meta["width"], height=meta["height"],
                              duration=meta["duration"], fps=meta["fps"],
                              faces=stats["faces"], people=stats["people"],
@@ -267,7 +313,15 @@ def analyze_target(path: str, source_path: str, progress: Progress = _noop) -> M
                              motion_blur_type=stats["motion_blur_type"],
                              blur_frames=stats["blur_frames"],
                              target_notes=stats["notes"], tracks=stats["tracks"],
-                             size_mb=size_mb)
+                             size_mb=size_mb,
+                             # v7.0：MaterialAnalysis 扩展字段
+                             expression_consistency=(
+                                 ma.expression_consistency if ma else 1.0),
+                             occlusion_report=(
+                                 [{"index": s.index, "occlusion_ratio": s.occlusion_ratio,
+                                   "side_ratio": s.side_ratio,
+                                   "issues": s.issues}
+                                  for s in (ma.shots or [])] if ma else []))
     img = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise RuntimeError(f"目标图片读不出来：{path}")
@@ -275,13 +329,28 @@ def analyze_target(path: str, source_path: str, progress: Progress = _noop) -> M
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     sharp = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     min_face = min((min(f["box"][2], f["box"][3]) for f in det["faces"]), default=0.0)
+    # v7.0：MaterialAnalyzer 统一内容分析（图片）
+    try:
+        ma = analyze_material(path)
+        _cache_material_analysis(path, ma)
+    except Exception as exc:
+        note_swallowed("assistant:analyze_target:material_analyzer_image", exc)
+        ma = None
     return MaterialFacts(kind="image", width=img.shape[1], height=img.shape[0],
                          faces=det["count"], people=det["count"],
                          source_suitable=src["suitable"], source_tips=src["tips"],
                          sharpness=sharp, min_face=float(min_face),
                          face_ratio=round(float(min_face) / max(1, min(img.shape[:2]), 0)
                          if min_face else 0.0, 4),
-                         size_mb=size_mb)
+                         size_mb=size_mb,
+                         # v7.0：MaterialAnalysis 扩展字段
+                         expression_consistency=(
+                             ma.expression_consistency if ma else 1.0),
+                         occlusion_report=(
+                             [{"index": 0, "occlusion_ratio": fa.occlusion_ratio,
+                               "side_ratio": fa.pose_score,
+                               "issues": fa.issues}
+                              for fa in (ma.faces or [])] if ma else []))
 
 
 # --------------------------------------------------------------------------
