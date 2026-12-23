@@ -26,8 +26,8 @@
 | DIR-002 | docs 分类重组 | 进行中 | docs/ | 索引检查 |
 | DIR-003 | tools 分类迁移 | 进行中 | tools/ | 导入验证 |
 | DIR-004 | tests 正式迁移 | 进行中 | tests/ | 测试执行 |
-| DIR-005 | application 接线 | 待处理 | app/application/ | 集成验证 |
-| DIR-006 | engines 解耦 | 待处理 | app/engines/ | 回归测试 |
+| DIR-005 | application 接线 | 进行中 | app/application/ | bootstrap + service_container 集成验证 |
+| DIR-006 | engines 解耦 | 进行中 | app/engines/ | 结构就绪，待模块迁移 |
 | DIR-007 | reports 整理 | 待处理 | reports/ | 报告检查 |
 | DIR-008 | validation 整理 | 待处理 | validation/ | 证据核对 |
 | DIR-009 | 根目录清理 | 待处理 | 根目录 | 目录检查 |

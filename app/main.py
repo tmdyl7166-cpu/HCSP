@@ -19,6 +19,8 @@ from app.core.settings import settings
 from app.core.support import install_excepthook, log
 from app.ui.main_window import MainWindow
 from app.ui.theme import apply_theme
+from app.application.bootstrap import bootstrap
+from app.application.service_container import service_container
 from .core.error_log import note_swallowed
 
 try:
@@ -174,6 +176,18 @@ def main() -> int:
     ok, reason = licensing.license_status()
     log(f"授权状态：{reason}")
     shot_mode = shot_mode_enabled()
+
+    # 启动引导与服务容器集成
+    bootstrap_result = bootstrap()
+    log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
+    if bootstrap_result["errors"]:
+        for err in bootstrap_result["errors"]:
+            log(f"  - {err}")
+
+    # 获取服务容器以供主窗口和页面使用
+    container = service_container
+    log(f"服务容器就绪：{container is not None}")
+
     if "--shot" in sys.argv and not shot_mode:
         log(f"忽略 --shot：打包版需设置 {SHOT_ENV}=1 才允许未授权截图旁路。")
     # 启动门禁：
@@ -189,7 +203,7 @@ def main() -> int:
             _release_single_instance()
             return 0
 
-    win = MainWindow()
+    win = MainWindow(container=container)
 
     shot = None
     if shot_mode:
@@ -348,8 +362,28 @@ def main() -> int:
     try:
         return app.exec()
     finally:
-        # 退出清理：先释放单实例命名管道，再回收本地推理服务进程，最后清理中间产物
+        # 退出清理：先释放单实例命名管道
         _release_single_instance()
+        # 回收本地推理服务进程
+        try:
+            from app.ai import llama_cpp_client
+            llama_cpp_client.shutdown()
+        except Exception as exc:
+            note_swallowed("app/main.py:main.shutdown_ai_service", exc)
+        # 关闭服务容器并释放资源
+        try:
+            container.shutdown()
+        except Exception as exc:
+            note_swallowed("app/main.py:main.container_shutdown", exc)
+        # 清理中间产物
+        try:
+            if settings.get("artifacts_clean_on_exit", True) and not shot_mode:
+                from app.core import cache
+                # 退出清理用 days=0：立即释放已完成任务的 artifacts，
+                # 仍可续跑的任务与最终 result_*/report_* 不受影响。
+                cache.clean_artifacts(days=0)
+        except Exception as exc:
+            note_swallowed('app/main.py:main.artifacts_clean', exc)
         try:
             # 关闭程序后不留下孤立的 llama-server 后台进程
             from app.ai import llama_cpp_client
