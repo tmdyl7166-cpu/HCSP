@@ -21,6 +21,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import tools.model_management.stamp_model_hashes as sm
+sha256_file = sm.sha256_file  # noqa: F811 - override with module-level reference
+
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
