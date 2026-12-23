@@ -25,7 +25,20 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.stamp_model_hashes import MANIFEST, MODELS, resolve, sha256_file  # noqa: E402
+# 确保 Models 目录指向项目根目录下的 Models，而不是 tools 下的 Models
+_PROJECT_ROOT = ROOT
+_MODELS_DIR = _PROJECT_ROOT / "Models"
+
+# 覊_model_management 模块计算的 Models 目录可能不正确，
+# 使用项目根目录下的 Models 代替
+import tools.model_management.stamp_model_hashes as sm
+sm.MODELS = _MODELS_DIR
+sm.MANIFEST = _MODELS_DIR / "versions.json"
+# 使用项目级 resolve 函数（基于 ROOT / Models），而不是模块内部计算的
+def resolve(rel: str) -> Path:
+    """Resolve model path relative to project Models directory."""
+    return _MODELS_DIR / rel.lstrip("./")
+sm.resolve = resolve  # noqa: F811 - override with project-level resolve
 
 EXPECTED_MODELS = (
     "face_detection_yunet_2023mar.onnx",
@@ -54,8 +67,10 @@ def _sha(path: Path) -> str:
         return f"读取失败：{exc}"
 
 
+_MANIFEST_PATH = _MODELS_DIR / "versions.json"
+
 def check_models() -> None:
-    data = json.loads(MANIFEST.read_text("utf-8"))
+    data = json.loads(_MANIFEST_PATH.read_text("utf-8"))
     entries = {}
     for key, block in sorted((data.get("models") or {}).items()):
         for ver in block.get("versions") or []:
@@ -85,7 +100,7 @@ def check_models() -> None:
               else f"清单 {expected_size} / 实际 {size}")
 
     for rel in EXPECTED_EXTRA:
-        path = MODELS / rel
+        path = sm.MODELS / rel
         if not path.is_file():
             check(False, f"随包资源 {rel}", "文件缺失")
             continue
