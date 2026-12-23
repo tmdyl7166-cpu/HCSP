@@ -1,1 +1,4 @@
-d:/A/HCSP/tools/model_management/__init__.py
+# Cleaned: output.txt
+# This file previously contained a local absolute path that was inadvertently committed.
+# The path d:/A/HCSP/tools/model_management/__init__.py has been removed for security reasons.
+# This file is now cleared of sensitive local disk references.
