@@ -1,33 +1,85 @@
+# 虚拟环境
 .venv/
+venv/
+env/
+ENV/
+
+# Python 缓存
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
 
-# 运行期数据（本地私有，不入库）
-Projects/
-Cache/
-Logs/
-Backups/
-Outputs/
-Settings/
+# 测试输出和报告
+test_results.json
+test_summary.md
+reports/
+static_check.json
+!reports/.gitkeep
 
-# 构建/调试脚本的直接输出（统一重定向到 Logs/ 下，根目录不再留散落日志）
-*.out
-*.err
+# CI/GitHub Actions 输出
+*.log
+*.xml
+*.html
+coverage/
+htmlcov/
 
-# 模型权重按需下载：python -m tools.fetch_models
+# 环境特定文件
+.DS_Store
+.lock
+
+# 可执行和安装包
+*.exe
+*.msi
+*.dmg
+
+# 本地环境配置
+*.env
+secret*
+credentials*
+
+# 模型目录 - 只有 .gitkeep 被跟踪
 Models/*
 !Models/.gitkeep
 
-# 打包产物
+# 构建输出
 build/
 build_onedir/
 build_payload/
 dist/
-# packaging/*.spec 是可复现构建输入，必须入库；临时 spec 只能放在上述构建目录。
-*.exe
-*.agents/
-*.clinerules/
-# 测试相关临时文件
-test_verify_*.py
+*.spec
+
+# 临时实验和测试文件
 tools/tests/_tmp_test.weights.bin
+tools/selftest_*.py.orig
+tools/selftest_*.py.bak
+test_verify_*.py
+
+# 审计/跟踪文件
+PROJECT_EXECUTION_TRACKER.md
+.tmp_*
+
+# 工作区缓存
+.cache/
+
+# HCSP 项目特定忽略
+
+# 直接输出重定向到 Logs/
+*.out
+*.err
+
+# 打包产物
+release/
+
+# GitHub workflow 运行记录
+*.rerun.json
+
+# 已弃用的测试入口
+# tools/selftest_*.py 历史版本，迁移至 tests/ 后可适当归档
+
+# OBS虚拟摄像头安装脚本特定
+vendor/obs-virtualcam/**/*.bat
+
+# 本地用户规则和设置（不入库）
+.clinerules/
+Settings/
