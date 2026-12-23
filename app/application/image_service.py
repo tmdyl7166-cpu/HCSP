@@ -49,6 +49,22 @@ class ImageService:
         ok, reason = engine_registry._swap_ready()
         return {"ready": ok, "reason": reason}
 
+    @property
+    def backend(self) -> str:
+        """返回当前使用的换脸后端。"""
+        try:
+            return engine_registry.engine().status.backend
+        except Exception:
+            return "none"
+
+    @property
+    def detail(self) -> str:
+        """返回换脸引擎详情/原因。"""
+        try:
+            return engine_registry.engine().status.detail or engine_registry.engine().status.reason
+        except Exception:
+            return ""
+
     def restore_ready(self) -> dict[str, Any]:
         """修复模型是否就绪。"""
         ok, reason = engine_registry._restore_ready()

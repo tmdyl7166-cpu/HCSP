@@ -1493,7 +1493,7 @@ class MainWindow(QMainWindow):
         self._update_title()
         self.status_engine.setText(
             f"运算 {gpu.snapshot().get('device', 'CPU')} · "
-            f"换脸{'可用' if self.engine.status.swap_ready else '未就绪'} · "
+            f"换脸{'可用' if self.engine.swap_ready().get("ready", False) else '未就绪'} · "
             f"检测 {'DNN' if self.detector.backend != 'haar' else '基础模式'}")
 
     def _sync_preview(self) -> None:
@@ -1594,7 +1594,7 @@ class MainWindow(QMainWindow):
         path = prj.previews_dir / f"preview_{time.strftime('%Y%m%d_%H%M%S')}.jpg"
 
         note = "预览：换脸还没准备好，画面为原素材"
-        if self.engine.status.swap_ready:
+        if self.engine.swap_ready().get("ready", False):
             src = prj.source(sc.source_id)
             if not src or not src.get("path"):
                 self.status_message("来源照片文件丢失，请重新导入")
@@ -1609,7 +1609,7 @@ class MainWindow(QMainWindow):
                 self.status_message("预览输入写入失败")
                 return
             opts = JobOptions(
-                engine_mode=self.engine.status.backend,
+                engine_mode=self.engine.backend,
                 restore=bool(sc.param("blend", "restore", False)),
                 swap_all=True,
                 color=bool(sc.param("blend", "color_match", True)),
@@ -1684,7 +1684,7 @@ class MainWindow(QMainWindow):
             image_format=str(sc.param("image", "format", "jpg")),
             quality=int(sc.param("image", "quality", 95)),
             max_size=int(sc.param("image", "max_size", 0)),
-            engine_mode=self.engine.status.backend,
+            engine_mode=self.engine.backend,
             restore=bool(sc.param("blend", "restore", False)),
             swap_all=bool(sc.param("blend", "swap_all", True)),
             color=bool(sc.param("blend", "color_match", True)),
@@ -1696,13 +1696,13 @@ class MainWindow(QMainWindow):
         payload = {"engine": self.engine,
                    "source": (src or {}).get("path", ""),
                    "source_box": self._source_box(src)}
-        if self.engine.status.swap_ready and src:
+        if self.engine.swap_ready().get("ready", False) and src:
             payload["targets"] = self._swap_targets()
-        elif self.engine.status.swap_ready:
+        elif self.engine.swap_ready().get("ready", False):
             self.status_message("请先选择来源照片，否则无法换脸")
             return
         else:
-            QMessageBox.warning(self, "无法换脸导出", self.engine.status.detail or "换脸引擎未就绪")
+            QMessageBox.warning(self, "无法换脸导出", self.engine.detail or "换脸引擎未就绪")
             return
         if kind == "image":
             fmt = opts.image_format if opts.image_format in ("jpg", "png", "webp") else "jpg"
@@ -1761,8 +1761,8 @@ class MainWindow(QMainWindow):
         self.register_output(job.kind if job.kind != "image" else "image", job.output, note, "final",
                              folder=out_dir.name, task_id=str(job.id or ""))
         meta = {"scene": sc.name, "job_id": job.id, "output": job.output,
-                "params": sc.params, "engine": self.engine.status.backend,
-                "engine_reason": self.engine.status.reason, "finished": job.finished}
+                "params": sc.params, "engine": self.engine.backend,
+                "engine_reason": self.engine.detail, "finished": job.finished}
         write_sidecar(out_dir, job.payload.get("base", "output") + "_params", meta)
 
     def _refresh_jobs_ui(self) -> None:
@@ -1811,7 +1811,7 @@ class MainWindow(QMainWindow):
         # 1. 先显示输出（无论是否有项目/场景，只要输出路径有效就显示）
         if path:
             shown = self.preview.show_output(
-                str(path), "未换脸" if not self.engine.status.swap_ready and kind != "camera" else "",
+                str(path), "未换脸" if not self.engine.swap_ready().get("ready", False) and kind != "camera" else "",
                 task_id=task_id)
             if not shown:
                 self.status_message(
@@ -1881,7 +1881,7 @@ class MainWindow(QMainWindow):
             self.refresh_all()
 
     def preview_output(self, path: str) -> None:
-        self.preview.show_output(path, "未换脸" if not self.engine.status.swap_ready else "")
+        self.preview.show_output(path, "未换脸" if not self.engine.swap_ready().get("ready", False) else "")
         self.preview.tabs.setCurrentIndex(2)
         self.navigate("workspace")
 

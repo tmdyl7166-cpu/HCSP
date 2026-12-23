@@ -4,7 +4,7 @@
 
 仓库：HCSP
 分支：main
-基准 HEAD：1aed52661fb80e3a136075dfa161f305b3a7370e (V7.0更新)
+基准 HEAD：af77aba7507f5d7cd70c50cdd261c6e16c78fd4a (V7.0更新)
 目标版本：V7.0
 当前目录数量：约 50+
 当前文件数量：约 600+
@@ -45,9 +45,6 @@
 | DIR-007 | reports 整理 | 进行中 | reports/ | 当前/发布/归档分类 |
 | DIR-008 | validation 整理 | 待处理 | validation/ | 证据核对 |
 | DIR-009 | 根目录清理 | 待处理 | 根目录 | 目录检查 |
-| DIR-010 | CI 和打包更新 | 待处理 | .github/ packaging/ | 构建测试 |
-| DIR-011 | 文档重建 | 待处理 | docs/ README.md | 链接检查 |
-| DIR-012 | 完整回归 | 待处理 | 全部 | 测试报告 |
 
 ## 4. 文件迁移记录
 
