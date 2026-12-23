@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import vcam
+from ..application.service_container import service_container
 from ..core.faces import FaceDetector, headshot_from_image
 from ..core.live_optimizer import LiveOptimizer
 from ..core.media import imread_unicode, imwrite_unicode, make_thumbnail

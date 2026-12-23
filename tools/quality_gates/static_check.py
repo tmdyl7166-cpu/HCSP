@@ -23,7 +23,7 @@ import re
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 REPORTS = ROOT / "reports"
 SCAN_DIRS = ("app", "tools", "installer", "packaging")
 

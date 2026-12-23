@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.media import probe, imread_unicode
-from app.core.video_write import VideoWriter
+from app.core.video_write import open_writer
 from app.core.paths import OUTPUTS_DIR
 from app.core.job_scheduler import JobScheduler
 from app.core.settings import settings

@@ -1,1 +1,6 @@
-import subprocess; r = subprocess.run(['python', '-m', 'pytest', 'tools/tests/test_camera_lifecycle.py', '-v', '--tb=short'], capture_output=True, text=True, timeout=120); open('test_run.log', 'w').write(r.stdout + r.stderr)
+@echo off
+rem HCSP 测试运行批处理脚本
+rem 重定向到 python -m tools.test_runner
+
+set PYTHONPATH=%~dp0tools
+python -m tools.test_runner %*

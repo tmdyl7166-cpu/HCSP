@@ -19,7 +19,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 AUDIT_REPORT = ROOT / "docs" / "audit" / "FINAL_AUDIT_REPORT.md"
 STATIC_JSON = ROOT / "reports" / "static_check.json"
 TEST_JSON = ROOT / "reports" / "test_results.json"

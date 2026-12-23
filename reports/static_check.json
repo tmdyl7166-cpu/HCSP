@@ -1,15 +1,28 @@
 {
-  "generated": "2026-12-22 18:16:02",
-  "files": 230,
-  "lines": 70943,
-  "defs": 1591,
-  "imports": 1254,
-  "errors": 0,
-  "warnings": 29,
+  "generated": "2026-12-23 03:32:30",
+  "files": 235,
+  "lines": 68317,
+  "defs": 1573,
+  "imports": 1236,
+  "errors": 2,
+  "warnings": 42,
   "warning_codes": {
-    "swallow": 29
+    "swallow": 42
   },
   "details": [
+    {
+      "file": "app/ai/cloud_llm.py",
+      "errors": [],
+      "warnings": [
+        "第 280 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 4,
+      "defs": 16,
+      "lines": 455
+    },
     {
       "file": "app/ai/llama_cpp_client.py",
       "errors": [],
@@ -43,6 +56,79 @@
       "imports": 7,
       "defs": 84,
       "lines": 2175
+    },
+    {
+      "file": "app/application/artifact_service.py",
+      "errors": [
+        "第 114 行 subprocess 使用 shell=True"
+      ],
+      "warnings": [
+        "第 169 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 6,
+      "defs": 1,
+      "lines": 172
+    },
+    {
+      "file": "app/application/realtime_service.py",
+      "errors": [],
+      "warnings": [
+        "第 154 行 except: pass 吞异常",
+        "第 85 行 except: pass 吞异常",
+        "第 128 行 except: pass 吞异常",
+        "第 176 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 4
+      },
+      "imports": 9,
+      "defs": 1,
+      "lines": 186
+    },
+    {
+      "file": "app/application/service_container.py",
+      "errors": [],
+      "warnings": [
+        "第 98 行 except: pass 吞异常",
+        "第 104 行 except: pass 吞异常",
+        "第 111 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 3
+      },
+      "imports": 10,
+      "defs": 1,
+      "lines": 116
+    },
+    {
+      "file": "app/core/api_usage.py",
+      "errors": [],
+      "warnings": [
+        "第 41 行 except: pass 吞异常",
+        "第 53 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 2
+      },
+      "imports": 1,
+      "defs": 11,
+      "lines": 142
+    },
+    {
+      "file": "app/core/image_ai.py",
+      "errors": [],
+      "warnings": [
+        "第 987 行 except: pass 吞异常"
+      ],
+      "warning_codes": {
+        "swallow": 1
+      },
+      "imports": 6,
+      "defs": 49,
+      "lines": 1017
     },
     {
       "file": "app/ui/camera_page.py",
@@ -87,17 +173,29 @@
       "lines": 666
     },
     {
-      "file": "tools/tests/test_camera_lifecycle.py",
+      "file": "tools/experiments/archive/phase_F/_probe_phase_f.py",
       "errors": [],
       "warnings": [
-        "第 157 行 except: pass 吞异常"
+        "第 117 行 except: pass 吞异常",
+        "第 122 行 except: pass 吞异常"
       ],
       "warning_codes": {
-        "swallow": 1
+        "swallow": 2
       },
-      "imports": 9,
-      "defs": 4,
-      "lines": 344
+      "imports": 6,
+      "defs": 3,
+      "lines": 130
+    },
+    {
+      "file": "tools/quality_gates/verify_bundled_assets.py",
+      "errors": [
+        "第 28 行导入的模块不存在：tools.stamp_model_hashes"
+      ],
+      "warnings": [],
+      "warning_codes": {},
+      "imports": 6,
+      "defs": 7,
+      "lines": 203
     }
   ]
 }

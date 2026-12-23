@@ -33,13 +33,13 @@ jobs:
           python -m pip install -r requirements.txt
 
       - name: Version consistency gate
-        run: python -m tools.verify_versions
+        run: python -m tools.quality_gates.verify_versions
 
       - name: Static check
-        run: python -m tools.static_check
+        run: python -m tools.quality_gates.static_check
 
       - name: Report consistency gate (static facts)
-        run: python -m tools.verify_reports
+        run: python -m tools.quality_gates.verify_reports
 
       - name: Unit tests
         run: python -m tools.test_runner --suite unit

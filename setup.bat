@@ -86,14 +86,14 @@ echo.
 choice /c YN /n /t 15 /d Y /m "现在下载换脸模型吗？[Y=现在下载 / N=稍后在软件里下载] "
 if errorlevel 2 (
     echo 已跳过。进入软件后可在「设置 - 模型管理」里一键安装。
-    ".venv\Scripts\python.exe" -m tools.fetch_models
+    ".venv\Scripts\python.exe" -m tools.model_management.fetch_models
 ) else (
-    ".venv\Scripts\python.exe" -m tools.fetch_models --all
+    ".venv\Scripts\python.exe" -m tools.model_management.fetch_models --all
 )
 
 echo.
 echo ---------- 环境检测 ----------
-".venv\Scripts\python.exe" -m tools.env_check
+".venv\Scripts\python.exe" -m tools.diagnostics.env_check
 echo.
 echo ============================================================
 echo   安装完成！双击 run.bat 即可启动软件。

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDoubleSpinBox,
                                QStackedWidget, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
 from ..ai import assistant, llama_cpp_client as ollama_client
+from ..application.service_container import service_container
 from ..core import image_ai, model_download, models, result_log
 from ..core.faces import FaceDetector, headshot_from_image
 from ..core.jobs import JobOptions

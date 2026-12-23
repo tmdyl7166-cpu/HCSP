@@ -21,14 +21,14 @@ from PySide6.QtWidgets import (
 from ..core import gpu, health, licensing, branding, result_log
 from ..core.faces import FaceDetector, analyze_source, analyze_target, best_face
 from ..core.jobs import JobOptions, write_sidecar
-from ..core.job_scheduler import JobScheduler
 from ..core.media import imread_unicode, imwrite_unicode, make_thumbnail, probe
 from ..core.paths import (APP_NAME, APP_SUBTITLE, APP_VERSION, BACKUPS_DIR, MODELS_DIR,
                           OUTPUTS_DIR, PROJECTS_DIR, TASK_STATE_FILE, TEMP_DIR, ensure_dirs)
 from ..core.project import (Project, backup_project, create_project, load_project, new_id)
 from ..core.settings import settings
 from ..core.support import qt_critical_pending, show_error
-from ..core.swap import EngineStatus, SwapEngine
+from ..application.service_container import service_container
+from ..core.swap import EngineStatus
 from . import layout_tokens as T
 from . import theme
 from .common import ElidedLabel, Pill, label
@@ -138,8 +138,8 @@ class MainWindow(QMainWindow):
         self.project: Project | None = None
         self.scene_id: str = ""
         self.detector = FaceDetector()
-        self.engine = SwapEngine()
-        self.jobs = JobScheduler(state_path=TASK_STATE_FILE)
+        self.engine = service_container.image_service
+        self.jobs = service_container.scheduler
         self.job_logs: list[str] = []
         self._loaded_target: str = ""
         self._undo: list[dict] = []
@@ -926,12 +926,12 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------
     def _update_engine_pills(self) -> None:
-        st = self.engine.status
-        if st.swap_ready:
+        service_container.image_service.swap_ready()
+        if swap_info.get("ready", False):
             self.engine_pill.set_kind("ok", "引擎就绪")
         else:
             self.engine_pill.set_kind("warn", "换脸不可用")
-        self.engine_pill.setToolTip(st.detail or st.reason)
+        self.engine_pill.setToolTip(swap_info.get("reason", ""))
         # 设备信息用非阻塞快照：probe() 会跑 nvidia-smi / powershell，
         # 首次调用在 1~8 秒，放在这里会直接把首屏和切页拖成“假死”。
         info = gpu.snapshot()
@@ -1513,8 +1513,8 @@ class MainWindow(QMainWindow):
             self._loaded_target = tid
         persons = (t or {}).get("persons") or []
         self.preview.set_persons(persons, sc.selected)
-        st = self.engine.status
-        if st.swap_ready:
+        swap_info = service_container.image_service.swap_ready()
+        if swap_info.get("ready", False):
             self.preview.set_banner("")
             self.preview.set_tag("")
         else:
@@ -1527,7 +1527,7 @@ class MainWindow(QMainWindow):
         if latest:
             # 刷新页面预览时不自动切换页签，避免用户正在看其它对比页时被拉走
             self.preview.show_output(latest["path"],
-                                     "未换脸" if not st.swap_ready else "",
+                                     "未换脸" if not swap_info.get("ready", False) else "",
                                      switch_tab=False)
 
     def _refresh_chips(self) -> None:

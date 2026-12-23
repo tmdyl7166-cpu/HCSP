@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..ai import assistant
+from ..application.service_container import service_container
 from ..core.faces import FaceDetector, analyze_target, headshot_from_image
 from ..core.media import FrameReader, imread_unicode, make_thumbnail, probe
 from ..core.paths import OUTPUTS_DIR, TEMP_DIR

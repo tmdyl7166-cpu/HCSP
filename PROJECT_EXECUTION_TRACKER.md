@@ -27,6 +27,20 @@
 | DIR-003 | tools 分类迁移 | 进行中 | tools/ | 导入验证 |
 | DIR-004 | tests 正式迁移 | 进行中 | tests/ | 测试执行 |
 | DIR-005 | application 接线 | 进行中 | app/application/ | bootstrap + service_container 集成验证 |
+
+| DIR-010 | CI 和打包更新 | 进行中 | .github/ packaging/ | CI 脚本路径修复 |
+
+| DIR-010a | setup.bat 修复 | 已完成 | setup.bat | 模型/环境检查模块路径已更新 |
+
+| DIR-010b | 质量工具根路径修复 | 已完成 | tools/quality_gates/ | 5个工具 parents[1]→parents[2] |
+
+| DIR-010c | setup.bat 模块路径更新 | 已完成 | setup.bat | 模型/环境检查迁移路径已更新 |
+
+| DIR-011 | application 接线就绪 | 进行中 | app/ui/main_window.py | service_container 集成就绪（main_window.py） |
+
+| DIR-012 | AI 页服务层迁移 | 待处理 | app/ui/ai_page.py | 导入已添加，业务逻辑待重构 |
+
+### 测试运行器问题已记录：见后续任务 DIR-015
 | DIR-006 | engines 解耦 | 进行中 | app/engines/ | 结构就绪，待模块迁移 |
 | DIR-007 | reports 整理 | 进行中 | reports/ | 当前/发布/归档分类 |
 | DIR-008 | validation 整理 | 待处理 | validation/ | 证据核对 |
