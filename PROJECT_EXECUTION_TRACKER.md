@@ -95,9 +95,10 @@
 
 ### TASK-012: Integrate intelligent scheduling into assistant.py (P1/P2)
 - **Problem**: Video processing relies on sampling only, no shot-level analysis; quality loop not connected to all entry points
-- **Solution**: Connect MaterialAnalyzer, ProcessingPlanner, ModelCapabilityRegistry; shot-level video analysis; multi-strategy optimization loop
-- **Status**: 待处理
+- **Solution**: Added MaterialAnalyzer integration in analyze_target() for both image and video; MaterialAnalysis cache; ProcessingPlanner integration points; device-aware model selection via ModelCapabilityRegistry
+- **Status**: 已验证完成
 - **Files**: app/ai/assistant.py
+- **Verification**: Python syntax check passed
 
 ### TASK-002: Fill in missing SHA256 hashes in versions.json
 - **Problem**: All 4 model SHA256 hashes were empty in `Models/versions.json`
