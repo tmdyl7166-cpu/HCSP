@@ -1,13 +1,13 @@
 # 静态检查报告
 
-- 生成时间：2026-12-23 03:32:30
-- 扫描文件：235 个（68317 行）
-- 顶层定义：1573 个 · 导入语句：1236 条
-- 错误：2 · 警告：42
+- 生成时间：2026-12-23 14:21:00
+- 扫描文件：277 个（76359 行）
+- 顶层定义：1664 个 · 导入语句：1400 条
+- 错误：0 · 警告：49
 
 ## 警告分类
 
-- except: pass 吞异常（swallow）：42
+- except: pass 吞异常（swallow）：49
 
 ## app/ai/cloud_llm.py
 - 警告：第 280 行 except: pass 吞异常
@@ -37,7 +37,6 @@
 - 警告：第 903 行 except: pass 吞异常
 
 ## app/application/artifact_service.py
-- 错误：第 114 行 subprocess 使用 shell=True
 - 警告：第 169 行 except: pass 吞异常
 
 ## app/application/realtime_service.py
@@ -58,11 +57,25 @@
 ## app/core/image_ai.py
 - 警告：第 987 行 except: pass 吞异常
 
+## app/core/material_analyzer.py
+- 警告：第 244 行 except: pass 吞异常
+- 警告：第 255 行 except: pass 吞异常
+
+## app/core/model_capability.py
+- 警告：第 172 行 except: pass 吞异常
+
+## app/core/processing_planner.py
+- 警告：第 444 行 except: pass 吞异常
+
+## app/ui/activation_dialog.py
+- 警告：第 334 行 except: pass 吞异常
+- 警告：第 332 行 except: pass 吞异常
+
 ## app/ui/camera_page.py
-- 警告：第 853 行 except: pass 吞异常
-- 警告：第 898 行 except: pass 吞异常
-- 警告：第 902 行 except: pass 吞异常
-- 警告：第 166 行 except: pass 吞异常
+- 警告：第 854 行 except: pass 吞异常
+- 警告：第 899 行 except: pass 吞异常
+- 警告：第 903 行 except: pass 吞异常
+- 警告：第 167 行 except: pass 吞异常
 
 ## app/ui/media_view.py
 - 警告：第 352 行 except: pass 吞异常
@@ -70,10 +83,10 @@
 ## app/ui/model_center.py
 - 警告：第 662 行 except: pass 吞异常
 
+## tests/media/test_camera_lifecycle.py
+- 警告：第 157 行 except: pass 吞异常
+
 ## tools/experiments/archive/phase_F/_probe_phase_f.py
 - 警告：第 117 行 except: pass 吞异常
 - 警告：第 122 行 except: pass 吞异常
-
-## tools/quality_gates/verify_bundled_assets.py
-- 错误：第 28 行导入的模块不存在：tools.stamp_model_hashes
 
