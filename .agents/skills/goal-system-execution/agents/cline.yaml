@@ -1,7 +1,0 @@
-interface:
-  display_name: "目标规划与工程落地"
-  short_description: "分析目标、全局权衡、编排计划并操作电脑真实落地交付"
-  default_prompt: "使用 goal-system-execution 帮我完成目标拆解、方案权衡与落地执行"
-
-policy:
-  allow_implicit_invocation: true
