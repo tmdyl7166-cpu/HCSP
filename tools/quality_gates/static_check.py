@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORTS = ROOT / "reports"
-SCAN_DIRS = ("app", "tools", "installer", "packaging")
+SCAN_DIRS = ("app", "tools", "installer", "packaging", "tests", "validation")
 
 WARN_LABELS: dict[str, str] = {
     "bare_except": "裸 except",
