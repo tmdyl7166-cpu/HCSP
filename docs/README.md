@@ -1,90 +1,77 @@
 # 文档索引
 
-产品版本：**v6.3.1**（源码版本 6.3.1 / Windows 文件版本 6.3.1.0）。v6.3.1 在 v6.3.0 的架构与可靠性升级之上，完成实时人脸跟踪恢复增强、视频镜头级状态与独立返工、统一任务管理界面（暂停/恢复/优先级/耗时/历史）、AI 工作台多素材多镜头流程（`app/ai/workbench.py`）、安全与数据完整性加固、测试分级与报告一致性门禁；详见 [development/V6.3.1_CHANGELOG.md](development/V6.3.1_CHANGELOG.md)、[audit/FINAL_AUDIT_REPORT.md](audit/FINAL_AUDIT_REPORT.md)（第一部分为 v6.3.1）。**`dist/` 中的安装器仍是 v6.2.5 构建**，v6.3.1 未重新构建安装包，重建前不得把旧安装包当作 v6.3.1 交付。
+**产品版本**：v6.3.2.1（源码版本 6.3.2.1 / Windows 文件版本 6.3.2.1）
 
-> **内置化口径（v6.0.0 起）**：除 **基础分析 AI（Qwen3-VL-2B）与本地生成型大模型（本地 YL 模型 1/2/3）**外，人脸模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 等运行工具全部随安装包内置，运行时不下载。历史文档中“下载模型 / 一键安装换脸模型”的表述属于旧行为，以 [内置化与离线交付.md](内置化与离线交付.md) 为准。
+> **内置化口径（v6.0.0 起）**：除 **基础分析 AI（Qwen3-VL-2B）与本地生成型大模型（本地 YL 模型 1/2/3）**外，人脸模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 等运行工具全部随安装包内置，运行时不下载。
 
-## 当前文档
+## 一、核心架构文档
 
 | 文档 | 用途 |
-| --- | --- |
+|------|------|
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | 系统整体架构、分层职责、核心设计原则 |
+| [TOOL_REGISTRY.md](./TOOL_REGISTRY.md) | 工具注册表说明、已注册内置工具、EngineSpec 能力描述 |
+| [EXECUTION_FLOW.md](./EXECUTION_FLOW.md) | 统一任务执行流程、任务状态机、任务完成必要条件 |
+| [API_CONFIGURATION.md](./API_CONFIGURATION.md) | API 提供商分类、配置字段、密钥管理、连接测试六等级 |
+| [MODEL_MANAGEMENT.md](./MODEL_MANAGEMENT.md) | 模型状态定义、基础模型清单、加载流程、模型目录结构 |
+| [WINDOWS_DEPLOYMENT.md](./WINDOWS_DEPLOYMENT.md) | 运行平台、运行组件、运行等级、安装流程、启动脚本 |
+| [TEST_PLAN.md](./TEST_PLAN.md) | 测试金字塔、必须执行的测试用例、结果分类 |
+| [ACCEPTANCE.md](./ACCEPTANCE.md) | 功能最终交付标准、质量门槛、五个完成条件 |
+| [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) | 常见问题排查、日志位置、环境自检命令 |
+
+## 二、用户与运维文档
+
+| 文档 | 用途 |
+|------|------|
 | [../README.md](../README.md) | 产品概览、能力边界、快速开始 |
-| [development/V6.3.1_CHANGELOG.md](development/V6.3.1_CHANGELOG.md) | **v6.3.1 变更记录**：实时跟踪稳定性、视频镜头级工作台、任务管理界面、AI 工作台、安全加固、测试与报告门禁 |
-| [development/V6.3.0_CHANGELOG.md](development/V6.3.0_CHANGELOG.md) | v6.3.0 变更记录（架构与可靠性升级基线） |
-| [development/KNOWN_LIMITATIONS.md](development/KNOWN_LIMITATIONS.md) | 当前版本已知限制（外部环境验证、功能边界、测试限制） |
-| [development/TESTING_STRATEGY.md](development/TESTING_STRATEGY.md) | 测试金字塔、统一入口、分级/超时策略、结果分类与 CI |
-| [audit/FINAL_AUDIT_REPORT.md](audit/FINAL_AUDIT_REPORT.md) | 最终审计报告（第一部分 v6.3.1，第二部分 v6.3.0 历史） |
-| [v6/v6.0.0_final_state.md](v6/v6.0.0_final_state.md) | **v6.0.0 需求基线** + §12 实现与验证状态 + §13 v6.0.1 变更注记 |
-| [v6/v6.1_optimization_record.md](v6/v6.1_optimization_record.md) | **v6.1.0 优化提升落地记录**：关键点/人脸解析/LAB 光照匹配/多维质量报告/智能调度/超分与分割降级/实时跟踪状态机 |
-| [v6/v6.2.3_optimization_record.md](v6/v6.2.3_optimization_record.md) | **v6.2.3 增量记录**：新增作图 AI 接口 YL4API（Alibaba MaaS）、修复“API 密钥填进去以后无法激活”、7 选项与 2×2 网格、迁移与重打包 |
-| [v6/v6.2.2_optimization_record.md](v6/v6.2.2_optimization_record.md) | **v6.2.2 增量记录**：AR 自动合成左栏画布与窗口同宽铺满、版本号 6.2.2 / 6.2.2.0 同步、重打包与回归 |
-| [v6/v6.2.1_optimization_record.md](v6/v6.2.1_optimization_record.md) | **v6.2.1 优化提升落地记录**：默认值与一次性迁移、调度器语义修正、视频/实时条件触发、修复模型按任务切换、ORT 物理核线程、低内存会话释放、UI 补齐与重新打包 |
-| [../app/resources/功能说明书.html](../app/resources/功能说明书.html) | 内置自然语言功能说明书（应用内按钮打开） |
-| [使用说明.md](使用说明.md) | 普通用户操作：项目、AI 一键处理、实时摄像头、设置 |
-| [安装与授权.md](安装与授权.md) | TOTP 安装门禁、固定激活码、永久授权、单次验证、失败锁定、卸载重装 |
-| [打包与发布.md](打包与发布.md) | 构建命令、两种打包形态、产物、兼容范围、验证记录 |
-| [进度与差距评估.md](进度与差距评估.md) | 当前状态（✅/🟡/🟠/🔴）、风险与发布闸门、验证现状与差距（§6.9–§6.13 为 v6.x 记录） |
-| [内置化与离线交付.md](内置化与离线交付.md) | **随包边界**：8 个模型、ffmpeg、虚拟摄像头、Runtime 的清单与哈希；运行时不下载；预检命令与发布门禁 |
-| [本地模型预设与安装.md](本地模型预设与安装.md) | llama.cpp + Qwen3-VL-2B、作图 AI 7 个选项（4 API + 3 本地）、硬件门槛与下载校验 |
-| [手动验证清单.md](手动验证清单.md) | 回归测试与手动验收步骤（§19 = v6.1.0，§20 = v6.2.1，§21 = v6.2.2，§22 = v6.2.3） |
-| [前后端接口文档.md](前后端接口文档.md) | 模块接口、数据结构、配置键与调用关系（v2.6 含 v6.2.3 增量，v2.5 含 v6.2.2 增量，v2.4 含 v6.2.1 增量） |
-| [性能与画质基线.md](性能与画质基线.md) | 性能监控、ORT 基准、后端矩阵、实时跟踪、GFPGAN 门禁与降级策略（含 §13 v6.1 / §14 v6.2.1） |
-| [界面布局优化.md](界面布局优化.md) | 窗口/排版/密度、设计令牌、断点与响应式布局当前实现（含 §十二 v6.2.0 无滚动重构 / §十三 v6.2.1 增量 / §十四 v6.2.2 AR 左栏画布一致化 / §十五 v6.2.3 AI 页 API 按钮 2×2 网格） |
-| [界面布局重构方案_v6.2.md](界面布局重构方案_v6.2.md) | v6.2 无滚动单屏工作台重构方案（已实施，实际参数以界面布局优化 §十二 为准） |
-| [整体重构验收报告.md](整体重构验收报告.md) | 重构后的整体验收结论（历史记录） |
-| [里程碑记录.md](里程碑记录.md) | M1–M51 版本流水（M46 = v6.0.0、M47 = v6.0.1、M48 = v6.1.0、M49 = v6.2.1、M50 = v6.2.2、M51 = v6.2.3） |
+| [使用说明.md](./使用说明.md) | 普通用户操作：项目、AI 一键处理、实时摄像头、设置 |
+| [安装与授权.md](./安装与授权.md) | TOTP 安装门禁、固定激活码、永久授权、单次验证、失败锁定、卸载重装 |
+| [打包与发布.md](./打包与发布.md) | 构建命令、两种打包形态、产物、兼容范围、验证记录 |
+| [内置化与离线交付.md](./内置化与离线交付.md) | 随包边界：8 个模型、ffmpeg、虚拟摄像头、Runtime 的清单与哈希 |
+| [本地模型预设与安装.md](./本地模型预设与安装.md) | llama.cpp + Qwen3-VL-2B、作图 AI 7 个选项（4 API + 3 本地） |
+| [手动验证清单.md](./手动验证清单.md) | 回归测试与手动验收步骤 |
+| [前后端接口文档.md](./前后端接口文档.md) | 模块接口、数据结构、配置键与调用关系 |
+| [性能与画质基线.md](./性能与画质基线.md) | 性能监控、ORT 基准、后端矩阵、实时跟踪、GFPGAN 门禁与降级策略 |
+| [界面布局优化.md](./界面布局优化.md) | 窗口/排版/密度、设计令牌、断点与响应式布局当前实现 |
 
-## 发布与合规文档（根目录）
+## 三、版本与里程碑
 
 | 文档 | 用途 |
-| --- | --- |
-| [../发布说明.md](../发布说明.md) | v6.2.3 发布说明（含 v6.2.2 / v6.2.1 / v6.1.0 历史版本）、构建/验证结果、升级兼容与已知边界 |
-| [../安装器GUI全流程验证记录.md](../安装器GUI全流程验证记录.md) | 安装器 GUI 全流程验证模板、当前状态与阻塞项责任分工 |
+|------|------|
+| [里程碑记录.md](./里程碑记录.md) | M1–M51 版本流水 |
+| [v6/v6.0.0_final_state.md](./v6/v6.0.0_final_state.md) | v6.0.0 需求基线 + 实现与验证状态 |
+| [v6/v6.1_optimization_record.md](./v6/v6.1_optimization_record.md) | v6.1.0 优化提升落地记录 |
+| [v6/v6.2.1_optimization_record.md](./v6/v6.2.1_optimization_record.md) | v6.2.1 优化提升落地记录 |
+| [v6/v6.2.2_optimization_record.md](./v6/v6.2.2_optimization_record.md) | v6.2.2 增量记录 |
+| [v6/v6.2.3_optimization_record.md](./v6/v6.2.3_optimization_record.md) | v6.2.3 增量记录 |
+| [v6/v6.2.5_optimization_record.md](./v6/v6.2.5_optimization_record.md) | v6.2.5 优化记录 |
+| [development/V6.3.0_CHANGELOG.md](./development/V6.3.0_CHANGELOG.md) | v6.3.0 变更记录 |
+| [development/V6.3.1_CHANGELOG.md](./development/V6.3.1_CHANGELOG.md) | v6.3.1 变更记录 |
+| [development/KNOWN_LIMITATIONS.md](./development/KNOWN_LIMITATIONS.md) | 当前版本已知限制 |
+| [development/TESTING_STRATEGY.md](./development/TESTING_STRATEGY.md) | 测试金字塔、统一入口、分级/超时策略 |
+| [audit/FINAL_AUDIT_REPORT.md](./audit/FINAL_AUDIT_REPORT.md) | 最终审计报告 |
+
+## 四、发布与合规文档（根目录）
+
+| 文档 | 用途 |
+|------|------|
+| [../最终落地声明.md](../最终落地声明.md) | 项目固定不变的最终落地声明（交付基线） |
+| [../逻辑设计说明书.md](../逻辑设计说明书.md) | 最终产品级运行架构与完整执行逻辑设计 |
+| [../发布说明.md](../发布说明.md) | 当前版本增量、构建/验证结果、升级兼容与已知边界 |
+| [../安装器GUI全流程验证记录.md](../安装器GUI全流程验证记录.md) | 安装器 GUI 全流程验证模板 |
 | [../代码签名说明.md](../代码签名说明.md) | 未签名状态说明与后续签名步骤 |
-| [../回滚步骤.md](../回滚步骤.md) | v6.2.3 / v6.2.2 / v6.2.1 / v6.1.0 / v6.0.x → v5.2.2 回滚步骤（含 v5.2.2 → v5.2.1） |
+| [../回滚步骤.md](../回滚步骤.md) | 版本回滚步骤 |
 | [../EULA.md](../EULA.md) | 最终用户授权协议（草稿，待法务审批） |
 | [../隐私说明.md](../隐私说明.md) | 隐私说明（草稿，待法务审批） |
 | [../第三方与模型声明.md](../第三方与模型声明.md) | 第三方组件与模型声明（草稿，待法务审批） |
 | [../新机器验收说明.md](../新机器验收说明.md) | 新机器物理测试须知 |
 
-## 历史归档
+## 五、历史归档
 
 `archive/` 保存旧版本专项报告与逐版本流水，只用于追溯结论与证据，**不再更新**；其中的旧路径、旧测试计数不代表当前版本。
 
-- [v5.2.0_工作台布局重构报告.md](archive/v5.2.0_工作台布局重构报告.md)（M37）
-- [v5.2.0_AI工作台功能验证与修正报告.md](archive/v5.2.0_AI工作台功能验证与修正报告.md)
-- [v5.1.0_启动授权与本地性能优化.md](archive/v5.1.0_启动授权与本地性能优化.md)（M36）
-- [v5.0.1_真机缺陷修复记录.md](archive/v5.0.1_真机缺陷修复记录.md)（M34）
-- [v5.0.1_本地运行优化记录.md](archive/v5.0.1_本地运行优化记录.md)（M35）
-- [v5.0.1_中间产物清理.md](archive/v5.0.1_中间产物清理.md)（M31）
-- [v4.9.0_卡顿与布局优化.md](archive/v4.9.0_卡顿与布局优化.md)（M30）
-- [v4.8.0_优化修复方案.md](archive/v4.8.0_优化修复方案.md)
-- [换脸画质升级-v4.6.md](archive/换脸画质升级-v4.6.md)
-- [云端API自动列出模型.md](archive/云端API自动列出模型.md)
-- [项目健康报告_v5.0.1.md](archive/项目健康报告_v5.0.1.md)
-- [第二轮独立审计报告_v5.0.1.md](archive/第二轮独立审计报告_v5.0.1.md)
-- [问题2-AI调度重规划验收.md](archive/问题2-AI调度重规划验收.md)
-- [问题5-视频流水线验收.md](archive/问题5-视频流水线验收.md)
-- [问题8-显存准入与并发调度验收.md](archive/问题8-显存准入与并发调度验收.md)
-- [海外实时摄像头适配验收.md](archive/海外实时摄像头适配验收.md)
-- [跨设备兼容与AI自动推荐.md](archive/跨设备兼容与AI自动推荐.md)
-- [进度与差距评估_历史版_v5.2.0及以前.md](archive/进度与差距评估_历史版_v5.2.0及以前.md)（M13–M37 逐版本流水）
-- [发布落地操作手册_v5.2.1.md](archive/发布落地操作手册_v5.2.1.md)（v5.2.1 时期发布操作手册）
-- [最终落地要求说明_v5.2.1.md](archive/最终落地要求说明_v5.2.1.md)（v5.2.1 时期交付要求基线）
-- [源码级审计报告_v5.2.1.md](archive/源码级审计报告_v5.2.1.md)（v5.2.1 时期源码审计）
-- [optimization_suggestions.md](archive/optimization_suggestions.md)（v5.2.2 本地运行优化最终状态报告）
-- [v6.1_project_update_optimization_plan.md](archive/v6.1_project_update_optimization_plan.md)（v6.1 优化方案基线）
-
-## 约定
+## 六、约定
 
 - 项目内路径以项目根目录为基准，不写死盘符。
 - 当前版本号以 `app/core/paths.py` 的 `APP_VERSION` 为准。
 - 测试产生的临时日志、截图和探针脚本不随项目保留；需要复跑时按各文档命令重新生成。
 - 文档只在版本收尾时合并一次：过期报告移入 `archive/`，当前目录只保留上表所列文档。
-
-
-
-
-
-
-
