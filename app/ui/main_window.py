@@ -131,15 +131,18 @@ def compute_default_geometry(avail: QRect) -> QRect:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, container=None) -> None:
         super().__init__()
         ensure_dirs()
+        # 使用传入的 container，否则回退到模块级 service_container
+        from ..application.service_container import service_container as _sc
+        self._container = container or _sc
         self.settings = settings
         self.project: Project | None = None
         self.scene_id: str = ""
         self.detector = FaceDetector()
-        self.engine = service_container.image_service
-        self.jobs = service_container.scheduler
+        self.engine = self._container.image_service
+        self.jobs = self._container.scheduler
         self.job_logs: list[str] = []
         self._loaded_target: str = ""
         self._undo: list[dict] = []
@@ -926,7 +929,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------
     def _update_engine_pills(self) -> None:
-        swap_info = service_container.image_service.swap_ready()
+        swap_info = self._container.image_service.swap_ready()
         swap_ready = swap_info.get("ready", False)
         self.engine_pill.setToolTip(swap_info.get("reason", ""))
         # 设备信息用非阻塞快照：probe() 会跑 nvidia-smi / powershell，
@@ -1510,7 +1513,7 @@ class MainWindow(QMainWindow):
             self._loaded_target = tid
         persons = (t or {}).get("persons") or []
         self.preview.set_persons(persons, sc.selected)
-        swap_info = service_container.image_service.swap_ready()
+        swap_info = self._container.image_service.swap_ready()
         if swap_info.get("ready", False):
             self.preview.set_banner("")
             self.preview.set_tag("")

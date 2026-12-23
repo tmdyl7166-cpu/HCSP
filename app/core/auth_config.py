@@ -11,8 +11,9 @@ from __future__ import annotations
 # 本地部署约束 C2：安装器/主程序共用这一枚 Base32 密钥（明文内嵌源码）。
 # 32 字符 = 20 字节；少一位会导致解码失败/动态码不一致。
 # 用户界面只要求输入 6 位实时验证码，从不展示该字符串。
-# XOR 常量保留作兼容回退：若本常量被清空，licensing 会回退到 XOR 解码。
-TOTP_SECRET_BASE32 = "4DAJAZHSVOZM2IB6WW4RBYRLTTCOZ6YR"
+# 安全说明：该密钥已在聊天中公开，任何能运行本程序的用户都能提取并自行生成验证码。
+# 仅作本机离线验证使用；如需真正的密钥轮换，请联系管理端重新生成并分发更新包。
+TOTP_SECRET_BASE32 = "7PZK5JLBFYNZWSK4LUPLZF4G7ROTSGLN"
 
 
 def get_totp_secret_base32() -> str:

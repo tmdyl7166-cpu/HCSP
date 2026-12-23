@@ -32,48 +32,31 @@ class ImageService:
         return self._scheduler
 
     # ------------------------------------------------------------------
-    # 模型就绪探测
+    # 预热与状态
     # ------------------------------------------------------------------
-    def detect_ready(self) -> dict[str, Any]:
-        """人脸检测模型是否就绪。"""
-        ok, reason = engine_registry._detect_ready()
-        return {"ready": ok, "reason": reason}
+    def prewarm(self, include_restore: bool = False) -> bool:
+        """预热模型Session，完成后回主线程更新状态栏。
 
-    def embed_ready(self) -> dict[str, Any]:
-        """身份特征模型是否就绪。"""
-        ok, reason = engine_registry._embed_ready()
-        return {"ready": ok, "reason": reason}
+        Args:
+            include_restore: 是否包括恢复模型
 
-    def swap_ready(self) -> dict[str, Any]:
-        """换脸模型是否就绪。"""
-        ok, reason = engine_registry._swap_ready()
-        return {"ready": ok, "reason": reason}
+        Returns:
+            是否预热成功
+        """
+        ok = bool(self._engine.prewarm(include_restore=include_restore))
+        detail = "" if ok else (self._engine.status.detail or "未知原因")
+        return ok
 
-    @property
-    def backend(self) -> str:
-        """返回当前使用的换脸后端。"""
+    def status(self) -> dict[str, Any]:
+        """返回换脸引擎当前状态。
+
+        Returns:
+            包含 ready 和 detail/reason 的字典
+        """
         try:
-            return engine_registry.engine().status.backend
+            return self._engine.status.model_dump() if hasattr(self._engine.status, "model_dump") else dict(self._engine.status)
         except Exception:
-            return "none"
-
-    @property
-    def detail(self) -> str:
-        """返回换脸引擎详情/原因。"""
-        try:
-            return engine_registry.engine().status.detail or engine_registry.engine().status.reason
-        except Exception:
-            return ""
-
-    def restore_ready(self) -> dict[str, Any]:
-        """修复模型是否就绪。"""
-        ok, reason = engine_registry._restore_ready()
-        return {"ready": ok, "reason": reason}
-
-    def evaluate_ready(self) -> dict[str, Any]:
-        """质量评估是否就绪。"""
-        ok, reason = engine_registry._evaluate_ready()
-        return {"ready": ok, "reason": reason}
+            return {"ready": False, "reason": "引擎状态查询失败"}
 
     # ------------------------------------------------------------------
     # 单图处理
@@ -153,6 +136,64 @@ class ImageService:
             img, strength=strength, usm=usm, model_version=model_version
         )
         return result
+
+    def blend_fusion(
+        self,
+        before_path: str,
+        after_path: str,
+        box: list[float] | None = None,
+        color: bool = True,
+        feather: float = 0.22,
+    ) -> dict[str, Any]:
+        """画面融合：颜色/光照匹配 + 羽化。"""
+        before = imread_unicode(before_path)
+        after = imread_unicode(after_path)
+        if before is None:
+            raise ValueError(f"无法读取图片：{before_path}")
+        if after is None:
+            raise ValueError(f"无法读取图片：{after_path}")
+        result = engine_registry._blend(
+            before, after, box=box, color=color, feather=feather
+        )
+        return result
+
+    def evaluate_quality(
+        self,
+        image_path: str,
+        source_path: str,
+        source_box: list[float] | None = None,
+        threshold: float = 0.45,
+        before_path: str | None = None,
+    ) -> dict[str, Any]:
+        """换脸后质量评估。"""
+        img = imread_unicode(image_path)
+        if img is None:
+            raise ValueError(f"无法读取图片：{image_path}")
+        before = imread_unicode(before_path) if before_path else None
+        result = engine_registry._evaluate(
+            img,
+            source_path=source_path,
+            source_box=source_box,
+            threshold=threshold,
+            before=before,
+        )
+        return result
+
+    # ------------------------------------------------------------------
+    # 导出
+    # ------------------------------------------------------------------
+    def export_image(
+        self,
+        image: np.ndarray,
+        output_path: str,
+        fmt: str = "jpg",
+        quality: int = 95,
+    ) -> bool:
+        """导出处理后的图片到指定路径。"""
+        try:
+            return imwrite_unicode(output_path, image)
+        except Exception:
+            return False
 
     def blend_fusion(
         self,

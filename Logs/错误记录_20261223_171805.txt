@@ -1,0 +1,17 @@
+版本 6.3.2.1 · 位置 程序遇到问题
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "<盘符>\A\HCSP\app\main.py", line 408, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "<盘符>\A\HCSP\app\main.py", line 176, in main
+    ok, reason = licensing.license_status()
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<盘符>\A\HCSP\app\core\licensing.py", line 365, in license_status
+    return license_status_at(None)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "<盘符>\A\HCSP\app\core\licensing.py", line 378, in license_status_at
+    json_path = _license_json_path(root)
+                ^^^^^^^^^^^^^^^^^^
+NameError: name '_license_json_path' is not defined. Did you mean: '_license_path_at'?

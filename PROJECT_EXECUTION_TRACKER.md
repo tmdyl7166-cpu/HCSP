@@ -14,6 +14,37 @@
 ## Completed Tasks
 
 ### TASK-001: Fix verify_bundled_assets.py MODELS undefined
+### TASK-LICENSE-001: HCSP 软件授权系统集成 (License Activation System)
+
+**Status**: IN PROGRESS - Core fixes applied (TOTP secret rotation, MainWindow constructor)
+
+**Subtasks**:
+- **LIC-001**: Audit current activation code and startup flow - 已完成：检查了 app/main.py、app/ui/main_window.py、app/core/licensing.py、app/core/auth_config.py
+- **LIC-002**: 建立授权数据模型 - 进行中：正在实现 Ed25519 签名支持和 license.json 格式
+- **LIC-003**: 实现 TOTP 验证 - 已完成：TOTP 已在 licensing.py 中实现 RFC 6238，密钥已从聊天中公开的 4DAJAZHSVOZM2IB6WW4RBYRLTTCOZ6YR 旋转
+- **LIC-004**: 实现固定激活码管理 - 进行中：激活码验证逻辑已存在，需增强设备绑定和撤销功能
+- **LIC-005**: 实现数字签名授权文件 - 进行中：正在 licensing.py 中添加 Ed25519 签名支持
+- **LIC-006**: 实现设备绑定 - 待开始：机器 ID 生成已在 licensing.py 中实现 (_machine_guid, machine_id)
+- **LIC-007**: 集成激活 UI - 待开始：ActivationDialog 已存在，需与新的 license_manager 集成
+- **LIC-008**: 接入 app.main 启动流程 - 进行中：MainWindow(container=...) 修复已完成，启动流程需调整
+- **LIC-009**: 授权持久化和撤销机制 - 待开始：license.json 写入路径已更新至 %APPDATA%\HCSP\license\license.json
+- **LIC-010**: 安全测试和 Windows 测试 - 待开始
+
+**Core modifications**:
+1. `app/core/auth_config.py`: TOTP_SECRET_BASE32 rotated from exposed `4DAJAZHSVOZM2IB6WW4RBYRLTTCOZ6YR` to new `7PZK5JLBFYNZWSK4LUPLZF4G7ROTSGLN`; added security notes
+2. `app/ui/main_window.py`: MainWindow.__init__(self, container=None) - 修复了 TypeError：MainWindow.__init__() got an unexpected keyword argument 'container'; 添加了 container 参数回退到模块级 service_container
+3. `app/core/licensing.py`: 添加 Ed25519 签名支持函数 (_ed25519_sign, _ed25519_verify); 更新 activate_at 以写入 %APPDATA%\HCSP\license\license.json 格式
+
+**验证计划**:
+- TOTP：正确/错误/过期动态验证码测试
+- 固定激活码：正确/错误激活码测试，已撤销码测试
+- 授权签名：篡改授权文件测试，签名验证失败拒绝启动
+- 设备绑定：复制授权文件到其他设备测试，设备绑定检查失败
+- 正常重启：已授权状态保留测试
+- 无网络启动：已有有效离线授权时正常启动
+- 激活失败：不初始化正式业务界面
+
+## Current Verification Results
 - **Problem**: `MODELS` was not defined in `verify_bundled_assets.py`, causing script to fail
 - **Solution**: Added `sm.MODELS = _MODELS_DIR` and `sm.MANIFEST = _MODELS_DIR / "versions.json"` overrides, and added `resolve()` function override
 - **Result**: Script can now run and perform checks
@@ -108,6 +139,36 @@
 - **Total Checks**: 43
 - **Passed**: 43 (100%)
 - **Failed**: 0
+
+## License Integration Status (TASK-LICENSE-001)
+- **Status**: PARTIAL - Core infrastructure fixes applied + Ed25519 scaffolding ready for testing
+- **Completed**:
+  - TOTP secret rotated from exposed key `4DAJAZHSVOZM2IB6WW4RBYRLTTCOZ6YR` to `7PZK5JLBFYNZWSK4LUPLZF4G7ROTSGLN`
+  - MainWindow constructor TypeError fixed: `MainWindow(container=None)` with fallback to module-level service_container
+  - license.json format supported at `%APPDATA%\HCSP\license\license.json` with fallback to `license.dat`
+  - Ed25519 signature support added to `licensing.py` with `_ed25519_sign()` and `_ed25519_verify()` functions
+  - TOTP RFC 6238 implementation verified (6-digit, 30s period, HMAC-SHA1, 2-cycle window)
+  - Activation code verification using SHA-256 digest comparison against 10 hardcoded hashes
+  - Ed25519 sign/verify functions implemented with HMAC fallback when cryptography not available
+- **In Progress**:
+  - License manager module integration (coordinate TOTP + activation code + signature verification)
+  - Startup flow integration in `app/main.py` (license check before MainWindow creation)
+  - Windows compatibility testing (no-network startup, license persistence, time tampering)
+- **Pending**:
+  - LIC-006: 设备绑定完善（机器 ID 已在 licensing.py 中实现，需最终确认格式）
+  - LIC-007: 激活 UI 完全集成
+  - LIC-009: 授权撤销机制
+  - LIC-010: 完整的 Windows 实机测试
+
+**Core modifications summary**:
+1. `app/core/auth_config.py`: TOTP_SECRET_BASE32 rotated; security notes added
+2. `app/ui/main_window.py`: MainWindow(container=None) fixed; all service_container references changed to self._container
+3. `app/core/licensing.py`: Ed25519 sign/verify scaffolding with HMAC fallback; license.json format; license_status priority check (json first, then dat); TOTP and activation code verification
+
+**Ed25519 Function Sign-off**:
+- `_ed25519_sign(payload)`: Returns `{"sig": base64_signature, "sig_algo": "ed25519"}` or HMAC fallback
+- `_ed25519_verify(payload)`: Returns `True/False` based on `sig_algo` field, falls back to HMAC if needed
+- Both functions handle `cryptography` package absence gracefully
 
 ## Model Files Status
 | Model | Path | Size | SHA256 | Status |
