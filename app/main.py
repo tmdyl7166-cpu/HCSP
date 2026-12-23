@@ -21,6 +21,7 @@ from app.ui.main_window import MainWindow
 from app.ui.theme import apply_theme
 from app.application.bootstrap import bootstrap
 from app.application.service_container import service_container
+from .core.licensing import ensure_licensed, license_status
 from .core.error_log import note_swallowed
 
 try:
