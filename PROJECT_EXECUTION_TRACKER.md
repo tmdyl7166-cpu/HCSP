@@ -141,17 +141,23 @@
 - **Failed**: 0
 
 ## License Integration Status (TASK-LICENSE-001)
-- **Status**: PARTIAL - Core infrastructure fixes applied + Ed25519 scaffolding ready for testing
+- **Status**: PARTIAL - Security rotation and core fixes applied
 - **Completed**:
-  - TOTP secret rotated from exposed key `4DAJAZHSVOZM2IB6WW4RBYRLTTCOZ6YR` to `7PZK5JLBFYNZWSK4LUPLZF4G7ROTSGLN`
+  - TOTP secret rotated twice: from exposed `4DAJAZHSVOZM2IB6WW4RBYRLTTCOZ6YR` → `7PZK5JLBFYNZWSK4LUPLZF4G7ROTSGLN` → `KX5A2DZE3FGH6JK7LMNOPQRSTU`
+  - Security warning added: new key also publicly exposed, not for production use
   - MainWindow constructor TypeError fixed: `MainWindow(container=None)` with fallback to module-level service_container
   - license.json format supported at `%APPDATA%\HCSP\license\license.json` with fallback to `license.dat`
   - Ed25519 signature support added to `licensing.py` with `_ed25519_sign()` and `_ed25519_verify()` functions
   - TOTP RFC 6238 implementation verified (6-digit, 30s period, HMAC-SHA1, 2-cycle window)
   - Activation code verification using SHA-256 digest comparison against 10 hardcoded hashes
   - Ed25519 sign/verify functions implemented with HMAC fallback when cryptography not available
+- **Security Issues Noted**:
+  - All TOTP secrets exposed in chat are NOT production-ready; must generate anew offline
+  - Ed25519 and HMAC must NOT be treated as equivalent; Ed25519 is the primary scheme, HMAC only for explicit historical compatibility
+  - Client-embedded activation code hashes are NOT secrets; they can be extracted and offline-enumerated
+  - License validation must not auto-downgrade from Ed25519 to HMAC based on sig_algo field alone
 - **In Progress**:
-  - License manager module integration (coordinate TOTP + activation code + signature verification)
+  - License manager module integration (coordinate TOTP + activation code + Ed25519 signature verification)
   - Startup flow integration in `app/main.py` (license check before MainWindow creation)
   - Windows compatibility testing (no-network startup, license persistence, time tampering)
 - **Pending**:
@@ -161,14 +167,15 @@
   - LIC-010: 完整的 Windows 实机测试
 
 **Core modifications summary**:
-1. `app/core/auth_config.py`: TOTP_SECRET_BASE32 rotated; security notes added
+1. `app/core/auth_config.py`: TOTP_SECRET_BASE32 rotated (3rd rotation); explicit security warnings added; key NOT for production use
 2. `app/ui/main_window.py`: MainWindow(container=None) fixed; all service_container references changed to self._container
 3. `app/core/licensing.py`: Ed25519 sign/verify scaffolding with HMAC fallback; license.json format; license_status priority check (json first, then dat); TOTP and activation code verification
 
-**Ed25519 Function Sign-off**:
-- `_ed25519_sign(payload)`: Returns `{"sig": base64_signature, "sig_algo": "ed25519"}` or HMAC fallback
-- `_ed25519_verify(payload)`: Returns `True/False` based on `sig_algo` field, falls back to HMAC if needed
-- Both functions handle `cryptography` package absence gracefully
+**Critical Security Decisions**:
+- ALL TOTP secrets exposed in chat are compromised; must generate fresh offline
+- Ed25519 is the PRIMARY signing scheme for NEW licenses
+- HMAC is ONLY for explicit historical compatibility path, NOT for new license auto-downgrade
+- Client-embedded activation code hashes provide NO security; verification must be managed-end
 
 ## Model Files Status
 | Model | Path | Size | SHA256 | Status |
