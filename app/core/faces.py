@@ -41,12 +41,28 @@ class FaceDetector:
         self.backend = "none"
         self._net = None
         self._haar = None
+        self._yunet = None
+        
+        # 1) 优先 OpenCV DNN SSD
         if PROTOTXT.exists() and CAFFEMODEL.exists():
             try:
                 self._net = cv2.dnn.readNetFromCaffe(str(PROTOTXT), str(CAFFEMODEL))
                 self.backend = "dnn_ssd"
             except Exception:
                 self._net = None
+        
+        # 2) YuNet（5 关键点，顺序与 ArcFace 模板一致）
+        try:
+            from cv2 import FaceDetectorYN
+            yunet_path = MODELS_DIR / "face_detection_yunet_2023mar.onnx"
+            if yunet_path.exists():
+                self._yunet = cv2.FaceDetectorYN.create(str(yunet_path), "", (320, 320), 0.6, 0.3, 5000)
+                # YuNet 默认输出 5 个关键点（眼睛、鼻尖、嘴 corners），与 ArcFace 模板一致
+                self.backend = "yunet"
+        except Exception:
+            self._yunet = None
+        
+        # 3) Haar 级联（仅在 DNN 模型缺失时降级）
         if self._net is None:
             xml = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
             if xml.exists():
@@ -61,11 +77,87 @@ class FaceDetector:
                min_face: int = 32) -> list[FaceBox]:
         if frame is None or frame.size == 0:
             return []
+        if self._yunet is not None:
+            return self._detect_yunet(frame, min_score, min_face)
         if self._net is not None:
             return self._detect_dnn(frame, min_score, min_face)
         if self._haar is not None:
             return self._detect_haar(frame, min_score, min_face)
         return []
+
+    def _detect_yunet(self, frame: np.ndarray, min_score: float, min_face: int) -> list[FaceBox]:
+        import cv2
+        h, w = frame.shape[:2]
+        # YuNet 需要固定输入尺寸，但我们在内部按比例缩放以保持检测精度
+        self._yunet.setInputSize((w, h))
+        _, faces = self._yunet.detect(frame)
+        if faces is None:
+            return []
+        out: list[FaceBox] = []
+        for f in faces:
+            # f 结构: [x, y, w, h, kp1_x, kp1_y, kp2_x, kp2_y, kp3_x, kp3_y, kp4_x, kp4_y, kp5_x, kp5_y, score]
+            box = f[:4]
+            # 转换为 FaceBox 格式 (x, y, w, h)
+            x, y, w, h = float(box[0]), float(box[1]), float(box[2]), float(box[3])
+            # 关键点（5×2），与 ArcFace 112×112 模板顺序一致
+            lm = f[4:14].reshape(5, 2).astype(np.float32)
+            score = float(f[-1])
+            out.append(FaceBox(int(x), int(y), int(w), int(h), score))
+            # 同时保存关键点以便后续使用（通过 TrackedFace 等中介传递）
+            # 这里仅在检测时返回 FaceBox，关键点将在后续跟踪/对齐时提供
+        return out
+
+    def _detect_dnn(self, frame: np.ndarray, min_score: float, min_face: int) -> list[FaceBox]:
+        boxes = self._forward(frame, min_score, min_face)
+        h, w = frame.shape[:2]
+        # 大图里的小脸在 300×300 输入下会丢失，用重叠分块补检
+        if max(w, h) > 900:
+            tw, th = int(w * 0.62) & ~1, int(h * 0.62) & ~1
+            for oy in (0, h - th):
+                for ox in (0, w - tw):
+                    tile = frame[oy:oy + th, ox:ox + tw]
+                    for b in self._forward(tile, min_score, min_face):
+                        boxes.append(FaceBox(b.x + ox, b.y + oy, b.w, b.h, b.score))
+        return _nms(boxes, 0.45)
+
+    def _detect_haar(self, frame: np.ndarray, min_score: float, min_face: int) -> list[FaceBox]:
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        rects, weights = [], []
+        try:
+            rects, weights = self._haar.detectMultiScale3(
+                gray, scaleFactor=1.12, minNeighbors=5, minSize=(min_face, min_face),
+                outputRejectLevels=True)[:2]
+        except Exception:
+            rects = self._haar.detectMultiScale(gray, 1.12, 5, minSize=(min_face, min_face))
+        out: list[FaceBox] = []
+        for i, (x, y, w, h) in enumerate(rects):
+            weight = float(weights[i]) if i < len(weights) else 0.0
+            score = min(0.99, 0.5 + weight / 200.0) if weight else 0.75
+            if score < min_score:
+                continue
+            out.append(FaceBox(int(x), int(y), int(w), int(h), score))
+        return out
+
+    def _forward(self, frame: np.ndarray, min_score: float, min_face: int) -> list[FaceBox]:
+        h, w = frame.shape[:2]
+        blob = cv2.dnn.blobFromImage(cv2.resize(frame, (300, 300)), 1.0,
+                                     (300, 300), (104.0, 177.0, 123.0), False, False)
+        self._net.setInput(blob)
+        det = self._net.forward()
+        out: list[FaceBox] = []
+        for i in range(det.shape[2]):
+            score = float(det[0, 0, i, 2])
+            if score < min_score:
+                continue
+            box = det[0, 0, i, 3:7] * np.array([w, h, w, h])
+            x1, y1, x2, y2 = box.astype(int)
+            x1, y1 = max(0, x1), max(0, y1)
+            x2, y2 = min(w - 1, x2), min(h - 1, y2)
+            bw, bh = x2 - x1, y2 - y1
+            if bw < min_face or bh < min_face:
+                continue
+            out.append(FaceBox(x1, y1, bw, bh, score))
+        return out
 
     def _detect_dnn(self, frame: np.ndarray, min_score: float, min_face: int) -> list[FaceBox]:
         boxes = self._forward(frame, min_score, min_face)

@@ -3,12 +3,22 @@
 真正决定“像不像目标人物”的是 ArcFace 余弦；但低余弦可能来自侧脸、遮挡、
 对齐误差或脸太小，而不是换脸失败。因此这里把余弦与姿态、遮挡、对齐误差
 一起评估，只输出“疑似身份丢失”，是否触发返工由上层按证据强度决定。
+
+推荐的余弦相似度阈值（可通过 settings.identity_cosine_threshold 覆盖）：
+- 相似度 >= 0.5 判定为同一人
+- 相似度 < 0.3 判定为不同人
+- 默认阈值 0.45 在两者之间，由多因子证据共同判定。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 import numpy as np
+
+# -- 推荐阈值（均可在 settings 里通过 identity_cosine_threshold 覆盖） --
+IDENTITY_COSINE_THRESHOLD: float = 0.45
+# 高质量证据下，即使低于此阈值也被视为“强证据”而非直接失败的缩减量
+IDENTITY_STRONG_EVIDENCE_DELTA: float = 0.10
 
 # 与 swap.py 的 ArcFace 112 模板一致；单独放一份避免循环导入。
 _ARCFACE_112 = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366],
