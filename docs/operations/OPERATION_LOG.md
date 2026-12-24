@@ -499,3 +499,23 @@
 - 回滚: 按上列路径还原批次 1 之后版本；删除 `test_startup_gate.py` 与 runner 登记行。
 - 状态: IMPLEMENTED（离线/代码级）；安装器分发包旧门禁（P1-2）DEFERRED；管理端签发工具未对齐新 9 字段；真机启动、二机绑定、发行包扫描 BLOCKED/NOT TESTED。本轮未关闭 TASK-LICENSE-001。
 - 执行者: ai
+
+## OP-0030 · 2026-12-24 · feature · TASK-LICENSE-002：管理端签发工具对齐新 9 字段协议
+- 目标: 将 `sign_license.py` 从旧 5 字段（v/product/machine/code_id/activated_at，`|` 拼接）迁移到客户端现行 9 字段 Ed25519 协议；复用客户端规范化序列化与常量；签发产物可被当前客户端验签导入。本轮不拆安装器、不轮换密钥、不改客户端公钥。
+- 协议依据（未自拟字段）: `app/core/license/models.py` SAFE_FIELDS 9 项与 `canonical_bytes()`；`validator.py`/`signature_verifier.py` 校验验签口径。
+- 变更:
+  - `tools/admin/license_authority/sign_license.py`｜重写｜9 字段载荷构造 + 字段完整性/类型校验；复用 `LicensePayload.canonical_bytes()` 签名；签发前 `verify_self` 回验；CLI 改为 `--machine/--license-id/--features/--license-type/--issued-at/--key-id/--product-id/--out`；移除旧 `--code-id/--v/--product/--activated-at` 与旧 `SIG_FIELDS` 拼接。
+  - `tools/admin/license_authority/keygen.py`｜修改｜文档示例同步新参数；密钥生成/读取逻辑未改。
+  - `tests/unit/test_admin_signing.py`｜新增｜13 例签发-验签闭环与拒绝路径。
+  - `tools/test_runner.py`｜修改｜登记 `test_admin_signing` 入口。
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜静态扫描文件数 320→321。
+  - `PROJECT_EXECUTION_TRACKER.md`｜修改｜新增 LIC-011 与批次 3 证据区。
+- 验证:
+  - `python -m unittest tests.unit.test_admin_signing -v` → 退出码 0，13 用例 OK。
+  - 真实密钥冒烟：`sign_license.py --machine <本机指纹> --license-id SMOKE-001 --out .tmp/smoke_license.json` 退出码 0；`get_manager().inspect_file(...)` → OK=True，machine_match=True，Ed25519 验签通过；临时产物已删除。
+  - 授权合并复跑：`unittest test_license_trust test_security test_admin_signing test_p0_startup_contracts test_startup_gate test_installer_safety` → 退出码 0，Ran 71，OK（skipped=2）。
+  - `static_check` 321 文件 / 错误 0 / 警告 45；`verify_versions` 7.0.0 一致；`verify_reports` 报告一致。
+- 安全核查: 未轮换/生成正式密钥；未改客户端公钥；测试密钥 setUp 临时生成；`authority.priv` gitignore 未入库；打包清单仅 `collect_submodules("app")`，不含 `tools/admin/`；签名为 hex 64 字节，无 base64 兜底。
+- 回滚: 还原 `sign_license.py`、`keygen.py`；删除 `test_admin_signing.py` 与 runner 登记行。
+- 状态: IMPLEMENTED（离线 + 本机真实密钥冒烟）；协议无有效期字段，过期控制不在当前格式内；真机完整导入落盘、二机绑定、发行包扫描 BLOCKED/NOT TESTED。TASK-LICENSE-002 代码与离线闭环完成，可进入 TASK-LICENSE-003（安装器迁移，待确认后开工）；本轮未关闭 TASK-LICENSE-001。
+- 执行者: ai

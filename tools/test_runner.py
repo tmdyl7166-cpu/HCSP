@@ -114,6 +114,11 @@ ENTRIES: list[Entry] = [
        objective="验证正确签名通过、错误公钥/篡改字段/未知版本/未知 key_id/HMAC/缺签名/损坏文件拒绝、原子写入与重启读取、设备绑定",
        inputs="临时生成 Ed25519 密钥对 + 临时许可证目录（HCSP_LICENSE_FILE）",
        expected="所有断言通过（13 用例）"),
+    _e("test_admin_signing", "tests.unit.test_admin_signing", "unittest",
+       ["unit"], note="管理端签发工具与客户端验签闭环（新 9 字段）",
+       objective="验证签发产物符合 9 字段协议、可被客户端导入；篡改机器/features/签名、错误信任锚、缺字段、类型错误、旧 5 字段、未知 key_id、空特征/空机器均拒绝；重复导入不产生重复记录",
+       inputs="临时生成 Ed25519 密钥对 + 临时许可证目录（HCSP_LICENSE_FILE）",
+       expected="所有断言通过（13 用例）"),
     _e("test_model_service", "tests.model.test_model_service", "unittest",
        ["unit"], note="统一模型服务"),
     

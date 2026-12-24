@@ -28,11 +28,13 @@
 | LIC-008 | 自动化测试：正确/错误公钥、篡改 machine/product/license_id/features、未知版本、未知 key_id、HMAC 拒绝、缺公钥拒绝、损坏文件、原子写入、迁移边界、未授权不建业务服务、授权启动、重启读取、离线、设备绑定 | PARTIAL（离线用例通过） | BLOCKED | 新增 `tests/integration/test_startup_gate.py` 5 例：导入期不绑定 MainWindow/bootstrap/ServiceContainer、顶层无业务导入、未授权 False、旧旁路拒绝；p0 契约授权类按新包重写。未覆盖：真实离线重启、二机设备绑定、授权成功完整启动 |
 | LIC-009 | Windows CPU-only 真机验收：首启未授权→导入有效许可证→验签→保存→退出→重启→断网启动→损坏拒绝→第二台设备拒绝；独立测试账户/隔离目录 | BLOCKED | BLOCKED | 依赖 LIC-002～008 落地；当前无第二台 Windows 设备，设备绑定用可注入指纹模拟 |
 | LIC-010 | 发行包安全扫描：源码/打包配置/发行目录排查 TOTP、XOR、HMAC、激活码哈希、Ed25519 私钥、管理端文件、测试密钥、测试许可证；管理端私钥与工具不入客户端包 | BLOCKED | BLOCKED | 依赖打包产物；当前未出包 |
+| LIC-011 | 管理端签发工具对齐新 9 字段协议：复用客户端规范化序列化与常量，Ed25519 私钥签名、签发前回验；产物可被客户端验签导入；旧 5 字段与篡改/缺字段/类型错误拒绝 | IMPLEMENTED（离线 + 本机真实密钥冒烟） | NOT TESTED（真机完整导入落盘） | `tools/admin/license_authority/sign_license.py` 重写；`tests/unit/test_admin_signing.py` 13 例；本机真实 keypair 签发→`inspect_file` 通过（machine_match=True），临时产物已清理。协议无有效期字段，过期控制不在当前格式内 |
 
 ## 2. 本轮范围与未完成事项
 
 - 本轮**不**将 TASK-LICENSE-001 标记 COMPLETE。
-- 尚未完成：安装器分发包旧门禁拆除（P1-2，DEFERRED）、真机验收（LIC-009）、发行包扫描（LIC-010）、管理端签发工具对齐新 9 字段序列化。
+- 尚未完成：安装器分发包旧门禁拆除（P1-2，DEFERRED，TASK-LICENSE-003）、真机验收（LIC-009）、发行包扫描（LIC-010）。
+- 本轮批次 3 已落地：管理端签发工具对齐新 9 字段协议（LIC-011）；离线 13 例闭环 + 本机真实密钥签发→验签冒烟通过。
 - 本轮批次 2 已落地：app 侧旧秘密清除（LIC-005）、激活界面与启动隔离（LIC-006/007）、启动隔离契约测试（LIC-008 部分）；均为离线/代码级证据，未在真机弹窗与完整启动路径上验收。
 - 阻塞原因：部分项需要受控测试环境、第二台设备或最终打包产物；离线环境下以可注入指纹/临时目录完成对应单元与集成断言。
 
@@ -118,9 +120,26 @@
   - `tests/integration/test_startup_gate.py`｜新增｜5 例启动隔离契约。
   - `tools/test_runner.py`｜修改｜登记 `test_startup_gate` 用例入口。
 - DEFERRED / 未覆盖：
-  - 安装器分发包旧 Tkinter 门禁（`installer/app_installer.py`、`uninstaller.py`）仍调兼容外壳旧符号，现无法通过；门禁 UI 拆除与统一改主程序导入许可证，待确认安装器交付形态。
-  - 管理端 `tools/admin/license_authority/sign_license.py` 未对齐新包 9 字段规范化序列化。
+  - 安装器分发包旧 Tkinter 门禁（`installer/app_installer.py`、`uninstaller.py`）仍调兼容外壳旧符号，现无法通过；门禁 UI 拆除与统一改主程序导入许可证，待确认安装器交付形态（TASK-LICENSE-003）。
   - 真机弹窗、授权成功完整启动、真实离线重启、二机设备绑定、发行包安全扫描未在本环境验收。
 - 回滚：按上列路径还原批次 1 之后的版本；新测试文件与 runner 登记行一并移除即可。
 - 状态：LIC-005/006/007 IMPLEMENTED（离线/代码级）；LIC-008 PARTIAL；LIC-009/010 BLOCKED。本轮未关闭 TASK-LICENSE-001。
+
+### 批次 3 · 2026-12-24 · TASK-LICENSE-002 管理端签发工具对齐新 9 字段协议
+
+- 协议依据（唯一事实源，未自拟字段）：`app/core/license/models.py` 的 `SAFE_FIELDS` 9 项、`canonical_bytes()` 规范化序列化、`validator.py` / `signature_verifier.py` 校验与验签口径。
+- 命令与结果（离线 offscreen，`.venv` Python 3.12.10 CPU-only）：
+  - `python -m unittest tests.unit.test_admin_signing -v` → 退出码 0，13 用例 OK。
+  - 真实密钥冒烟：`sign_license.py --machine <本机指纹> --license-id SMOKE-001 --out .tmp/smoke_license.json` 退出码 0；`get_manager().inspect_file(...)` → `OK=True`，`machine_match=True`，Ed25519 验签通过；临时产物已删除。
+  - 授权相关合并复跑：`unittest test_license_trust test_security test_admin_signing test_p0_startup_contracts test_startup_gate test_installer_safety` → 退出码 0，Ran 71，OK（skipped=2）。
+  - `static_check` 321 文件，错误 0，警告 45；`verify_versions` 7.0.0 一致；`verify_reports` 报告一致。
+- 改动：
+  - `tools/admin/license_authority/sign_license.py`｜重写｜旧 5 字段 `v|product|machine|code_id|activated_at` 拼接替换为 9 字段；复用客户端 `models` 常量与 `LicensePayload.canonical_bytes()`；签发前回验；CLI 参数改为 `--machine/--license-id/--features/--license-type/--issued-at/--key-id/--product-id/--out`；移除旧 `--code-id/--v/--product/--activated-at`。
+  - `tools/admin/license_authority/keygen.py`｜修改｜文档示例同步新参数；密钥生成/读取逻辑未改。
+  - `tests/unit/test_admin_signing.py`｜新增｜13 例：签发导入闭环、协议字段集/无旧字段残留、重复导入单记录、篡改机器/features/签名、错误信任锚、缺字段、类型错误、旧 5 字段、未知 key_id、空特征/空机器拒绝。
+  - `tools/test_runner.py`｜修改｜登记 `test_admin_signing` 入口。
+- 安全边界：未轮换/生成正式密钥；未改客户端公钥；测试密钥 setUp 临时生成；`authority.priv` 仍 gitignore 未入库；打包清单仅 `collect_submodules("app")`，不含 `tools/admin/`。
+- 未覆盖 / 边界：当前 9 字段协议**无有效期字段**，过期授权拒绝不在本格式内，未增设旁路字段；真机完整导入落盘、二机绑定、发行包扫描未验收。
+- 回滚：还原 `sign_license.py`、`keygen.py`；删除 `test_admin_signing.py` 与 runner 登记行。
+- 状态：LIC-011 IMPLEMENTED（离线 + 本机真实密钥冒烟）；TASK-LICENSE-002 代码与离线闭环完成，待 TASK-LICENSE-003 安装器迁移；本轮未关闭 TASK-LICENSE-001。
 

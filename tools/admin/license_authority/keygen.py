@@ -10,7 +10,7 @@
 用法：
     python tools/admin/license_authority/keygen.py            # 首次生成密钥对
     python tools/admin/license_authority/sign_license.py \
-        --machine <机器码> --out license.json [--code-id C001] [--product HCSP]
+        --machine <机器码> --license-id HCSP-0001 --out license.json [--features swap]
 """
 from __future__ import annotations
 
