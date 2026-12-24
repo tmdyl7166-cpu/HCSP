@@ -35,7 +35,7 @@ from app.core import task_status as TS  # noqa: E402
 from app.ui import workbench_panel as panel_mod  # noqa: E402
 from app.ui.main_window import MainWindow  # noqa: E402
 from app.ui.theme import apply_theme  # noqa: E402
-from tools.tests.test_workbench_flow import (  # noqa: E402
+from tests.integration.test_workbench_flow import (  # noqa: E402
     FakeExecutor, FakeGenerative, fake_ref_analyzer, fake_target_analyzer,
     make_clip, make_image,
 )

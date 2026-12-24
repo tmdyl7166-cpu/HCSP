@@ -87,5 +87,9 @@ vendor/obs-virtualcam/**/*.bat
 .clinerules/
 Settings/
 
+# 授权管理端私钥（绝不入库、绝不打包进客户端）
+tools/admin/**/*.priv
+tools/admin/**/authority.*
+
 # AI 工作流生成的状态快照（可随时用 .agents/skills/project-doc-first-protocol/scripts/workspace_scan.py 重建）
 .agents/state/

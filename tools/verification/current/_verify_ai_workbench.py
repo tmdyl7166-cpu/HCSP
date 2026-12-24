@@ -16,7 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # 影响“执行/呈现”本身的验证；AI 规划超时另有单独断言。
 os.environ["OLLAMA_MODEL"] = "verify-no-such-model"
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from app.core.error_log import note_swallowed
 

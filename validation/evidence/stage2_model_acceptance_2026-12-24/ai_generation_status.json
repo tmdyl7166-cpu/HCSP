@@ -1,0 +1,552 @@
+{
+  "llama_local": {
+    "runtime_installed": false,
+    "runtime_version": "",
+    "runtime_path": "D:\\A\\HCSP\\Models\\llama\\runtime\\b13597",
+    "runtime_error": "未安装 llama.cpp CPU 运行时（缺少 llama-server.exe）",
+    "model_file_exists": false,
+    "model_integrity": false,
+    "model_path": "D:\\A\\HCSP\\Models\\llama\\Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+    "model_error": "主模型 Qwen3VL-2B-Instruct-Q4_K_M.gguf 不存在",
+    "mmproj_exists": false,
+    "mmproj_integrity": false,
+    "mmproj_path": "D:\\A\\HCSP\\Models\\llama\\mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
+    "mmproj_error": "视觉投影模型 mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf 不存在",
+    "server_running": false,
+    "server_url": "",
+    "text_inference_ready": false,
+    "vision_inference_ready": false,
+    "last_error": "未安装 llama.cpp CPU 运行时（缺少 llama-server.exe）；主模型：主模型 Qwen3VL-2B-Instruct-Q4_K_M.gguf 不存在；视觉投影模型：视觉投影模型 mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf 不存在",
+    "probed": false,
+    "package_llama_cpp_importable": false,
+    "dir_tree": "目录不存在"
+  },
+  "cloud_image_api": {
+    "api_status": {
+      "YL1API": {
+        "label": "YL1API",
+        "provider": "vidu",
+        "vendor": "Vidu",
+        "activated": false,
+        "verified": false,
+        "masked": "未设置",
+        "base_url": "https://api.vidu.com/ent/v2",
+        "model": "viduq1",
+        "default_base_url": "https://api.vidu.com/ent/v2",
+        "default_model": "viduq1",
+        "docs_url": "https://platform.vidu.com/docs/api-reference/task-management/subjects",
+        "probe_path": "/subjects",
+        "auth": "token",
+        "note": "适用于高质量视频生成；验证接口 GET /subjects（只读不扣费）"
+      },
+      "YL2API": {
+        "label": "YL2API",
+        "provider": "gemini",
+        "vendor": "Google Gemini",
+        "activated": false,
+        "verified": false,
+        "masked": "未设置",
+        "base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "model": "gemini-2.5-flash-image",
+        "default_base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "default_model": "gemini-2.5-flash-image",
+        "docs_url": "https://ai.google.dev/api/models",
+        "probe_path": "/models",
+        "auth": "x-goog-api-key",
+        "note": "适用于多模态理解与图片生成；验证接口 GET /models"
+      },
+      "YL3API": {
+        "label": "YL3API",
+        "provider": "gpt",
+        "vendor": "OpenAI GPT",
+        "activated": false,
+        "verified": false,
+        "masked": "未设置",
+        "base_url": "https://api.openai.com/v1",
+        "model": "gpt-image-1",
+        "default_base_url": "https://api.openai.com/v1",
+        "default_model": "gpt-image-1",
+        "docs_url": "https://platform.openai.com/docs/api-reference/models/list",
+        "probe_path": "/models",
+        "auth": "bearer",
+        "note": "适用于文字驱动的图片/视频生成；验证接口 GET /models"
+      },
+      "YL4API": {
+        "label": "YL4API",
+        "provider": "alibaba",
+        "vendor": "阿里云 MaaS (AntDigital)",
+        "activated": false,
+        "verified": false,
+        "masked": "未设置",
+        "base_url": "https://maas-api.antdigital.com/v1",
+        "model": "qwen-image",
+        "default_base_url": "https://maas-api.antdigital.com/v1",
+        "default_model": "qwen-image",
+        "docs_url": "https://maas-api.antdigital.com/v1",
+        "probe_path": "/models",
+        "auth": "bearer",
+        "note": "Alibaba MaaS（蚂蚁数科 antdigital）OpenAI 兼容接口；验证 GET /models（只读不扣费）"
+      },
+      "YL5API": {
+        "label": "YL5API",
+        "provider": "alibaba_cloud",
+        "vendor": "阿里云百炼 (Model Studio)",
+        "activated": false,
+        "verified": false,
+        "masked": "未设置",
+        "base_url": "https://dashscope.aliyuncs.com/api/v1",
+        "model": "qwen-image",
+        "default_base_url": "https://dashscope.aliyuncs.com/api/v1",
+        "default_model": "qwen-image",
+        "docs_url": "https://help.aliyun.com/zh/model-studio/qwen-image-api",
+        "probe_path": "/models",
+        "auth": "bearer",
+        "note": "阿里云百炼 Model Studio（dashscope），Qwen-Image 图片生成；验证 GET /models（只读不扣费）"
+      }
+    },
+    "selected": [
+      "local",
+      "本地YL模型1"
+    ],
+    "local_status": {
+      "本地YL模型1": {
+        "label": "本地 YL 模型 1",
+        "components": "FLUX.2 Klein 4B + Wan 2.2 TI2V-5B",
+        "installed": false,
+        "detail": "缺少模型文件：flux2_klein_4b/flux2_klein_4b.safetensors、wan_ti2v_5b/wan2.2_ti2v_5b.safetensors",
+        "note": "轻量级图片 + 视频生成。"
+      },
+      "本地YL模型2": {
+        "label": "本地 YL 模型 2",
+        "components": "FLUX.2 [dev] + Wan 2.2 I2V-14B",
+        "installed": false,
+        "detail": "缺少模型文件：flux_dev/flux2_dev.safetensors、wan_i2v_14b/wan2.2_i2v_14b.safetensors",
+        "note": "中高配图片 + 图生视频。"
+      },
+      "本地YL模型3": {
+        "label": "本地 YL 模型 3",
+        "components": "FLUX.2 [dev] + Wan2.2-Animate-14B",
+        "installed": false,
+        "detail": "缺少模型文件：flux_dev/flux2_dev.safetensors、wan_animate_14b/wan2.2_animate_14b.safetensors",
+        "note": "高配图片 + 动画视频。"
+      }
+    },
+    "readiness": {
+      "YL1API": {
+        "ready": false,
+        "message": "YL1API 还没有填写 API 密钥"
+      },
+      "YL2API": {
+        "ready": false,
+        "message": "YL2API 还没有填写 API 密钥"
+      },
+      "YL3API": {
+        "ready": false,
+        "message": "YL3API 还没有填写 API 密钥"
+      },
+      "YL4API": {
+        "ready": false,
+        "message": "YL4API 还没有填写 API 密钥"
+      },
+      "YL5API": {
+        "ready": false,
+        "message": "YL5API 还没有填写 API 密钥"
+      }
+    }
+  },
+  "local_generation": {
+    "catalog": [
+      {
+        "key": "本地YL模型1",
+        "label": "本地 YL 模型 1",
+        "components": [
+          "FLUX.2 Klein 4B",
+          "Wan 2.2 TI2V-5B"
+        ],
+        "folder": "flux_klein_4b",
+        "files": [
+          "flux2_klein_4b/flux2_klein_4b.safetensors",
+          "wan_ti2v_5b/wan2.2_ti2v_5b.safetensors"
+        ]
+      },
+      {
+        "key": "本地YL模型2",
+        "label": "本地 YL 模型 2",
+        "components": [
+          "FLUX.2 [dev]",
+          "Wan 2.2 I2V-14B"
+        ],
+        "folder": "flux_dev_i2v_14b",
+        "files": [
+          "flux_dev/flux2_dev.safetensors",
+          "wan_i2v_14b/wan2.2_i2v_14b.safetensors"
+        ]
+      },
+      {
+        "key": "本地YL模型3",
+        "label": "本地 YL 模型 3",
+        "components": [
+          "FLUX.2 [dev]",
+          "Wan2.2-Animate-14B"
+        ],
+        "folder": "flux_dev_animate_14b",
+        "files": [
+          "flux_dev/flux2_dev.safetensors",
+          "wan_animate_14b/wan2.2_animate_14b.safetensors"
+        ]
+      }
+    ],
+    "dir_tree": "目录不存在",
+    "verify": {
+      "本地YL模型1": [
+        false,
+        "缺少模型文件：flux2_klein_4b/flux2_klein_4b.safetensors、wan_ti2v_5b/wan2.2_ti2v_5b.safetensors"
+      ],
+      "本地YL模型2": [
+        false,
+        "缺少模型文件：flux_dev/flux2_dev.safetensors、wan_i2v_14b/wan2.2_i2v_14b.safetensors"
+      ],
+      "本地YL模型3": [
+        false,
+        "缺少模型文件：flux_dev/flux2_dev.safetensors、wan_animate_14b/wan2.2_animate_14b.safetensors"
+      ]
+    },
+    "backend_note": "model_service._generation_record 硬编码 available=False；未接入本地推理后端，下载/登记不等于可生成"
+  },
+  "model_service": {
+    "total": 7,
+    "installed": 4,
+    "available": 4,
+    "missing": [
+      "本地YL模型1",
+      "本地YL模型2",
+      "本地YL模型3"
+    ],
+    "blocked": [],
+    "by_kind": {
+      "detect": 1,
+      "embed": 1,
+      "swap": 1,
+      "restore": 1,
+      "generative": 3
+    },
+    "runtime": {
+      "providers": [],
+      "execution_mode": "sequential",
+      "intra_op_threads": 6,
+      "sessions": 0
+    },
+    "records": [
+      {
+        "id": "yunet",
+        "name": "人脸定位",
+        "kind": "detect",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\face_detection_yunet_2023mar.onnx",
+        "sha256": "",
+        "source": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+        "deps": [],
+        "backend": "opencv_dnn",
+        "io_spec": {
+          "inputs": [
+            "input"
+          ],
+          "outputs": [
+            "boxes",
+            "scores",
+            "landmarks"
+          ]
+        },
+        "installed": true,
+        "available": true,
+        "compatibility": {
+          "supported": true,
+          "reason": ""
+        },
+        "size_mb": 0.2,
+        "license": "OpenCV Zoo 模型许可（以官方页面为准）",
+        "license_status": "ok",
+        "hot_swap": true,
+        "versions": [
+          {
+            "version": "v1",
+            "path": "face_detection_yunet_2023mar.onnx",
+            "sha256": "",
+            "size": 232589,
+            "url": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+            "opset": 0,
+            "compatible_engines": [],
+            "notes": "在画面里找到人脸并标出眼睛、鼻尖、嘴角位置"
+          }
+        ],
+        "notes": "在画面里找到人脸并标出眼睛、鼻尖、嘴角位置",
+        "reason": "",
+        "kind_label": "人脸检测"
+      },
+      {
+        "id": "arcface",
+        "name": "人脸特征",
+        "kind": "embed",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\insightface\\arcface_w600k_r50.onnx",
+        "sha256": "",
+        "source": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/arcface_w600k_r50.onnx",
+        "deps": [
+          "yunet"
+        ],
+        "backend": "onnxruntime",
+        "io_spec": {
+          "inputs": [
+            "input"
+          ],
+          "outputs": [
+            "output"
+          ]
+        },
+        "installed": true,
+        "available": true,
+        "compatibility": {
+          "supported": true,
+          "reason": ""
+        },
+        "size_mb": 166.3,
+        "license": "InsightFace 预训练模型（仅限非商业研究）",
+        "license_status": "ok",
+        "hot_swap": true,
+        "versions": [
+          {
+            "version": "v1",
+            "path": "insightface/arcface_w600k_r50.onnx",
+            "sha256": "",
+            "size": 174388474,
+            "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/arcface_w600k_r50.onnx",
+            "opset": 0,
+            "compatible_engines": [],
+            "notes": "提取来源人脸的身份特征，供换脸时使用"
+          }
+        ],
+        "notes": "提取来源人脸的身份特征，供换脸时使用",
+        "reason": "",
+        "kind_label": "人脸特征"
+      },
+      {
+        "id": "inswapper",
+        "name": "换脸推理",
+        "kind": "swap",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\inswapper_128.onnx",
+        "sha256": "",
+        "source": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/inswapper_128.onnx",
+        "deps": [
+          "arcface",
+          "yunet"
+        ],
+        "backend": "onnxruntime",
+        "io_spec": {
+          "inputs": [
+            "target",
+            "source"
+          ],
+          "outputs": [
+            "output"
+          ]
+        },
+        "installed": true,
+        "available": true,
+        "compatibility": {
+          "supported": true,
+          "reason": "",
+          "family": "inswapper",
+          "display": "inswapper 128（现有基线）",
+          "size": 128
+        },
+        "size_mb": 529.6,
+        "license": "InsightFace inswapper（仅限非商业研究）",
+        "license_status": "ok",
+        "hot_swap": true,
+        "versions": [
+          {
+            "version": "v1",
+            "path": "inswapper_128.onnx",
+            "sha256": "",
+            "size": 555303150,
+            "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/inswapper_128.onnx",
+            "opset": 0,
+            "compatible_engines": [],
+            "notes": "把来源人脸的特征写入目标人脸（核心模型）"
+          }
+        ],
+        "notes": "把来源人脸的特征写入目标人脸（核心模型）",
+        "reason": "",
+        "kind_label": "换脸推理"
+      },
+      {
+        "id": "gfpgan",
+        "name": "人脸修复",
+        "kind": "restore",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\gfpgan_1.4.onnx",
+        "sha256": "",
+        "source": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/gfpgan_1.4.onnx",
+        "deps": [],
+        "backend": "onnxruntime",
+        "io_spec": {
+          "inputs": [
+            "input"
+          ],
+          "outputs": [
+            "output"
+          ]
+        },
+        "installed": true,
+        "available": true,
+        "compatibility": {
+          "supported": true,
+          "reason": "",
+          "family": "gfpgan",
+          "display": "GFPGAN 1.4（现有基线）",
+          "size": 512
+        },
+        "size_mb": 324.5,
+        "license": "GFPGAN（以官方页面为准）",
+        "license_status": "ok",
+        "hot_swap": true,
+        "versions": [
+          {
+            "version": "v1",
+            "path": "gfpgan_1.4.onnx",
+            "sha256": "",
+            "size": 340299087,
+            "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/gfpgan_1.4.onnx",
+            "opset": 0,
+            "compatible_engines": [],
+            "notes": "合成后提升五官清晰度与质感（可选，速度较慢）"
+          }
+        ],
+        "notes": "合成后提升五官清晰度与质感（可选，速度较慢）",
+        "reason": "",
+        "kind_label": "人脸修复"
+      },
+      {
+        "id": "本地YL模型1",
+        "name": "本地 YL 模型 1",
+        "kind": "generative",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_klein_4b",
+        "sha256": "",
+        "source": "huggingface",
+        "deps": [
+          "FLUX.2 Klein 4B",
+          "Wan 2.2 TI2V-5B"
+        ],
+        "backend": "local",
+        "io_spec": {
+          "inputs": [
+            "prompt",
+            "image"
+          ],
+          "outputs": [
+            "image",
+            "video"
+          ]
+        },
+        "installed": false,
+        "available": false,
+        "compatibility": {
+          "supported": true,
+          "min": "内存 16 GB+ / 显存 8 GB+ / 磁盘 50 GB+",
+          "recommended": "建议内存 32 GB / 显存 12 GB / 磁盘 100 GB",
+          "note": "轻量级图片 + 视频生成。"
+        },
+        "size_mb": 0.0,
+        "license": "",
+        "license_status": "not_applicable",
+        "hot_swap": false,
+        "versions": [],
+        "notes": "轻量级图片 + 视频生成。",
+        "reason": "尚未下载",
+        "kind_label": "生成式模型"
+      },
+      {
+        "id": "本地YL模型2",
+        "name": "本地 YL 模型 2",
+        "kind": "generative",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_dev_i2v_14b",
+        "sha256": "",
+        "source": "huggingface",
+        "deps": [
+          "FLUX.2 [dev]",
+          "Wan 2.2 I2V-14B"
+        ],
+        "backend": "local",
+        "io_spec": {
+          "inputs": [
+            "prompt",
+            "image"
+          ],
+          "outputs": [
+            "image",
+            "video"
+          ]
+        },
+        "installed": false,
+        "available": false,
+        "compatibility": {
+          "supported": true,
+          "min": "内存 32 GB+ / 显存 16 GB+ / 磁盘 100 GB+",
+          "recommended": "建议内存 64 GB / 显存 24 GB / 磁盘 200 GB",
+          "note": "中高配图片 + 图生视频。"
+        },
+        "size_mb": 0.0,
+        "license": "",
+        "license_status": "not_applicable",
+        "hot_swap": false,
+        "versions": [],
+        "notes": "中高配图片 + 图生视频。",
+        "reason": "尚未下载",
+        "kind_label": "生成式模型"
+      },
+      {
+        "id": "本地YL模型3",
+        "name": "本地 YL 模型 3",
+        "kind": "generative",
+        "version": "v1",
+        "path": "D:\\A\\HCSP\\Models\\generation\\flux_dev_animate_14b",
+        "sha256": "",
+        "source": "huggingface",
+        "deps": [
+          "FLUX.2 [dev]",
+          "Wan2.2-Animate-14B"
+        ],
+        "backend": "local",
+        "io_spec": {
+          "inputs": [
+            "prompt",
+            "image"
+          ],
+          "outputs": [
+            "image",
+            "video"
+          ]
+        },
+        "installed": false,
+        "available": false,
+        "compatibility": {
+          "supported": true,
+          "min": "内存 32 GB+ / 显存 24 GB+ / 磁盘 150 GB+",
+          "recommended": "建议内存 64 GB / 显存 32 GB / 磁盘 300 GB",
+          "note": "高配图片 + 动画视频。"
+        },
+        "size_mb": 0.0,
+        "license": "",
+        "license_status": "not_applicable",
+        "hot_swap": false,
+        "versions": [],
+        "notes": "高配图片 + 动画视频。",
+        "reason": "尚未下载",
+        "kind_label": "生成式模型"
+      }
+    ]
+  }
+}

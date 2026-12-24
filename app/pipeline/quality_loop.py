@@ -262,6 +262,8 @@ def run_quality_loop(
             # 所有策略均未提升，保留当前最佳（即 best 未变），记录最接近的候选
             pass
 
+        if no_improve >= max(1, cfg.max_no_improve):
+            break
         if failures >= max(1, cfg.max_failures):
             break
 

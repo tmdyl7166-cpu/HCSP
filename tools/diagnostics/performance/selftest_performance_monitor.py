@@ -17,15 +17,16 @@ import sys
 import time
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+
+from app.core.error_log import note_swallowed  # noqa: E402
+
 try:
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 except Exception as exc:
-    note_swallowed('tools/selftest_performance_monitor.py:23', exc)
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-from app.core.error_log import note_swallowed
+    note_swallowed('tools/diagnostics/performance/selftest_performance_monitor.py:23', exc)
 
 from app.core.performance_monitor import FrameMetric, PerformanceMonitor  # noqa: E402
 

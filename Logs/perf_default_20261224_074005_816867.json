@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "created": "2026-12-24T07:40:05.816",
+  "summary": {
+    "count": 6,
+    "pending": 0,
+    "max_samples": 2000,
+    "task_id": "default",
+    "updated": "2026-12-24T07:40:05",
+    "offline": {
+      "count": 6,
+      "detect_ms": {
+        "p50": 0.0,
+        "p95": 116.66,
+        "p99": 147.77,
+        "avg": 25.92,
+        "max": 155.54
+      },
+      "track_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "avg": 0.0,
+        "max": 0.0
+      },
+      "align_ms": {
+        "p50": 2.42,
+        "p95": 10.29,
+        "p99": 12.33,
+        "avg": 4.15,
+        "max": 12.84
+      },
+      "swap_ms": {
+        "p50": 14515.34,
+        "p95": 15513.25,
+        "p99": 15749.45,
+        "avg": 14426.94,
+        "max": 15808.5
+      },
+      "blend_ms": {
+        "p50": 204.79,
+        "p95": 253.2,
+        "p99": 261.76,
+        "avg": 203.3,
+        "max": 263.91
+      },
+      "restore_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "avg": 0.0,
+        "max": 0.0
+      },
+      "total_ms": {
+        "p50": 15431.23,
+        "p95": 16304.65,
+        "p99": 16510.18,
+        "avg": 15289.16,
+        "max": 16561.56
+      },
+      "queue_wait_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "avg": 0.0,
+        "max": 0.0
+      },
+      "faces_avg": 5.0,
+      "cpu_percent_avg": 83.27,
+      "gpu_memory_mb_max": 0.0,
+      "rss_mb_max": 0.0,
+      "restore_skipped": 0,
+      "restore_failed": 0,
+      "occlusion_skipped": 0
+    }
+  },
+  "samples": [
+    {
+      "mode": "offline",
+      "task_id": "default",
+      "frame_index": 6,
+      "detect_ms": 0.0006000009307172149,
+      "track_ms": 0.0,
+      "align_ms": 2.3487999987992225,
+      "swap_ms": 15808.499399998254,
+      "blend_ms": 263.90709999941464,
+      "restore_ms": 0.0,
+      "total_ms": 16561.559300000226,
+      "gpu_memory_mb": 0.0,
+      "cpu_percent": 99.9,
+      "rss_mb": 0.0,
+      "queue_wait_ms": 0.0,
+      "faces": 5,
+      "restore_skipped": 0,
+      "restore_failed": 0,
+      "occlusion_skipped": 0,
+      "timestamp": 1798069204.98841
+    }
+  ]
+}

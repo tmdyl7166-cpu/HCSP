@@ -1,13 +1,13 @@
 {
-  "generated": "2026-12-24 01:35:11",
-  "files": 308,
-  "lines": 79017,
-  "defs": 1700,
+  "generated": "2026-12-24 08:49:17",
+  "files": 310,
+  "lines": 79320,
+  "defs": 1721,
   "imports": 1486,
   "errors": 0,
-  "warnings": 47,
+  "warnings": 45,
   "warning_codes": {
-    "swallow": 47
+    "swallow": 45
   },
   "details": [
     {
@@ -61,14 +61,14 @@
       "file": "app/application/artifact_service.py",
       "errors": [],
       "warnings": [
-        "第 172 行 except: pass 吞异常"
+        "第 174 行 except: pass 吞异常"
       ],
       "warning_codes": {
         "swallow": 1
       },
       "imports": 6,
       "defs": 1,
-      "lines": 175
+      "lines": 177
     },
     {
       "file": "app/application/service_container.py",
@@ -164,20 +164,6 @@
       "imports": 5,
       "defs": 4,
       "lines": 496
-    },
-    {
-      "file": "app/ui/activation_dialog.py",
-      "errors": [],
-      "warnings": [
-        "第 334 行 except: pass 吞异常",
-        "第 332 行 except: pass 吞异常"
-      ],
-      "warning_codes": {
-        "swallow": 2
-      },
-      "imports": 9,
-      "defs": 3,
-      "lines": 382
     },
     {
       "file": "app/ui/camera_page.py",

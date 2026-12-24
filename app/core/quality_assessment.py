@@ -470,10 +470,10 @@ def assess_final(metrics: dict | None = None) -> dict:
                 result["passed"] = False
                 result["reason"] = f"遮挡比例 {occlusion_ratio:.1%} >= 阈值 {gate_cfg['threshold']:.0%}"
                 gate_failures.append("occlusion")
-        elif gate_cfg["defect"] == "pose" and metric_score is not None:
-            if metric_score > gate_cfg["threshold"]:
+        elif gate_cfg["defect"] == "pose" and metric_value is not None:
+            if float(metric_value) > gate_cfg["threshold"]:
                 result["passed"] = False
-                result["reason"] = f"姿态分数 {metric_score:.3f} > 阈值 {gate_cfg['threshold']:.3f}"
+                result["reason"] = f"姿态分数 {float(metric_value):.3f} > 阈值 {gate_cfg['threshold']:.3f}"
                 gate_failures.append("pose")
         gate_results[gate_name] = result
 

@@ -22,13 +22,13 @@ HOME_DIR = tempfile.mkdtemp(prefix="hcsp_smoke_home_")
 os.environ["HCSP_HOME"] = HOME_DIR
 # 模型随包只读放在真实 Models/（约 2GB，不能复制）；HCSP_HOME 会改变 APP_ROOT，
 # 因此用目录联接把真实 Models 映射进沙箱，保证 DNN 检测与换脸模型在隔离环境可见。
-_REAL_MODELS = Path(__file__).resolve().parents[1] / "Models"
+_REAL_MODELS = Path(__file__).resolve().parents[3] / "Models"
 if _REAL_MODELS.is_dir():
     subprocess.run(
         ["cmd", "/c", "mklink", "/J", str(Path(HOME_DIR) / "Models"), str(_REAL_MODELS)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
     )
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
@@ -84,7 +84,8 @@ def main() -> int:
     t_vid = next(t for t in prj.targets if t["kind"] == "video")
     check("合影检测到 5 人", len(t_img["persons"]) == 5, str(len(t_img["persons"])))
     check("视频检测到 5 人", len(t_vid["persons"]) == 5, str(len(t_vid["persons"])))
-    check("检测后端为 DNN", win.detector.backend == "dnn_ssd", win.detector.backend)
+    check("检测后端为 DNN（YuNet/SSD，非 Haar 基础模式）",
+          win.detector.backend in ("dnn_ssd", "yunet"), win.detector.backend)
 
     # 场景切换 + 人物选择
     scene2 = next(s for s in prj.scenes if s.target_id == t_vid["id"])

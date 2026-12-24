@@ -59,14 +59,15 @@ class ArtifactService:
             # 图片/视频的额外信息
             if info["type"] in ("image", "video"):
                 media_info = media_probe(str(f))
-                if media_info:
+                if media_info is not None:
+                    md = media_info.to_dict()
                     info.update(
                         {
-                            "width": media_info.get("width", 0),
-                            "height": media_info.get("height", 0),
-                            "duration": media_info.get("duration", 0),
-                            "fps": media_info.get("fps", 0),
-                            "has_audio": media_info.get("has_audio", False),
+                            "width": md.get("width", 0),
+                            "height": md.get("height", 0),
+                            "duration": md.get("duration", 0),
+                            "fps": md.get("fps", 0),
+                            "has_audio": False,
                         }
                     )
             artifacts.append(info)
@@ -94,9 +95,9 @@ class ArtifactService:
         info = {"exists": True, "name": p.name, "size": p.stat().st_size}
         if self._classify_file(p) in ("image", "video"):
             media_info = media_probe(str(p))
-            if media_info:
+            if media_info is not None:
                 info["decodable"] = True
-                info["media_info"] = media_info
+                info["media_info"] = media_info.to_dict()
             else:
                 info["decodable"] = False
         return info
@@ -144,6 +145,7 @@ class ArtifactService:
         if not p.exists():
             return {"registered": False, "reason": "输出文件不存在"}
         media_info = media_probe(str(p))
+        media_dict = media_info.to_dict() if media_info is not None else {}
         record = {
             "path": str(p),
             "name": p.name,
@@ -152,7 +154,7 @@ class ArtifactService:
             "project_id": project.id,
             "project_name": project.name,
             "source_info": source_info or {},
-            "media_info": media_info or {},
+            "media_info": media_dict,
         }
         # 记录到项目 meta 或成果清单（这里写入 outputs 下的 artifact_index.json）
         index_file = project.outputs_dir / "artifact_index.json"

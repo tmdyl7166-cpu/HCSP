@@ -1,13 +1,13 @@
 # 静态检查报告
 
-- 生成时间：2026-12-24 01:35:11
-- 扫描文件：308 个（79017 行）
-- 顶层定义：1700 个 · 导入语句：1486 条
-- 错误：0 · 警告：47
+- 生成时间：2026-12-24 08:49:17
+- 扫描文件：310 个（79320 行）
+- 顶层定义：1721 个 · 导入语句：1486 条
+- 错误：0 · 警告：45
 
 ## 警告分类
 
-- except: pass 吞异常（swallow）：47
+- except: pass 吞异常（swallow）：45
 
 ## app/ai/cloud_llm.py
 - 警告：第 280 行 except: pass 吞异常
@@ -37,7 +37,7 @@
 - 警告：第 903 行 except: pass 吞异常
 
 ## app/application/artifact_service.py
-- 警告：第 172 行 except: pass 吞异常
+- 警告：第 174 行 except: pass 吞异常
 
 ## app/application/service_container.py
 - 警告：第 98 行 except: pass 吞异常
@@ -63,10 +63,6 @@
 
 ## app/core/processing_planner.py
 - 警告：第 444 行 except: pass 吞异常
-
-## app/ui/activation_dialog.py
-- 警告：第 334 行 except: pass 吞异常
-- 警告：第 332 行 except: pass 吞异常
 
 ## app/ui/camera_page.py
 - 警告：第 854 行 except: pass 吞异常

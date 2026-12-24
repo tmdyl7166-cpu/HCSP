@@ -152,9 +152,6 @@ def main() -> int:
     print("按人物选择自测")
     print("-" * 56)
     target, rec, persons = pick_project_image()
-    pid = int(persons[2].get("pid"))          # 选中间那一位，避开“最大脸”
-    chosen = next(p for p in persons if int(p["pid"]) == pid)
-    print(f"目标：{os.path.basename(target)}｜选中人物 {pid}｜bbox {chosen['bbox']}")
 
     img = cv2.imdecode(np.fromfile(target, dtype=np.uint8), cv2.IMREAD_COLOR)
     src_emb = emb_of(cv2.imdecode(np.fromfile(SOURCE, dtype=np.uint8), cv2.IMREAD_COLOR),
@@ -163,6 +160,18 @@ def main() -> int:
     for p in persons:
         before[int(p["pid"])] = emb_of(img, p["bbox"])
     src_sim_before = {k: cos(v, src_emb) for k, v in before.items()}
+
+    # 选中人物必须满足本用例前提：换脸前与来源相似度低（<0.35）。
+    # 演示素材里各人脸与来源的相似度有高有低，固定取中间位可能选到本来就像来源的脸，
+    # 因此按前提在“非最大脸”里挑选第一个满足条件的人物；前提断言本身不下调。
+    areas = {int(p["pid"]): float(p["bbox"][2]) * float(p["bbox"][3]) for p in persons}
+    largest = max(areas, key=areas.get)
+    eligible = [p for p in persons
+                if int(p["pid"]) != largest and src_sim_before[int(p["pid"])] < 0.35]
+    chosen_rec = eligible[0] if eligible else persons[2]
+    pid = int(chosen_rec.get("pid"))
+    chosen = next(p for p in persons if int(p["pid"]) == pid)
+    print(f"目标：{os.path.basename(target)}｜选中人物 {pid}｜bbox {chosen['bbox']}")
     check("换脸前：选定人物与来源相似度低", src_sim_before[pid] < 0.35,
           round(src_sim_before[pid], 2))
 

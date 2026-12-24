@@ -1,0 +1,350 @@
+{
+  "stage": "stage7_ai_workbench",
+  "env": {
+    "platform": "win32",
+    "python": "3.12.10",
+    "cv2": "4.14.0",
+    "numpy": "2.5.5",
+    "QT_QPA_PLATFORM": "offscreen"
+  },
+  "items": [
+    {
+      "item": "引擎注册表清单与真实动作接线",
+      "status": "PASS",
+      "detail": {
+        "engines": [
+          {
+            "id": "detect_faces",
+            "name": "人脸定位",
+            "model_key": "yunet",
+            "available": true,
+            "reason": "人脸定位模型已就绪",
+            "has_run": true
+          },
+          {
+            "id": "embed_identity",
+            "name": "人脸特征",
+            "model_key": "arcface",
+            "available": true,
+            "reason": "人脸特征模型已就绪",
+            "has_run": true
+          },
+          {
+            "id": "swap_faces",
+            "name": "人脸合成",
+            "model_key": "inswapper",
+            "available": true,
+            "reason": "换脸模型已就绪",
+            "has_run": true
+          },
+          {
+            "id": "restore_faces",
+            "name": "人脸修复",
+            "model_key": "gfpgan",
+            "available": true,
+            "reason": "人脸修复模型已就绪",
+            "has_run": true
+          },
+          {
+            "id": "blend_fusion",
+            "name": "画面融合",
+            "model_key": "",
+            "available": true,
+            "reason": "就绪",
+            "has_run": true
+          },
+          {
+            "id": "replace_background",
+            "name": "背景替换",
+            "model_key": "",
+            "available": true,
+            "reason": "背景处理就绪（本地 GrabCut 人像分割 + 羽化，不需要额外模型）",
+            "has_run": true
+          },
+          {
+            "id": "track_faces",
+            "name": "视频追踪",
+            "model_key": "",
+            "available": true,
+            "reason": "就绪",
+            "has_run": true
+          },
+          {
+            "id": "evaluate_quality",
+            "name": "质量评估",
+            "model_key": "arcface",
+            "available": true,
+            "reason": "质评就绪",
+            "has_run": true
+          }
+        ]
+      },
+      "note": "共 8 个引擎"
+    },
+    {
+      "item": "用户清单工具在注册表均可定位",
+      "status": "PASS",
+      "detail": {
+        "missing": []
+      },
+      "note": "8 项齐全"
+    },
+    {
+      "item": "规则计划步骤因果顺序",
+      "status": "PASS",
+      "detail": {
+        "steps": [
+          "detect_faces",
+          "swap_faces",
+          "evaluate_quality"
+        ],
+        "swap_all": true,
+        "threshold": 0.45,
+        "source": "规则"
+      },
+      "note": ""
+    },
+    {
+      "item": "全部人脸口径：swap_all 与 only_largest 一致",
+      "status": "PASS",
+      "detail": {
+        "swap_all": true,
+        "only_largest": false
+      },
+      "note": ""
+    },
+    {
+      "item": "背景步骤落位在换脸之后",
+      "status": "PASS",
+      "detail": {
+        "steps": [
+          "detect_faces",
+          "swap_faces",
+          "restore_faces",
+          "replace_background",
+          "evaluate_quality"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "显式只换最大脸时收窄 only_largest",
+      "status": "PASS",
+      "detail": {
+        "swap_all": false,
+        "only_largest": true
+      },
+      "note": ""
+    },
+    {
+      "item": "AI 计划里未知工具被丢弃",
+      "status": "PASS",
+      "detail": {
+        "validated": [
+          "detect_faces",
+          "swap_faces",
+          "evaluate_quality"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "路径/命令类参数不进入计划",
+      "status": "PASS",
+      "detail": {
+        "params": {
+          "color": true
+        }
+      },
+      "note": ""
+    },
+    {
+      "item": "非白名单工具被拒绝",
+      "status": "PASS",
+      "detail": {
+        "summary": "不允许的工具：rm -rf"
+      },
+      "note": ""
+    },
+    {
+      "item": "无来源照片时质评拒绝",
+      "status": "PASS",
+      "detail": {
+        "summary": "没有来源照片，无法做质量评估"
+      },
+      "note": ""
+    },
+    {
+      "item": "Agent 工具白名单清单",
+      "status": "PASS",
+      "detail": {
+        "tools": [
+          "detect_faces",
+          "evaluate_quality",
+          "blend_fusion",
+          "restore_faces",
+          "replace_background"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "闭环：合格成果交付并复验",
+      "status": "PASS",
+      "detail": {
+        "verified": true,
+        "shots": [
+          "done"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "闭环：首轮不达标触发自动返工并复验",
+      "status": "PASS",
+      "detail": {
+        "rework_count": 1,
+        "verified": true
+      },
+      "note": ""
+    },
+    {
+      "item": "闭环：返工耗尽后失败镜头不交付",
+      "status": "PASS",
+      "detail": {
+        "shot_status": "failed",
+        "deliver_raises": true
+      },
+      "note": ""
+    },
+    {
+      "item": "闭环：执行前取消不调用引擎",
+      "status": "PASS",
+      "detail": {
+        "stage": "cancelled",
+        "calls": []
+      },
+      "note": ""
+    },
+    {
+      "item": "闭环：生成式服务阻塞不回退换脸",
+      "status": "PASS",
+      "detail": {
+        "status": "blocked",
+        "calls": []
+      },
+      "note": ""
+    },
+    {
+      "item": "本地 llama.cpp 运行时发现",
+      "status": "WARN",
+      "detail": {
+        "available": false,
+        "reason": "未安装 llama.cpp CPU 运行时（缺少 llama-server.exe）",
+        "default_model": "qwen3-vl-2b"
+      },
+      "note": ""
+    },
+    {
+      "item": "本地模型目录登记",
+      "status": "WARN",
+      "detail": {
+        "dir": "D:\\A\\HCSP\\Models\\llama",
+        "files": []
+      },
+      "note": ""
+    },
+    {
+      "item": "云端文字规划供应商配置",
+      "status": "WARN",
+      "detail": {
+        "llm_available": false
+      },
+      "note": "有默认 LLM 供应商且可解析到密钥才算可用"
+    },
+    {
+      "item": "云端 API 供应商登记与密钥状态（不联网）",
+      "status": "PASS",
+      "detail": {
+        "providers": [
+          {
+            "key": "YL1API",
+            "label": "YL1API",
+            "provider": "vidu",
+            "has_key": false,
+            "llm_model": ""
+          },
+          {
+            "key": "YL2API",
+            "label": "YL2API",
+            "provider": "gemini",
+            "has_key": false,
+            "llm_model": "gemini-2.5-flash"
+          },
+          {
+            "key": "YL3API",
+            "label": "YL3API",
+            "provider": "gpt",
+            "has_key": false,
+            "llm_model": "gpt-4o-mini"
+          },
+          {
+            "key": "YL4API",
+            "label": "YL4API",
+            "provider": "alibaba",
+            "has_key": false,
+            "llm_model": "qwen-plus"
+          },
+          {
+            "key": "YL5API",
+            "label": "YL5API",
+            "provider": "alibaba_cloud",
+            "has_key": false,
+            "llm_model": ""
+          }
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "detect_faces 真实调用（合成随机图）",
+      "status": "PASS",
+      "detail": {
+        "count": 0,
+        "keys": [
+          "count",
+          "faces",
+          "height",
+          "width"
+        ]
+      },
+      "note": ""
+    }
+  ],
+  "not_run": [
+    {
+      "item": "AI 分析：导入人物/目标照片/视频后真实身份、人数、画面内容与质量判断",
+      "reason": "需真实人脸素材与检测/特征模型权重，本机合成图无真实身份可验"
+    },
+    {
+      "item": "AI 规划推荐模型与合成参数（云端 LLM 生成）",
+      "reason": "本机未配置可用云端 LLM，规则兜底路径已验；AI 规划路径需密钥+外网"
+    },
+    {
+      "item": "图片/视频换脸、修复、背景处理在真实素材上的产物",
+      "reason": "真实 InSwapper/GFPGAN 权重与人脸素材未在本轮闭环冒烟"
+    },
+    {
+      "item": "云端：模型列表、真实图片生成、真实视频生成、超时/断网/错误响应/额度耗尽/密钥失效/代理异常/重试",
+      "reason": "需可用云端 API 密钥与外网；本轮仅核对配置登记与错误分类代码路径"
+    },
+    {
+      "item": "本地模型接收图片/视频输入并输出结构化方案、CPU 长时运行内存不足不崩溃",
+      "reason": "llama.cpp 运行时/权重未就绪，需下载模型后实测"
+    },
+    {
+      "item": "质量不合格成果在真实引擎产物上的自动返工收敛",
+      "reason": "假执行器验证了闭环状态机；真实模型返工收敛需真实权重复测"
+    }
+  ]
+}

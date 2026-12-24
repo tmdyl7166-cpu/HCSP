@@ -1,0 +1,986 @@
+{
+  "stage": "stage5_video",
+  "items": [
+    {
+      "name": "输入类型 · 5 秒视频",
+      "status": "PASS",
+      "sample": {
+        "path": "docs/测试用图视频/1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+        "width": 720,
+        "height": 888,
+        "fps": 30.0,
+        "frames": 98,
+        "duration": 3.27,
+        "has_audio": false
+      }
+    },
+    {
+      "name": "输入类型 · 30 秒视频",
+      "status": "NOT RUN",
+      "sample": null
+    },
+    {
+      "name": "输入类型 · 1 分钟视频",
+      "status": "NOT RUN",
+      "sample": null
+    },
+    {
+      "name": "输入类型 · 1080P 视频",
+      "status": "PASS",
+      "sample": {
+        "path": "Cache/analysis_test/speed1080.mp4",
+        "width": 1920,
+        "height": 1080,
+        "fps": 25.0,
+        "frames": 30,
+        "duration": 1.2,
+        "has_audio": false
+      }
+    },
+    {
+      "name": "输入类型 · 4K 视频",
+      "status": "NOT RUN",
+      "sample": null
+    },
+    {
+      "name": "输入类型 · 24FPS",
+      "status": "NOT RUN",
+      "sample": null
+    },
+    {
+      "name": "输入类型 · 30FPS",
+      "status": "PASS",
+      "sample": {
+        "path": "docs/测试用图视频/1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+        "width": 720,
+        "height": 888,
+        "fps": 30.0,
+        "frames": 98,
+        "duration": 3.27,
+        "has_audio": false
+      }
+    },
+    {
+      "name": "输入类型 · 60FPS",
+      "status": "NOT RUN",
+      "sample": null
+    },
+    {
+      "name": "输入类型 · 有音轨视频",
+      "status": "PASS",
+      "sample": {
+        "path": "docs/测试用图视频/IMG_0554.MP4",
+        "width": 512,
+        "height": 848,
+        "fps": 20.04,
+        "frames": 161,
+        "duration": 8.03,
+        "has_audio": true
+      }
+    },
+    {
+      "name": "输入类型 · 无音轨视频",
+      "status": "PASS",
+      "sample": {
+        "path": "docs/测试用图视频/1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+        "width": 720,
+        "height": 888,
+        "fps": 30.0,
+        "frames": 98,
+        "duration": 3.27,
+        "has_audio": false
+      }
+    },
+    {
+      "name": "逐帧检测与跨帧跟踪",
+      "status": "PASS",
+      "sampled": 13,
+      "face_counts": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5
+      ],
+      "people": 5
+    },
+    {
+      "name": "视频时序质评",
+      "status": "PASS",
+      "verdict": "retry",
+      "identity_min": 0.397,
+      "identity_avg": 0.423,
+      "identity_std": 0.015,
+      "flicker": 5.1,
+      "frames_checked": 13,
+      "reason": "样帧表情突变（变化 0.66）"
+    },
+    {
+      "name": "load_checked 回读断点",
+      "status": "PASS",
+      "detail": "segments=2"
+    },
+    {
+      "name": "load_checked 损坏 JSON 明确报错",
+      "status": "PASS",
+      "detail": "断点文件损坏（JSON 无法解析）：D:\\A\\HCSP\\.tmp\\stage5_state\\bad.task.json（Expecting property name enclosed in double quotes: line 1 column 2 (char 1)）"
+    },
+    {
+      "name": "load_checked 缺失文件明确报错",
+      "status": "PASS",
+      "detail": "断点文件不存在：D:\\A\\HCSP\\.tmp\\stage5_state\\nope.task.json"
+    },
+    {
+      "name": "matches 同输入同输出同参数",
+      "status": "PASS",
+      "detail": "True"
+    },
+    {
+      "name": "matches 输出路径变化 → 不复用",
+      "status": "PASS",
+      "detail": "False"
+    },
+    {
+      "name": "matches 参数变化 → 不复用",
+      "status": "PASS",
+      "detail": "False"
+    },
+    {
+      "name": "matches 素材指纹变化 → 不复用",
+      "status": "PASS",
+      "detail": "False"
+    },
+    {
+      "name": "is_resumable 处理中且有完成段",
+      "status": "PASS",
+      "detail": "True"
+    },
+    {
+      "name": "is_resumable 准备阶段不可续跑",
+      "status": "PASS",
+      "detail": "False"
+    },
+    {
+      "name": "is_resumable 无完成段不可续跑",
+      "status": "PASS",
+      "detail": "False"
+    },
+    {
+      "name": "validate_segment 真实分段可解码",
+      "status": "PASS",
+      "detail": "6 帧"
+    },
+    {
+      "name": "validate_segment 0 字节分段拒绝",
+      "status": "PASS",
+      "detail": "分段文件不存在或为空"
+    },
+    {
+      "name": "validate_segment 缺失分段拒绝",
+      "status": "PASS",
+      "detail": "分段文件不存在或为空"
+    },
+    {
+      "name": "validate_audio_video 真实成片音画一致",
+      "status": "PASS",
+      "detail": "音画时长一致：成片 6.00s，预期 6.00s"
+    },
+    {
+      "name": "validate_audio_video 空文件拒绝",
+      "status": "PASS",
+      "detail": "输出文件不存在或为空"
+    },
+    {
+      "name": "validate_output 真实成片可播放",
+      "status": "PASS",
+      "detail": "输出可播放，时长 6.00s"
+    },
+    {
+      "name": "validate_output 缺失成片拒绝",
+      "status": "PASS",
+      "detail": "输出文件不存在或为空"
+    },
+    {
+      "name": "validate_output 空成片拒绝",
+      "status": "PASS",
+      "detail": "输出文件不存在或为空"
+    },
+    {
+      "name": "端到端视频合成 · case_tiny",
+      "status": "PASS",
+      "error": "",
+      "output": "validation\\evidence\\stage5_video_synthesis_2026-12-24\\video_validation\\case_tiny\\final.mp4",
+      "validate_output": {
+        "ok": true,
+        "message": "输出可播放，时长 0.50s",
+        "info": {
+          "exists": true,
+          "video": true,
+          "duration": 0.5,
+          "frames": 0,
+          "has_audio": false,
+          "audio_seconds": 0.0,
+          "audio_seconds_diff": 0.0
+        }
+      },
+      "verify": {
+        "valid": true,
+        "duration": 0.5,
+        "fps": 10.0,
+        "width": 468,
+        "height": 596,
+        "frames": 5,
+        "has_audio": false,
+        "size": 33791
+      }
+    }
+  ],
+  "notes": [],
+  "input_matrix": {
+    "videos": [
+      {
+        "path": "docs/测试用图视频/1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+        "readable": true,
+        "width": 720,
+        "height": 888,
+        "fps": 30.0,
+        "frames": 98,
+        "duration": 3.27,
+        "has_audio": false,
+        "video": true,
+        "size": 223583
+      },
+      {
+        "path": "docs/测试用图视频/1718640724_An_YRqxNQOPVNYovnewlYra1BQrOruGWXT_BrULXwMmd2Yr8zqJBeykW12.mp4",
+        "readable": true,
+        "width": 716,
+        "height": 716,
+        "fps": 30.0,
+        "frames": 139,
+        "duration": 4.63,
+        "has_audio": false,
+        "video": true,
+        "size": 579797
+      },
+      {
+        "path": "docs/测试用图视频/IMG_0554.MP4",
+        "readable": true,
+        "width": 512,
+        "height": 848,
+        "fps": 20.04,
+        "frames": 161,
+        "duration": 8.03,
+        "has_audio": true,
+        "video": true,
+        "size": 1668654
+      },
+      {
+        "path": "Cache/demo/target_video.mp4",
+        "readable": true,
+        "width": 1280,
+        "height": 720,
+        "fps": 25.0,
+        "frames": 150,
+        "duration": 6.0,
+        "has_audio": false,
+        "video": true,
+        "size": 1858380
+      },
+      {
+        "path": "Cache/audio_test/src_with_audio.mp4",
+        "readable": true,
+        "width": 1280,
+        "height": 720,
+        "fps": 25.0,
+        "frames": 150,
+        "duration": 6.0,
+        "has_audio": true,
+        "video": true,
+        "size": 1914278
+      },
+      {
+        "path": "Cache/audio_test/muxed.mp4",
+        "readable": true,
+        "width": 1280,
+        "height": 720,
+        "fps": 25.0,
+        "frames": 149,
+        "duration": 5.96,
+        "has_audio": true,
+        "video": true,
+        "size": 1997374
+      },
+      {
+        "path": "Cache/analysis_test/speed1080.mp4",
+        "readable": true,
+        "width": 1920,
+        "height": 1080,
+        "fps": 25.0,
+        "frames": 30,
+        "duration": 1.2,
+        "has_audio": false,
+        "video": true,
+        "size": 293161
+      },
+      {
+        "path": "Cache/analysis_test/motion_event.mp4",
+        "readable": true,
+        "width": 960,
+        "height": 540,
+        "fps": 25.0,
+        "frames": 90,
+        "duration": 3.6,
+        "has_audio": false,
+        "video": true,
+        "size": 258491
+      },
+      {
+        "path": "Cache/analysis_test/mask_event.mp4",
+        "readable": true,
+        "width": 640,
+        "height": 360,
+        "fps": 25.0,
+        "frames": 60,
+        "duration": 2.4,
+        "has_audio": false,
+        "video": true,
+        "size": 129242
+      },
+      {
+        "path": "Cache/v621_test/tiny.mp4",
+        "readable": true,
+        "width": 468,
+        "height": 596,
+        "fps": 10.0,
+        "frames": 5,
+        "duration": 0.5,
+        "has_audio": false,
+        "video": true,
+        "size": 21035
+      }
+    ],
+    "categories": [
+      {
+        "category": "5 秒视频",
+        "status": "PASS",
+        "sample": {
+          "path": "docs/测试用图视频/1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+          "width": 720,
+          "height": 888,
+          "fps": 30.0,
+          "frames": 98,
+          "duration": 3.27,
+          "has_audio": false
+        }
+      },
+      {
+        "category": "30 秒视频",
+        "status": "NOT RUN",
+        "sample": null
+      },
+      {
+        "category": "1 分钟视频",
+        "status": "NOT RUN",
+        "sample": null
+      },
+      {
+        "category": "1080P 视频",
+        "status": "PASS",
+        "sample": {
+          "path": "Cache/analysis_test/speed1080.mp4",
+          "width": 1920,
+          "height": 1080,
+          "fps": 25.0,
+          "frames": 30,
+          "duration": 1.2,
+          "has_audio": false
+        }
+      },
+      {
+        "category": "4K 视频",
+        "status": "NOT RUN",
+        "sample": null
+      },
+      {
+        "category": "24FPS",
+        "status": "NOT RUN",
+        "sample": null
+      },
+      {
+        "category": "30FPS",
+        "status": "PASS",
+        "sample": {
+          "path": "docs/测试用图视频/1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+          "width": 720,
+          "height": 888,
+          "fps": 30.0,
+          "frames": 98,
+          "duration": 3.27,
+          "has_audio": false
+        }
+      },
+      {
+        "category": "60FPS",
+        "status": "NOT RUN",
+        "sample": null
+      },
+      {
+        "category": "有音轨视频",
+        "status": "PASS",
+        "sample": {
+          "path": "docs/测试用图视频/IMG_0554.MP4",
+          "width": 512,
+          "height": 848,
+          "fps": 20.04,
+          "frames": 161,
+          "duration": 8.03,
+          "has_audio": true
+        }
+      },
+      {
+        "category": "无音轨视频",
+        "status": "PASS",
+        "sample": {
+          "path": "docs/测试用图视频/1698581130_An_8JY6KUoYiWeFXzywwnoZiVCgsL6iPMe_GQ8CDHFEAIbzkyqzy.mp4",
+          "width": 720,
+          "height": 888,
+          "fps": 30.0,
+          "frames": 98,
+          "duration": 3.27,
+          "has_audio": false
+        }
+      }
+    ]
+  },
+  "tracking": {
+    "video": "Cache/demo/target_video.mp4",
+    "sampled": 13,
+    "face_counts": [
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5,
+      5
+    ],
+    "track": {
+      "people": [
+        {
+          "track_id": 1,
+          "frames": 13,
+          "from": 0,
+          "to": 12,
+          "center": [
+            640.7,
+            267.4
+          ]
+        },
+        {
+          "track_id": 2,
+          "frames": 13,
+          "from": 0,
+          "to": 12,
+          "center": [
+            205.7,
+            227.6
+          ]
+        },
+        {
+          "track_id": 3,
+          "frames": 13,
+          "from": 0,
+          "to": 12,
+          "center": [
+            395.1,
+            334.3
+          ]
+        },
+        {
+          "track_id": 4,
+          "frames": 13,
+          "from": 0,
+          "to": 12,
+          "center": [
+            1100.3,
+            268.3
+          ]
+        },
+        {
+          "track_id": 5,
+          "frames": 13,
+          "from": 0,
+          "to": 12,
+          "center": [
+            876.5,
+            307.3
+          ]
+        }
+      ],
+      "count": 5
+    },
+    "sequence": {
+      "identity_best": 0.458,
+      "identity_min": 0.397,
+      "identity_avg": 0.423,
+      "quality_report": {
+        "version": "7.0",
+        "overall": 0.795,
+        "overall_100": 80,
+        "grade": "B",
+        "verdict": "retry",
+        "scores": {
+          "identity": 0.426,
+          "structure": 1.0,
+          "pose": 0.993,
+          "edge": 1.0,
+          "occlusion": 1.0,
+          "sharpness": 0.629,
+          "color": 1.0
+        },
+        "scores_100": {
+          "identity": 43,
+          "structure": 100,
+          "pose": 99,
+          "edge": 100,
+          "occlusion": 100,
+          "sharpness": 63,
+          "color": 100
+        },
+        "dimension_labels": {
+          "identity": "身份一致性",
+          "structure": "五官结构",
+          "pose": "人脸姿态",
+          "edge": "边缘融合",
+          "occlusion": "遮挡情况",
+          "sharpness": "图像清晰度",
+          "color": "颜色一致性",
+          "restore": "修复失真"
+        },
+        "weights": {
+          "identity": 0.26,
+          "structure": 0.14,
+          "pose": 0.1,
+          "edge": 0.14,
+          "occlusion": 0.1,
+          "sharpness": 0.12,
+          "color": 0.09
+        },
+        "defects": [
+          "identity",
+          "restore"
+        ],
+        "defect_labels": [
+          "身份一致性",
+          "修复失真"
+        ],
+        "missing_metrics": [
+          "restore"
+        ],
+        "metric_coverage": 0.875,
+        "min_metric_coverage": 0.6,
+        "suggestions": [
+          "身份相似度偏低：可提高像素增强或修复强度，或换用更清晰的来源照片；侧脸/遮挡时属于正常波动",
+          "restore 指标缺失，无法验证该维度质量"
+        ],
+        "reason": "身份相似度偏低：可提高像素增强或修复强度，或换用更清晰的来源照片；侧脸/遮挡时属于正常波动",
+        "strong_identity_loss": false,
+        "gate_results": {
+          "identity": {
+            "metric": "identity",
+            "available": true,
+            "passed": false,
+            "defect": "identity",
+            "reason": "身份相似度 0.423 < 阈值 0.450"
+          },
+          "occlusion": {
+            "metric": "occlusion_ratio",
+            "available": true,
+            "passed": true,
+            "defect": "occlusion",
+            "reason": ""
+          },
+          "misalignment": {
+            "metric": "pose_score",
+            "available": true,
+            "passed": false,
+            "defect": "pose",
+            "reason": "姿态分数 0.993 > 阈值 0.400"
+          }
+        },
+        "gate_failures": [
+          "identity",
+          "pose"
+        ],
+        "metrics": {
+          "faces": 13,
+          "identity": 0.4227,
+          "threshold": 0.45,
+          "pose_score": 0.007,
+          "occlusion_ratio": 0.0,
+          "sharpness": 71.1385,
+          "color_step": 0.0399,
+          "edge_stop": 0.0,
+          "blended_ratio": 0.0,
+          "expression_valid": true,
+          "face_size": 90.4539
+        },
+        "threshold": 0.45
+      },
+      "quality_overall": 0.795,
+      "quality_grade": "B",
+      "quality_scores": {
+        "identity": 0.426,
+        "structure": 1.0,
+        "pose": 0.993,
+        "edge": 1.0,
+        "occlusion": 1.0,
+        "sharpness": 0.629,
+        "color": 1.0
+      },
+      "identity_std": 0.015,
+      "sharpness": 71.1,
+      "flicker": 5.1,
+      "frames_checked": 13,
+      "per_frame": [
+        {
+          "identity": 0.41,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.079；身份相似度 0.410 低于阈值 0.45",
+          "sharpness": 78.3,
+          "seam_index": 1.53,
+          "color_step": 0.001,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.0
+        },
+        {
+          "identity": 0.421,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.073；身份相似度 0.421 低于阈值 0.45",
+          "sharpness": 77.2,
+          "seam_index": 0.99,
+          "color_step": 0.041,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.461
+        },
+        {
+          "identity": 0.422,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.064；身份相似度 0.422 低于阈值 0.45",
+          "sharpness": 74.1,
+          "seam_index": 1.16,
+          "color_step": 0.036,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.096
+        },
+        {
+          "identity": 0.426,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.065；身份相似度 0.426 低于阈值 0.45",
+          "sharpness": 72.7,
+          "seam_index": 1.23,
+          "color_step": 0.032,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.033
+        },
+        {
+          "identity": 0.416,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.094；身份相似度 0.416 低于阈值 0.45",
+          "sharpness": 71.4,
+          "seam_index": 1.02,
+          "color_step": 0.042,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.138
+        },
+        {
+          "identity": 0.458,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "质量达标",
+          "sharpness": 73.2,
+          "seam_index": 0.98,
+          "color_step": 0.039,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.035
+        },
+        {
+          "identity": 0.397,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.106；身份相似度 0.397 低于阈值 0.45",
+          "sharpness": 72.4,
+          "seam_index": 1.01,
+          "color_step": 0.044,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.656
+        },
+        {
+          "identity": 0.41,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.099；身份相似度 0.410 低于阈值 0.45",
+          "sharpness": 68.9,
+          "seam_index": 1.0,
+          "color_step": 0.044,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.097
+        },
+        {
+          "identity": 0.44,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.088；身份相似度 0.440 低于阈值 0.45",
+          "sharpness": 67.0,
+          "seam_index": 1.05,
+          "color_step": 0.048,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.094
+        },
+        {
+          "identity": 0.408,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.082；身份相似度 0.408 低于阈值 0.45",
+          "sharpness": 65.6,
+          "seam_index": 1.06,
+          "color_step": 0.05,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.218
+        },
+        {
+          "identity": 0.429,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.088；身份相似度 0.429 低于阈值 0.45",
+          "sharpness": 68.1,
+          "seam_index": 1.0,
+          "color_step": 0.047,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.149
+        },
+        {
+          "identity": 0.436,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.057；身份相似度 0.436 低于阈值 0.45",
+          "sharpness": 68.3,
+          "seam_index": 1.0,
+          "color_step": 0.047,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.053
+        },
+        {
+          "identity": 0.422,
+          "verdict": "pass",
+          "defect": "",
+          "reason": "疑似身份丢失：五点对齐残差 0.075；身份相似度 0.422 低于阈值 0.45",
+          "sharpness": 67.6,
+          "seam_index": 1.04,
+          "color_step": 0.048,
+          "blended_ratio": 0.0,
+          "occlusion_ratio": 0.0,
+          "occlusion_types": [],
+          "occlusion_boxes": [],
+          "expression_change": 0.34
+        }
+      ],
+      "worst_index": 6,
+      "seam_index": 1.53,
+      "occlusion_ratio": 0.0,
+      "occlusion_types": [],
+      "occlusion_frames": [],
+      "expression_consistency": 0.802,
+      "expression_worst_change": 0.656,
+      "expression_worst_index": 6,
+      "expression_jump_frames": [
+        1,
+        6
+      ],
+      "verdict": "retry",
+      "defect": "expression",
+      "reason": "样帧表情突变（变化 0.66）",
+      "threshold": 0.45
+    },
+    "frames": [
+      0,
+      12,
+      24,
+      36,
+      48,
+      60,
+      72,
+      84,
+      96,
+      108,
+      120,
+      132,
+      144
+    ]
+  },
+  "state_machine": {
+    "checks": [
+      {
+        "name": "load_checked 回读断点",
+        "ok": true,
+        "detail": "segments=2"
+      },
+      {
+        "name": "load_checked 损坏 JSON 明确报错",
+        "ok": true,
+        "detail": "断点文件损坏（JSON 无法解析）：D:\\A\\HCSP\\.tmp\\stage5_state\\bad.task.json（Expecting property name enclosed in double quotes: line 1 column 2 (char 1)）"
+      },
+      {
+        "name": "load_checked 缺失文件明确报错",
+        "ok": true,
+        "detail": "断点文件不存在：D:\\A\\HCSP\\.tmp\\stage5_state\\nope.task.json"
+      },
+      {
+        "name": "matches 同输入同输出同参数",
+        "ok": true,
+        "detail": "True"
+      },
+      {
+        "name": "matches 输出路径变化 → 不复用",
+        "ok": true,
+        "detail": "False"
+      },
+      {
+        "name": "matches 参数变化 → 不复用",
+        "ok": true,
+        "detail": "False"
+      },
+      {
+        "name": "matches 素材指纹变化 → 不复用",
+        "ok": true,
+        "detail": "False"
+      },
+      {
+        "name": "is_resumable 处理中且有完成段",
+        "ok": true,
+        "detail": "True"
+      },
+      {
+        "name": "is_resumable 准备阶段不可续跑",
+        "ok": true,
+        "detail": "False"
+      },
+      {
+        "name": "is_resumable 无完成段不可续跑",
+        "ok": true,
+        "detail": "False"
+      },
+      {
+        "name": "validate_segment 真实分段可解码",
+        "ok": true,
+        "detail": "6 帧"
+      },
+      {
+        "name": "validate_segment 0 字节分段拒绝",
+        "ok": true,
+        "detail": "分段文件不存在或为空"
+      },
+      {
+        "name": "validate_segment 缺失分段拒绝",
+        "ok": true,
+        "detail": "分段文件不存在或为空"
+      },
+      {
+        "name": "validate_audio_video 真实成片音画一致",
+        "ok": true,
+        "detail": "音画时长一致：成片 6.00s，预期 6.00s",
+        "info": {
+          "expect_seconds": 6.0,
+          "duration": 6.0,
+          "audio_seconds": 6.0,
+          "audio_seconds_diff": 0.0,
+          "has_audio": true
+        }
+      },
+      {
+        "name": "validate_audio_video 空文件拒绝",
+        "ok": true,
+        "detail": "输出文件不存在或为空"
+      },
+      {
+        "name": "validate_output 真实成片可播放",
+        "ok": true,
+        "detail": "输出可播放，时长 6.00s",
+        "info": {
+          "exists": true,
+          "video": true,
+          "duration": 6.0,
+          "frames": 150,
+          "has_audio": true,
+          "audio_seconds": 0.0,
+          "audio_seconds_diff": 0.0
+        }
+      },
+      {
+        "name": "validate_output 缺失成片拒绝",
+        "ok": true,
+        "detail": "输出文件不存在或为空"
+      },
+      {
+        "name": "validate_output 空成片拒绝",
+        "ok": true,
+        "detail": "输出文件不存在或为空"
+      }
+    ]
+  }
+}

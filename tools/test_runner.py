@@ -63,15 +63,16 @@ class Entry:
     inputs: str = ""                  # 输入数据
     expected: str = ""                # 预期结果
     retry_timeout: bool = False       # 超时后是否用更长超时再试一次
+    args: tuple[str, ...] = ()        # 传给脚本的命令行参数
 
 
 def _e(name: str, target: str, kind: str, suites, requires=(), timeout=300, note="",
        tier: int = 1, objective: str = "", inputs: str = "", expected: str = "",
-       retry_timeout: bool = False):
+       retry_timeout: bool = False, args=()):
     return Entry(name=name, target=target, kind=kind, suites=tuple(suites),
                  requires=tuple(requires), timeout=timeout, note=note, tier=int(tier),
                  objective=objective, inputs=inputs, expected=expected,
-                 retry_timeout=bool(retry_timeout))
+                 retry_timeout=bool(retry_timeout), args=tuple(args))
 
 
 #: 测试清单（新增测试只需在这里登记）
@@ -122,7 +123,7 @@ ENTRIES: list[Entry] = [
        objective="验证 project.json 与场景 json 损坏时从写前备份恢复，备份也坏时明确报错不跳过",
        inputs="临时目录新建项目并保存两次生成 .bak，手工写坏主文件",
        expected="所有断言通过（4 用例）"),
-    _e("test_phase_e_cloudgen", "tests.integration.test_phase_e_cloudgen", "unittest",
+    _e("test_phase_e_cloudgen", "tools.tests.test_phase_e_cloudgen", "unittest",
        ["unit", "ai"], note="Phase E：云端视频生成托管链路与生成式边界",
        objective="验证提交/轮询/临时故障重试/下载/超时/失败与本地生成式不可用边界",
        inputs="mock image_ai._open_json 与 _download_bytes，临时 HCSP_HOME 沙箱",
@@ -132,7 +133,7 @@ ENTRIES: list[Entry] = [
        objective="验证镜头表重建/保真、镜头级独立需求与参数、返工历史、评分统计与拆分",
        inputs="内存构造的分段表与镜头表 JSON",
        expected="所有断言通过（12 用例）"),
-    _e("test_task_manager", "tests.unit.test_task_manager", "unittest",
+    _e("test_task_manager", "tools.tests.test_task_manager", "unittest",
        ["unit"], note="统一任务状态与队列",
        objective="验证统一状态、优先级、暂停/恢复/取消、耗时与历史记录持久化",
        inputs="临时状态文件 + 假 worker（QTimer 延迟完成）",
@@ -184,8 +185,8 @@ ENTRIES: list[Entry] = [
     _e("selftest_ai_presets", "tools/selftest_ai_presets.py", "script", ["unit", "ai"]),
     _e("selftest_report", "tools/selftest_report.py", "script", ["unit"],
        requires=("models", "demo", "memory")),
-    _e("selftest_diagnose", "tools/selftest_diagnose.py", "script", ["unit"]),
-    _e("selftest_hardware", "tools/selftest_hardware.py", "script", ["unit"]),
+    _e("selftest_diagnose", "tools/diagnostics/environment/selftest_diagnose.py", "script", ["unit"]),
+    _e("selftest_hardware", "tools/diagnostics/hardware/selftest_hardware.py", "script", ["unit"]),
     _e("selftest_quality", "tools/selftest_quality.py", "script", ["unit"],
        requires=("models", "memory"),
        objective="验证质量评估（需要真实模型与素材）",
@@ -198,7 +199,7 @@ ENTRIES: list[Entry] = [
        objective="验证优化路径（嵌入复用、质评、分片策略、峰值内存可读等）",
        inputs="构造的统计/分段/素材参数",
        expected="28 项检查全部通过"),
-    _e("selftest_backend", "tools/selftest_backend.py", "script", ["unit"],
+    _e("selftest_backend", "tools/diagnostics/backend/selftest_backend.py", "script", ["unit"],
        requires=("models",),
        objective="验证推理后端可用性（需要 arcface 等随包模型）",
        inputs="随包模型目录",
@@ -210,14 +211,14 @@ ENTRIES: list[Entry] = [
        objective="验证视频换脸 + 音轨合并（需要真实模型与演示素材）",
        inputs="演示视频 + 随包模型",
        expected="音轨保留且成片校验通过"),
-    _e("selftest_performance_monitor", "tools/selftest_performance_monitor.py",
+    _e("selftest_performance_monitor", "tools/diagnostics/performance/selftest_performance_monitor.py",
        "script", ["unit"]),
     _e("selftest_model_hotswap", "tools/selftest_model_hotswap.py", "script", ["unit"],
        requires=("models", "memory"),
        objective="验证模型热更换/回滚（需要随包模型）",
        inputs="Models/ 下的模型版本",
        expected="热更换与回滚流程通过"),
-    _e("selftest_degradation", "tools/selftest_degradation.py", "script",
+    _e("selftest_degradation", "tools/diagnostics/models/selftest_degradation.py", "script",
        ["unit"], requires=("models", "memory")),
     _e("selftest_session_lifecycle", "tools/selftest_session_lifecycle.py",
        "script", ["unit"], requires=("models", "memory")),
@@ -251,7 +252,7 @@ ENTRIES: list[Entry] = [
     _e("selftest_analysis", "tools/selftest_analysis.py", "script", ["ai"],
        requires=("models", "memory")),
     # ---- 界面 / 集成（离屏 Qt）----
-    _e("smoke_test", "tools/smoke_test.py", "script", ["integration"],
+    _e("smoke_test", "tools/diagnostics/environment/smoke_test.py", "script", ["integration"],
        requires=("models", "project"),
        objective="端到端冒烟：项目加载 → 场景切换 → 人物选择 → 预览 → 视频/图片导出",
        inputs="本地已保存的 5 人合影/视频项目 + 随包模型",
@@ -262,7 +263,7 @@ ENTRIES: list[Entry] = [
     _e("selftest_ui_layout_v2", "tools/selftest_ui_layout_v2.py", "script",
        ["integration"]),
     # ---- 回归（历史验收脚本）----
-    _e("verify_v601", "tools/verification/_verify_v601.py", "script",
+    _e("verify_v601", "tools/verification/legacy/v6/_verify_v601.py", "script",
        ["regression", "integration"], note="v6.0.1 验收 29 项",
        requires=("models",),
        objective="v6.0.1 界面/交互验收 29 项（含确认合成按钮需换脸引擎就绪）",
@@ -278,7 +279,7 @@ ENTRIES: list[Entry] = [
        inputs="离屏界面 + 模拟 API 响应（需要 Windows 平台）",
        expected="24/24 通过"),
     _e("selftest_v625", "tools/selftest_v625.py", "script", ["regression"]),
-    _e("verify_ai_workbench", "tools/verification/_verify_ai_workbench.py", "script",
+    _e("verify_ai_workbench", "tools/verification/current/_verify_ai_workbench.py", "script",
        ["regression"], requires=("models", "memory")),
     # ---- 需要真实环境（默认记为 not_run，不伪称通过）----
     _e("selftest_vcam", "tools/selftest_vcam.py", "script", ["integration"],
@@ -290,7 +291,9 @@ ENTRIES: list[Entry] = [
     _e("selftest_realtime_tracking", "tools/selftest_realtime_tracking.py", "script",
        ["regression"], requires=("models", "memory"), timeout=420),
     _e("selftest_ort_perf", "tools/selftest_ort_perf.py", "script", ["regression"],
-       requires=("models", "memory"), timeout=600),
+       requires=("models", "memory"), timeout=600,
+       note="默认只做后端会话创建/真实推理冒烟；与已发布基线的时延回归对比需在受控基准机执行（阶段10，去掉 --no-compare）",
+       args=("--no-compare",)),
     _e("selftest_perf_p0", "tools/selftest_perf_p0.py", "script", ["regression"],
        requires=("models", "memory"), timeout=600),
     _e("selftest_vram", "tools/selftest_vram.py", "script", ["regression"],
@@ -447,7 +450,7 @@ def _env() -> dict:
 def _cmd(entry: Entry) -> list[str]:
     if entry.kind == "unittest":
         return [sys.executable, "-m", "unittest", entry.target]
-    return [sys.executable, entry.target]
+    return [sys.executable, entry.target, *entry.args]
 
 
 def entry_tier(entry: Entry) -> int:

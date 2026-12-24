@@ -1,0 +1,632 @@
+{
+  "stage": "stage4_image",
+  "items": [
+    {
+      "name": "导入矩阵",
+      "status": "PASS",
+      "decoded_ok": 10,
+      "total": 13,
+      "rejected": [
+        "损坏图(随机字节)",
+        "空文件 0 字节",
+        "缺失路径"
+      ]
+    },
+    {
+      "name": "来源人脸检测",
+      "status": "PASS",
+      "count": 1,
+      "size": [
+        1200,
+        1600
+      ],
+      "faces": [
+        {
+          "box": [
+            384.2,
+            256.5,
+            355.6,
+            482.0
+          ],
+          "score": 0.941
+        }
+      ]
+    },
+    {
+      "name": "身份特征提取",
+      "status": "PASS",
+      "box": [
+        384.2445373535156,
+        256.4764595031738,
+        355.61717987060547,
+        482.0051956176758
+      ],
+      "sharpness": 140.2,
+      "face_ratio": 0.089,
+      "frontal": 0.457,
+      "tips": [],
+      "suitable": true
+    },
+    {
+      "name": "目标多人脸检测",
+      "status": "PASS",
+      "count": 5,
+      "faces": [
+        {
+          "box": [
+            743.7,
+            269.4,
+            118.2,
+            159.7
+          ],
+          "score": 0.932,
+          "area": 18877.6
+        },
+        {
+          "box": [
+            262.9,
+            233.1,
+            110.4,
+            141.2
+          ],
+          "score": 0.943,
+          "area": 15584.0
+        },
+        {
+          "box": [
+            1252.8,
+            286.4,
+            108.4,
+            125.2
+          ],
+          "score": 0.935,
+          "area": 13571.3
+        },
+        {
+          "box": [
+            478.9,
+            355.7,
+            103.0,
+            131.6
+          ],
+          "score": 0.944,
+          "area": 13558.9
+        },
+        {
+          "box": [
+            1010.7,
+            323.2,
+            100.8,
+            133.9
+          ],
+          "score": 0.945,
+          "area": 13495.9
+        }
+      ]
+    },
+    {
+      "name": "只换最大脸选择",
+      "status": "PASS",
+      "largest_box": [
+        743.7,
+        269.4,
+        118.2,
+        159.7
+      ],
+      "largest_score": 0.932
+    },
+    {
+      "name": "InSwapper 全员替换",
+      "status": "PASS",
+      "faces": 5,
+      "seconds": 14.17
+    },
+    {
+      "name": "融合(颜色匹配+羽化)",
+      "status": "PASS",
+      "faces": 5,
+      "boxes": [
+        [
+          744,
+          269,
+          118,
+          160
+        ],
+        [
+          263,
+          233,
+          110,
+          141
+        ],
+        [
+          1253,
+          286,
+          108,
+          125
+        ],
+        [
+          479,
+          356,
+          103,
+          132
+        ],
+        [
+          1011,
+          323,
+          101,
+          134
+        ]
+      ],
+      "illumination": {
+        "applied": false,
+        "reason": "candidate_worsened_delta_e",
+        "pixels": 8375,
+        "strength": 1.0,
+        "skin_stats": true,
+        "delta_e_before": 3.17,
+        "delta_e_after": 3.17,
+        "delta_e_gain": 0.0,
+        "candidate_delta_e_after": 3.65,
+        "luminance_gain": 0.991,
+        "luminance_offset": 0.12,
+        "shadow_gain": 1.076,
+        "highlight_gain": 1.379
+      }
+    },
+    {
+      "name": "可选人脸修复",
+      "status": "PASS",
+      "faces": 5,
+      "fallback": 0,
+      "note": ""
+    },
+    {
+      "name": "六维质量评估",
+      "status": "PASS",
+      "verdict": "pass",
+      "defect": "",
+      "identity_best": 0.752,
+      "identity_avg": 0.66,
+      "sharpness": 126.8,
+      "seam_index": 1.86,
+      "color_step": 0.0,
+      "blended_ratio": 0.186,
+      "edge_stop": 0.853,
+      "occlusion_ratio": 0.0,
+      "color_delta_e": 5.72,
+      "color_score": 0.78,
+      "quality_grade": "A",
+      "quality_scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 0.5,
+        "occlusion": 1.0,
+        "sharpness": 0.839,
+        "color": 0.762
+      },
+      "reason": "质量达标"
+    },
+    {
+      "name": "只换最大脸合成",
+      "status": "PASS",
+      "faces": 1,
+      "seconds": 3.791
+    },
+    {
+      "name": "失败处理-正确拒绝",
+      "status": "PASS",
+      "cases": [
+        {
+          "name": "无来源脸",
+          "raised": true,
+          "type": "EngineError",
+          "message": "swap_faces: 来源照片里没有找到可用的人脸"
+        },
+        {
+          "name": "来源文件缺失",
+          "raised": true,
+          "type": "ValueError",
+          "message": "无法读取来源图片：D:\\A\\HCSP\\.tmp\\stage4_work\\nope_src.jpg"
+        },
+        {
+          "name": "来源损坏",
+          "raised": true,
+          "type": "ValueError",
+          "message": "无法读取来源图片：D:\\A\\HCSP\\.tmp\\stage4_work\\case_corrupt.jpg"
+        },
+        {
+          "name": "无目标脸",
+          "raised": false,
+          "faces": 0,
+          "result": "服务层返回未替换图 faces=0；作业层 jobs.py:183 对 n<=0 抛错拒绝"
+        },
+        {
+          "name": "目标文件缺失",
+          "raised": true,
+          "type": "ValueError",
+          "message": "无法读取目标图片：D:\\A\\HCSP\\.tmp\\stage4_work\\nope_tgt.jpg"
+        }
+      ],
+      "prior_artifact_intact": true,
+      "note": "服务层无目标脸返回 faces=0；作业层 _run_image 守卫 n<=0 拒绝"
+    }
+  ],
+  "notes": [],
+  "import_matrix": {
+    "total": 13,
+    "decoded_ok": 10,
+    "cases": [
+      {
+        "name": "JPG",
+        "path": ".tmp\\stage4_work\\case_a.jpg",
+        "expect": "可解码识别",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_a.jpg",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "JPEG(.jpeg)",
+        "path": ".tmp\\stage4_work\\case_b.jpeg",
+        "expect": "可解码识别",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_b.jpeg",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "PNG RGB",
+        "path": ".tmp\\stage4_work\\case_c.png",
+        "expect": "可解码识别",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_c.png",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "WEBP",
+        "path": ".tmp\\stage4_work\\case_d.webp",
+        "expect": "可解码识别",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_d.webp",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "BMP",
+        "path": ".tmp\\stage4_work\\case_e.bmp",
+        "expect": "可解码识别",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_e.bmp",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "中文文件名+空格",
+        "path": ".tmp\\stage4_work\\来源 照片 中文.jpg",
+        "expect": "中文/空格路径可解码",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\来源 照片 中文.jpg",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "空格目录+中文文件",
+        "path": ".tmp\\stage4_work\\out 目录\\图片 空格.png",
+        "expect": "目录/文件名含空格可解码",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\out 目录\\图片 空格.png",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "透明 PNG(RGBA)",
+        "path": ".tmp\\stage4_work\\case_transparent.png",
+        "expect": "保留 4 通道并解码",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            4
+          ],
+          "channels": 4
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_transparent.png",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "超大图 4000x3000",
+        "path": ".tmp\\stage4_work\\case_oversized.jpg",
+        "expect": "可解码，记录尺寸",
+        "verify": {
+          "ok": true,
+          "reason": "4000×3000",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            3000,
+            4000,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_oversized.jpg",
+          "width": 4000,
+          "height": 3000,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": ""
+      },
+      {
+        "name": "损坏图(随机字节)",
+        "path": ".tmp\\stage4_work\\case_corrupt.jpg",
+        "expect": "拒绝并提示格式错误",
+        "verify": {
+          "ok": false,
+          "reason": "图片无法解码（格式错误或文件损坏）：D:\\A\\HCSP\\.tmp\\stage4_work\\case_corrupt.jpg",
+          "kind": "format"
+        },
+        "decode": {
+          "ok": false
+        },
+        "probe": null,
+        "note": ""
+      },
+      {
+        "name": "空文件 0 字节",
+        "path": ".tmp\\stage4_work\\case_empty.jpg",
+        "expect": "拒绝并提示为空",
+        "verify": {
+          "ok": false,
+          "reason": "文件为空（0 字节）：D:\\A\\HCSP\\.tmp\\stage4_work\\case_empty.jpg",
+          "kind": "empty"
+        },
+        "decode": {
+          "ok": false
+        },
+        "probe": null,
+        "note": ""
+      },
+      {
+        "name": "缺失路径",
+        "path": ".tmp\\stage4_work\\case_missing.jpg",
+        "expect": "拒绝并提示不存在",
+        "verify": {
+          "ok": false,
+          "reason": "路径不存在：D:\\A\\HCSP\\.tmp\\stage4_work\\case_missing.jpg",
+          "kind": "missing"
+        },
+        "decode": {
+          "ok": false
+        },
+        "probe": null,
+        "note": ""
+      },
+      {
+        "name": "EXIF 方向=6 注入",
+        "path": ".tmp\\stage4_work\\case_exif_rot6.jpg",
+        "expect": "应被识别方向（核验是否被转正）",
+        "verify": {
+          "ok": true,
+          "reason": "1024×1024",
+          "kind": "ok"
+        },
+        "decode": {
+          "ok": true,
+          "shape": [
+            1024,
+            1024,
+            3
+          ],
+          "channels": 3
+        },
+        "probe": {
+          "kind": "image",
+          "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_exif_rot6.jpg",
+          "width": 1024,
+          "height": 1024,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "note": "OpenCV imdecode 默认忽略 EXIF 方向；当前解码层不主动转正"
+      }
+    ]
+  },
+  "failure_cases": {
+    "cases": [
+      {
+        "name": "无来源脸",
+        "raised": true,
+        "type": "EngineError",
+        "message": "swap_faces: 来源照片里没有找到可用的人脸"
+      },
+      {
+        "name": "来源文件缺失",
+        "raised": true,
+        "type": "ValueError",
+        "message": "无法读取来源图片：D:\\A\\HCSP\\.tmp\\stage4_work\\nope_src.jpg"
+      },
+      {
+        "name": "来源损坏",
+        "raised": true,
+        "type": "ValueError",
+        "message": "无法读取来源图片：D:\\A\\HCSP\\.tmp\\stage4_work\\case_corrupt.jpg"
+      },
+      {
+        "name": "无目标脸",
+        "raised": false,
+        "faces": 0,
+        "result": "服务层返回未替换图 faces=0；作业层 jobs.py:183 对 n<=0 抛错拒绝"
+      },
+      {
+        "name": "目标文件缺失",
+        "raised": true,
+        "type": "ValueError",
+        "message": "无法读取目标图片：D:\\A\\HCSP\\.tmp\\stage4_work\\nope_tgt.jpg"
+      }
+    ],
+    "prior_artifact_intact": true
+  }
+}

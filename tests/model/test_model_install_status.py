@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -62,11 +63,16 @@ class TestModelInstallStatus(unittest.TestCase):
         self.assertFalse(item.required)
     
     def test_is_installed_all_false_when_no_files(self):
-        """测试当没有模型文件时，is_installed 返回 False。"""
-        for item in models.MODEL_ITEMS:
-            with self.subTest(model=item.key):
-                self.assertFalse(models.is_installed(item),
-                    f"{item.key} should not be installed when file missing")
+        """测试当模型文件缺失时，is_installed 返回 False（未知 key + 不存在的临时路径）。"""
+        tmp = Path(tempfile.mkdtemp(prefix="hcsp_missing_model_"))
+        for key in ("absent_yunet", "absent_arcface", "absent_inswapper", "absent_gfpgan"):
+            missing = models.ModelItem(
+                key=key, name="缺失占位", desc="",
+                path=tmp / f"{key}_absent.onnx", expect=1_000_000, required=True,
+                url="")
+            with self.subTest(model=key):
+                self.assertFalse(models.is_installed(missing),
+                    f"{key} should not be installed when file missing")
     
     def test_inventory_consistent_with_is_installed(self):
         """测试 inventory 的 ready 状态与 is_installed 一致。"""
@@ -109,9 +115,9 @@ class TestModelInstallStatus(unittest.TestCase):
         status = eng.status
         # 基本检查：引擎应该能够创建
         self.assertIsNotNone(status)
-        self.assertHasAttr(status, 'swap_ready')
-        self.assertHasAttr(status, 'reason')
-        self.assertHasAttr(status, 'detail')
+        self.assertTrue(hasattr(status, 'swap_ready'))
+        self.assertTrue(hasattr(status, 'reason'))
+        self.assertTrue(hasattr(status, 'detail'))
     
     def test_model_manager_describe_consistency(self):
         """测试 ModelManager.describe 与 models.is_installed 一致。"""

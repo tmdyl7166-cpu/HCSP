@@ -136,11 +136,12 @@ def main() -> int:
           and any("基础分析 AI（llama.cpp）" == t for t in st_texts))
 
     dlg = ActivationDialog(win)
-    check("授权窗有一键粘贴（固定码 + 动态码）",
-          dlg.paste_code_btn.text() == "粘贴" and dlg.paste_totp_btn.text() == "粘贴")
-    dlg._format_activation_code("abcdef1234567890abcd")
-    check("固定激活码自动按 4 位分节",
-          dlg.code_edit.text() == "ABCD-EF12-3456-7890-ABCD", dlg.code_edit.text())
+    # 当前授权窗为「许可证文件导入 + TOTP 临时进入」两条路径；旧固定码文本框已随
+    # 许可证导入改造移除（固定码摘要校验由后端 licensing 探针覆盖，见 stage3 证据）。
+    check("授权窗包含许可证导入控件",
+          hasattr(dlg, "license_path_edit") and hasattr(dlg, "import_btn"))
+    check("授权窗动态码一键粘贴可用",
+          hasattr(dlg, "paste_totp_btn") and dlg.paste_totp_btn.text() == "粘贴")
     check("动态码 30 秒进度条就绪",
           dlg.totp_bar.maximum() == 30 and dlg.totp_countdown.text().startswith("剩余"))
     QApplication.clipboard().setText("  12 34 56  ")

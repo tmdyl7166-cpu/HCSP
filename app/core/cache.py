@@ -36,6 +36,10 @@ def referenced_paths() -> set[str]:
     try:
         file_iter = iter(files)
         for f in file_iter:
+            if not f.exists():
+                # 尚未落盘的任务状态视为“没有持久化引用”，不是无法核验；
+                # 新装机/刚清理时 task_state.json 可能还没生成。
+                continue
             try:
                 data = json.loads(f.read_text("utf-8"))
             except Exception as exc:

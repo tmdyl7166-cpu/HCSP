@@ -71,11 +71,16 @@ class LicensingContractTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
-        self._patcher = patch.object(licensing, "LICENSE_FILE", self.tmp / "license.json")
-        self._patcher.start()
+        self._patches = [
+            patch.object(licensing, "LICENSE_FILE", self.tmp / "license.json"),
+            patch.object(licensing, "SETTINGS_DIR", self.tmp),
+        ]
+        for patcher in self._patches:
+            patcher.start()
 
     def tearDown(self) -> None:
-        self._patcher.stop()
+        for patcher in self._patches:
+            patcher.stop()
         self._tmp.cleanup()
 
     def test_no_license_file(self) -> None:
@@ -97,10 +102,11 @@ class LicensingContractTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("缺少", msg)
 
-    def test_valid_payload_accepted(self) -> None:
+    def test_hmac_legacy_payload_rejected(self) -> None:
+        """历史 HMAC/裸签格式不得绕过新的 Ed25519 授权链路。"""
         payload = {
             "format_version": "1.0",
-            "v": "6.3.0",
+            "v": "7.0.0",
             "product": "HCSP",
             "machine": "TEST-MACHINE",
             "code_id": "abc123",
@@ -111,7 +117,8 @@ class LicensingContractTest(unittest.TestCase):
         (self.tmp / "license.json").write_text(
             json.dumps(payload), encoding="utf-8")
         ok, msg = licensing.license_status()
-        self.assertTrue(ok, msg)
+        self.assertFalse(ok, msg)
+        self.assertIn("算法", msg)
 
     def test_license_status_at_any_path(self) -> None:
         path = self.tmp / "custom.json"

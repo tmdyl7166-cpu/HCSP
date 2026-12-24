@@ -65,7 +65,9 @@
 | [development/V6.3.1_CHANGELOG.md](development/V6.3.1_CHANGELOG.md) | v6.3.1 变更记录 |
 | [operations/OPERATION_LOG.md](operations/OPERATION_LOG.md) | 追加式操作记录（OP 编号，含验证与回滚） |
 | [operations/RUNTIME_DATA_DIRS.md](operations/RUNTIME_DATA_DIRS.md) | 运行数据目录统一说明（Projects/Outputs/Cache/Logs/Backups/Settings + 路径解析规则） |
-| [operations/PROJECT_STATUS.md](operations/PROJECT_STATUS.md) | 项目执行状态卡（由根目录下沉） |
+| [operations/PROJECT_STATUS.md](operations/PROJECT_STATUS.md) | 项目执行状态卡（整体状态快照） |
+| [operations/WINDOWS_VALIDATION_TRACKER.md](operations/WINDOWS_VALIDATION_TRACKER.md) | 逐项能力的代码状态与验证状态台账（IMPLEMENTED ≠ VERIFIED） |
+| [operations/WINDOWS_VALIDATION_REPORT.md](operations/WINDOWS_VALIDATION_REPORT.md) | 真实 Windows 验收结果、证据与 BLOCKED/NOT RUN 项 |
 | [operations/ROLLBACK_GUIDE.md](operations/ROLLBACK_GUIDE.md) | 版本回滚步骤 |
 | [operations/Phase_B_修复与回归记录.md](operations/Phase_B_修复与回归记录.md) | Phase B 修复与回归结论 |
 | [operations/Phase_D_API中心与工作台闭环记录.md](operations/Phase_D_API中心与工作台闭环记录.md) | Phase D API 中心与工作台闭环 |

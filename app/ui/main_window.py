@@ -1612,7 +1612,7 @@ class MainWindow(QMainWindow):
                 self.status_message("预览输入写入失败")
                 return
             opts = JobOptions(
-                engine_mode=self.engine.backend,
+                engine_mode=self.engine.status.backend,
                 restore=bool(sc.param("blend", "restore", False)),
                 swap_all=True,
                 color=bool(sc.param("blend", "color_match", True)),
@@ -1687,7 +1687,7 @@ class MainWindow(QMainWindow):
             image_format=str(sc.param("image", "format", "jpg")),
             quality=int(sc.param("image", "quality", 95)),
             max_size=int(sc.param("image", "max_size", 0)),
-            engine_mode=self.engine.backend,
+            engine_mode=self.engine.status.backend,
             restore=bool(sc.param("blend", "restore", False)),
             swap_all=bool(sc.param("blend", "swap_all", True)),
             color=bool(sc.param("blend", "color_match", True)),
@@ -1705,7 +1705,7 @@ class MainWindow(QMainWindow):
             self.status_message("请先选择来源照片，否则无法换脸")
             return
         else:
-            QMessageBox.warning(self, "无法换脸导出", self.engine.detail or "换脸引擎未就绪")
+            QMessageBox.warning(self, "无法换脸导出", self.engine.status.detail or "换脸引擎未就绪")
             return
         if kind == "image":
             fmt = opts.image_format if opts.image_format in ("jpg", "png", "webp") else "jpg"
@@ -1764,8 +1764,8 @@ class MainWindow(QMainWindow):
         self.register_output(job.kind if job.kind != "image" else "image", job.output, note, "final",
                              folder=out_dir.name, task_id=str(job.id or ""))
         meta = {"scene": sc.name, "job_id": job.id, "output": job.output,
-                "params": sc.params, "engine": self.engine.backend,
-                "engine_reason": self.engine.detail, "finished": job.finished}
+                "params": sc.params, "engine": self.engine.status.backend,
+                "engine_reason": self.engine.status.detail, "finished": job.finished}
         write_sidecar(out_dir, job.payload.get("base", "output") + "_params", meta)
 
     def _refresh_jobs_ui(self) -> None:

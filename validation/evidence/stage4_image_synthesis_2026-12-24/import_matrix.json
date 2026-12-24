@@ -1,0 +1,341 @@
+{
+  "total": 13,
+  "decoded_ok": 10,
+  "cases": [
+    {
+      "name": "JPG",
+      "path": ".tmp\\stage4_work\\case_a.jpg",
+      "expect": "可解码识别",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_a.jpg",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "JPEG(.jpeg)",
+      "path": ".tmp\\stage4_work\\case_b.jpeg",
+      "expect": "可解码识别",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_b.jpeg",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "PNG RGB",
+      "path": ".tmp\\stage4_work\\case_c.png",
+      "expect": "可解码识别",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_c.png",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "WEBP",
+      "path": ".tmp\\stage4_work\\case_d.webp",
+      "expect": "可解码识别",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_d.webp",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "BMP",
+      "path": ".tmp\\stage4_work\\case_e.bmp",
+      "expect": "可解码识别",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_e.bmp",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "中文文件名+空格",
+      "path": ".tmp\\stage4_work\\来源 照片 中文.jpg",
+      "expect": "中文/空格路径可解码",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\来源 照片 中文.jpg",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "空格目录+中文文件",
+      "path": ".tmp\\stage4_work\\out 目录\\图片 空格.png",
+      "expect": "目录/文件名含空格可解码",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\out 目录\\图片 空格.png",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "透明 PNG(RGBA)",
+      "path": ".tmp\\stage4_work\\case_transparent.png",
+      "expect": "保留 4 通道并解码",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          4
+        ],
+        "channels": 4
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_transparent.png",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "超大图 4000x3000",
+      "path": ".tmp\\stage4_work\\case_oversized.jpg",
+      "expect": "可解码，记录尺寸",
+      "verify": {
+        "ok": true,
+        "reason": "4000×3000",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          3000,
+          4000,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_oversized.jpg",
+        "width": 4000,
+        "height": 3000,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": ""
+    },
+    {
+      "name": "损坏图(随机字节)",
+      "path": ".tmp\\stage4_work\\case_corrupt.jpg",
+      "expect": "拒绝并提示格式错误",
+      "verify": {
+        "ok": false,
+        "reason": "图片无法解码（格式错误或文件损坏）：D:\\A\\HCSP\\.tmp\\stage4_work\\case_corrupt.jpg",
+        "kind": "format"
+      },
+      "decode": {
+        "ok": false
+      },
+      "probe": null,
+      "note": ""
+    },
+    {
+      "name": "空文件 0 字节",
+      "path": ".tmp\\stage4_work\\case_empty.jpg",
+      "expect": "拒绝并提示为空",
+      "verify": {
+        "ok": false,
+        "reason": "文件为空（0 字节）：D:\\A\\HCSP\\.tmp\\stage4_work\\case_empty.jpg",
+        "kind": "empty"
+      },
+      "decode": {
+        "ok": false
+      },
+      "probe": null,
+      "note": ""
+    },
+    {
+      "name": "缺失路径",
+      "path": ".tmp\\stage4_work\\case_missing.jpg",
+      "expect": "拒绝并提示不存在",
+      "verify": {
+        "ok": false,
+        "reason": "路径不存在：D:\\A\\HCSP\\.tmp\\stage4_work\\case_missing.jpg",
+        "kind": "missing"
+      },
+      "decode": {
+        "ok": false
+      },
+      "probe": null,
+      "note": ""
+    },
+    {
+      "name": "EXIF 方向=6 注入",
+      "path": ".tmp\\stage4_work\\case_exif_rot6.jpg",
+      "expect": "应被识别方向（核验是否被转正）",
+      "verify": {
+        "ok": true,
+        "reason": "1024×1024",
+        "kind": "ok"
+      },
+      "decode": {
+        "ok": true,
+        "shape": [
+          1024,
+          1024,
+          3
+        ],
+        "channels": 3
+      },
+      "probe": {
+        "kind": "image",
+        "path": "D:\\A\\HCSP\\.tmp\\stage4_work\\case_exif_rot6.jpg",
+        "width": 1024,
+        "height": 1024,
+        "fps": 0.0,
+        "frames": 1,
+        "duration": 0.0
+      },
+      "note": "OpenCV imdecode 默认忽略 EXIF 方向；当前解码层不主动转正"
+    }
+  ]
+}

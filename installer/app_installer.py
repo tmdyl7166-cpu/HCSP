@@ -352,7 +352,7 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
         raise FileNotFoundError(f"安装载荷缺失：{app_src.name}")
     if not uninstall_src.exists():
         raise FileNotFoundError(f"安装载荷缺失：{uninstall_src.name}")
-    auth_names = ("license.dat", "license.tmp", "first_run.pass")
+    auth_names = ("license.json", "license.dat", "license.tmp", "first_run.pass")
     auth_dir = target / "Settings"
     auth_snapshot: dict[str, bytes] = {}
     for name in auth_names:
@@ -417,13 +417,13 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
         report(98, "正在写入卸载信息…")
         _write_registry(target)
 
-    # Reinstallation still requires fresh activation, but only after payload
-    # staging succeeded. Restore the previous auth files if the new gate fails.
-    licensing.delete_license_at(target)
+    # 授权文件只在本次安装携带新门禁（gate）时才重置；纯升级/重装不带门禁时
+    # 保留既有机器绑定授权，避免升级后授权丢失。门禁失败由下方快照回滚恢复。
     try:
         if gate is not None:
             mode, code = gate
             if mode == "permanent":
+                licensing.delete_license_at(target)
                 ok, msg = licensing.activate_at(target, code)
                 if not ok:
                     raise RuntimeError(msg)
@@ -432,6 +432,7 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
                     raise RuntimeError(f"永久授权写入后校验失败：{msg}")
                 report(99, "永久授权已写入并校验通过。")
             elif mode == "totp":
+                licensing.delete_license_at(target)
                 ok, msg = licensing.create_first_run_pass(target)
                 if not ok:
                     raise RuntimeError(msg)

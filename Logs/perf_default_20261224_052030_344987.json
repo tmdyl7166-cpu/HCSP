@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "created": "2026-12-24T05:20:30.344",
+  "summary": {
+    "count": 2,
+    "pending": 0,
+    "max_samples": 2000,
+    "task_id": "default",
+    "updated": "2026-12-24T05:20:30",
+    "offline": {
+      "count": 2,
+      "detect_ms": {
+        "p50": 49.19,
+        "p95": 56.79,
+        "p99": 57.46,
+        "avg": 49.19,
+        "max": 57.63
+      },
+      "track_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "avg": 0.0,
+        "max": 0.0
+      },
+      "align_ms": {
+        "p50": 0.66,
+        "p95": 0.73,
+        "p99": 0.74,
+        "avg": 0.66,
+        "max": 0.74
+      },
+      "swap_ms": {
+        "p50": 2551.39,
+        "p95": 2684.28,
+        "p99": 2696.09,
+        "avg": 2551.39,
+        "max": 2699.05
+      },
+      "blend_ms": {
+        "p50": 186.47,
+        "p95": 211.0,
+        "p99": 213.18,
+        "avg": 186.47,
+        "max": 213.72
+      },
+      "restore_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "avg": 0.0,
+        "max": 0.0
+      },
+      "total_ms": {
+        "p50": 2861.34,
+        "p95": 2987.97,
+        "p99": 2999.22,
+        "avg": 2861.34,
+        "max": 3002.03
+      },
+      "queue_wait_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "avg": 0.0,
+        "max": 0.0
+      },
+      "faces_avg": 1.0,
+      "cpu_percent_avg": 0.0,
+      "gpu_memory_mb_max": 0.0,
+      "rss_mb_max": 0.0,
+      "restore_skipped": 0,
+      "restore_failed": 0,
+      "occlusion_skipped": 0
+    }
+  },
+  "samples": [
+    {
+      "mode": "offline",
+      "task_id": "default",
+      "frame_index": 1,
+      "detect_ms": 40.74670000045444,
+      "track_ms": 0.0,
+      "align_ms": 0.5879000000277301,
+      "swap_ms": 2403.724499999953,
+      "blend_ms": 213.72470000005706,
+      "restore_ms": 0.0,
+      "total_ms": 2720.649900000353,
+      "gpu_memory_mb": 0.0,
+      "cpu_percent": 0.0,
+      "rss_mb": 0.0,
+      "queue_wait_ms": 0.0,
+      "faces": 1,
+      "restore_skipped": 0,
+      "restore_failed": 0,
+      "occlusion_skipped": 0,
+      "timestamp": 1798060826.131483
+    },
+    {
+      "mode": "offline",
+      "task_id": "default",
+      "frame_index": 2,
+      "detect_ms": 57.63269999988552,
+      "track_ms": 0.0,
+      "align_ms": 0.7393000005322392,
+      "swap_ms": 2699.0458000000217,
+      "blend_ms": 159.2215999999098,
+      "restore_ms": 0.0,
+      "total_ms": 3002.0344000004116,
+      "gpu_memory_mb": 0.0,
+      "cpu_percent": 0.0,
+      "rss_mb": 0.0,
+      "queue_wait_ms": 0.0,
+      "faces": 1,
+      "restore_skipped": 0,
+      "restore_failed": 0,
+      "occlusion_skipped": 0,
+      "timestamp": 1798060828.5575836
+    }
+  ]
+}

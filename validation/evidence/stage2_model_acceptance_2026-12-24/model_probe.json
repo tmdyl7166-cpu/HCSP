@@ -1,0 +1,245 @@
+{
+  "ts": "2026-12-24 04:13:46",
+  "env": {
+    "onnxruntime_version": "1.32.0",
+    "available_providers": [
+      "AzureExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "platform": "Windows-10-10.0.19045-SP0",
+    "python": "3.12.10",
+    "cpu_count": 6,
+    "source_image_shape": [
+      1600,
+      1200,
+      3
+    ],
+    "target_image_shape": [
+      900,
+      1600,
+      3
+    ]
+  },
+  "models": [
+    {
+      "key": "yunet",
+      "name": "人脸定位",
+      "required": true,
+      "version": "v1",
+      "path": "D:\\A\\HCSP\\Models\\face_detection_yunet_2023mar.onnx",
+      "exists": true,
+      "size_actual": 232589,
+      "size_expected": 232589,
+      "size_ok": true,
+      "installed": true,
+      "manifest_sha256": "",
+      "local_sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+      "hash_source": "trusted_catalog 未填充；本地重算仅为 TOFU 基线，不能证明与官方发布一致",
+      "license": "OpenCV Zoo 模型许可（以官方页面为准）",
+      "license_status": "restricted",
+      "license_detail": "模型许可随 OpenCV Zoo 发布；商用前请核对官方页面声明",
+      "commercial_allowed": false,
+      "block_reason": ""
+    },
+    {
+      "key": "arcface",
+      "name": "人脸特征",
+      "required": true,
+      "version": "v1",
+      "path": "D:\\A\\HCSP\\Models\\insightface\\arcface_w600k_r50.onnx",
+      "exists": true,
+      "size_actual": 174388474,
+      "size_expected": 174388474,
+      "size_ok": true,
+      "installed": true,
+      "manifest_sha256": "",
+      "local_sha256": "f1f79dc3b0b79a69f94799af1fffebff09fbd78fd96a275fd8f0cbbea23270d1",
+      "hash_source": "trusted_catalog 未填充；本地重算仅为 TOFU 基线，不能证明与官方发布一致",
+      "license": "InsightFace 预训练模型（仅限非商业研究）",
+      "license_status": "restricted",
+      "license_detail": "InsightFace 预训练模型仅限非商业研究使用；商用需先取得授权",
+      "commercial_allowed": false,
+      "block_reason": ""
+    },
+    {
+      "key": "inswapper",
+      "name": "换脸推理",
+      "required": true,
+      "version": "v1",
+      "path": "D:\\A\\HCSP\\Models\\inswapper_128.onnx",
+      "exists": true,
+      "size_actual": 555303150,
+      "size_expected": 555303150,
+      "size_ok": true,
+      "installed": true,
+      "manifest_sha256": "",
+      "local_sha256": "a290273ed497312095dac48cdef20feec9d5208298223dd01288ab202b54bea7",
+      "hash_source": "trusted_catalog 未填充；本地重算仅为 TOFU 基线，不能证明与官方发布一致",
+      "license": "InsightFace inswapper（仅限非商业研究）",
+      "license_status": "restricted",
+      "license_detail": "inswapper 仅限非商业研究使用；商用需先取得授权",
+      "commercial_allowed": false,
+      "block_reason": ""
+    },
+    {
+      "key": "gfpgan",
+      "name": "人脸修复",
+      "required": false,
+      "version": "v1",
+      "path": "D:\\A\\HCSP\\Models\\gfpgan_1.4.onnx",
+      "exists": true,
+      "size_actual": 340299087,
+      "size_expected": 340299087,
+      "size_ok": true,
+      "installed": true,
+      "manifest_sha256": "",
+      "local_sha256": "accc4757b26bdb89b32b4d3500d4f79c9dff97c1dd7c7104bf9dcb95e3311385",
+      "hash_source": "trusted_catalog 未填充；本地重算仅为 TOFU 基线，不能证明与官方发布一致",
+      "license": "GFPGAN（以官方页面为准）",
+      "license_status": "restricted",
+      "license_detail": "GFPGAN 许可以官方仓库声明为准；商用前请自行核对",
+      "commercial_allowed": false,
+      "block_reason": ""
+    }
+  ],
+  "inference": {
+    "yunet": {
+      "loaded": true,
+      "face_count": 1,
+      "first_box": [
+        384.2445373535156,
+        256.4764595031738,
+        355.61717987060547,
+        482.0051956176758
+      ],
+      "first_score": 0.9406,
+      "landmark_shape": [
+        5,
+        2
+      ],
+      "landmark_finite": true,
+      "detector_type": "FaceDetectorYN"
+    },
+    "arcface": {
+      "loaded": true,
+      "embedding_dim": 512,
+      "finite": true,
+      "l2_norm": 1.0,
+      "min": -0.14453,
+      "max": 0.12189,
+      "session_reused": true,
+      "session_count_after": 2
+    },
+    "emap": {
+      "loaded": true,
+      "shape": [
+        512,
+        512
+      ],
+      "dtype": "float32",
+      "finite": true,
+      "min": -0.84173,
+      "max": 0.7845,
+      "is_512x512": true
+    },
+    "inswapper": {
+      "loaded": true,
+      "output_shape": [
+        900,
+        1600,
+        3
+      ],
+      "output_dtype": "uint8",
+      "output_finite": true,
+      "faces_swapped": 5,
+      "seconds": 15.05,
+      "mean_abs_diff_vs_target": 0.4633,
+      "session_count": 2,
+      "saved_output": "D:\\A\\HCSP\\validation\\evidence\\stage2_model_acceptance_2026-12-24\\inswapper_probe_output.jpg"
+    },
+    "gfpgan": {
+      "loaded": true,
+      "output_shape": [
+        900,
+        1600,
+        3
+      ],
+      "output_finite": true,
+      "faces": 5,
+      "roi_mean_abs_diff": 4.108,
+      "seconds": 2.585,
+      "last_restore_error": "",
+      "note": "roi_diff>0 且会话已加载视为真实修复；diff≈0 需检查降级路径"
+    },
+    "opencv_dnn": {
+      "loaded": true,
+      "detection_shape": [
+        1,
+        1,
+        200,
+        7
+      ],
+      "finite": true,
+      "detections_over_05": 5
+    }
+  },
+  "edge_cases": {
+    "missing_file": {
+      "ok": true,
+      "exception": "ModelError",
+      "message": "yunet 没有版本 __version_missing__"
+    },
+    "corrupt_file": {
+      "ok": true,
+      "exception": "error",
+      "message": "OpenCV(4.14.0) D:\\a\\opencv-python\\opencv-python\\opencv\\modules\\dnn\\src\\onnx\\onnx_importer.cpp:288: error: (-210:Unsupported format or combination of formats) Fa"
+    },
+    "version_incompatible": {
+      "ok": true,
+      "result": {
+        "ok": false,
+        "rolled_back": true,
+        "active": "v1",
+        "previous": "v1",
+        "message": "热更换失败，已回滚到 v1：arcface 没有版本 v999_not_exist",
+        "error": "arcface 没有版本 v999_not_exist"
+      }
+    },
+    "session_release_reload": {
+      "released_count": 3,
+      "session_count_after_release": 0,
+      "reloaded_ok": true,
+      "session_count_after_reload": 2
+    },
+    "provider_fallback_events": [],
+    "provider_active": [
+      "AzureExecutionProvider",
+      "CPUExecutionProvider"
+    ],
+    "not_run": [
+      {
+        "case": "CUDA Provider 加载失败",
+        "reason": "本机构建/运行环境无 CUDAExecutionProvider（虚拟机虚拟 GPU），未实测 GPU 路径；代码降级链路见 ModelManager._provider_candidates"
+      },
+      {
+        "case": "显存不足",
+        "reason": "无独立显存设备，未实测 OOM 分支；运行期兜底见 SwapEngine._swap_impl 的 restore 异常保护与模型会话回滚"
+      },
+      {
+        "case": "运行中切换模型",
+        "reason": "仅用不存在版本验证了 swap_model 失败回滚；同一模型族真实双版本切换需准备第二份权重，当前 Models 目录每模型仅一份"
+      }
+    ]
+  },
+  "notes": [],
+  "engine_initial": {
+    "backend": "inswapper",
+    "swap_ready": true,
+    "device": "CPU",
+    "provider": "AzureExecutionProvider,CPUExecutionProvider",
+    "reason": "换脸已就绪",
+    "detail": "使用 inswapper 128（现有基线）（128px，离线像素增强 256px），版本 v1，运算设备：CPU。",
+    "ensure_loaded": true,
+    "detail_after_load": "已加载 inswapper 128（现有基线），运算设备：CPU。"
+  }
+}

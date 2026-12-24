@@ -1,71 +1,89 @@
-# HCSP PROJECT EXECUTION TRACKER
+# HCSP 项目主状态（PROJECT_STATUS）
 
-## Project Information
-- **Project**: HCSP (High Confidence Software Project)
-- **Version**: 7.0.0
-- **Git Commit**: 83deac1f51a56609a2f78212b53304a1dac535cd
-- **Git Branch**: main
-- **Date**: 2026/12/23
+> 本文件是项目整体状态的唯一主记录之一；逐项明细见 `WINDOWS_VALIDATION_TRACKER.md`，真实验收证据与结果见 `WINDOWS_VALIDATION_REPORT.md`，追加式变更日志见 `OPERATION_LOG.md`。
 
-## Overall Status
-- **Completion**: 50% - Core fixes complete, testing and documentation in progress
+## 1. 基本信息
 
-## Phase A: 测试运行器修复
-- **任务**: 测试运行器项目根目录定位修复
-- **修改文件**: tools/test_runner.py
-- **修改内容**: 将 ROOT 从 parents[2] 修正为 parents[1]
-- **执行结果**: 完成 - ROOT 现在正确指向 /workspaces/HCSP
-- **验收状态**: COMPLETE
+- **项目**：HCSP（Windows 桌面 AI 换脸工作台）
+- **版本**：7.0.0（`APP_VERSION=7.0.0`，版本号归一为 `7.0.0.0 / v7.0.0`）
+- **HEAD**：`e78c4fd`（main，2026-12-24）
+- **记录日期**：2026-12-24
+- **运行环境**：Windows 本机 offscreen（`QT_QPA_PLATFORM=offscreen`），Python 3.12.10，OpenCV 4.14.0，NumPy 2.5.5，PySide6 6.12.1，ONNX Runtime **CPU Provider**（无 CUDA/DirectML）。
 
-## Phase B: 模型状态统一
-- **任务**: 统一模型安装状态及完整性判断
-- **修改文件**: tools/test_runner.py (添加 test_model_install_status)，tests/model/test_model_install_status.py (创建)
-- **执行结果**: 完成 - test_model_install_status 通过 11 个单元测试，test_install.py 创建并可运行
-- **验收状态**: COMPLETE
+## 2. 状态分类（全项目统一口径）
 
-## Phase C: 模型单元测试
-- **任务**: 新增/扩展模型状态自动化测试
-- **修改文件**: tests/model/test_model_install_status.py (创建)
-- **执行结果**: 完成 - 11 个测试用例全部通过
-- **验收状态**: COMPLETE
+| 状态 | 含义 | 判定要点 |
+| --- | --- | --- |
+| NOT_STARTED | 未开始 | 无代码、无测试 |
+| IMPLEMENTED | 已有代码 | 代码存在；**不等于运行成功、不等于验证通过** |
+| TESTING | 正在测试 | 用例/实测进行中，尚无终态结论 |
+| FAILED | 验收失败 | 已跑出失败证据，待修复 |
+| FIXED | 已修复尚未回归 | 代码已改，未跑回归确认 |
+| VERIFIED | 已实际验证 | 在本机真实跑通并留证；离线真实模型推理只在其作用域内记 VERIFIED |
+| BLOCKED | 有明确外部依赖 | 被缺模型/密钥/外网/硬件/未安装软件阻断，原因已写明 |
+| DEFERRED | 明确延期 | 本轮不做，已记录后续批次 |
 
-## Phase D: 真实模型加载验证
-- **任务**: 完善真实模型加载验证
-- **修改文件**: test_install.py (创建并验证)
-- **执行结果**: 完成 - test_install.py 已创建并可正确运行，检测到模型缺失时返回 FAIL 并给出正确退出码
-- **验收状态**: COMPLETE
+> **铁律：`IMPLEMENTED ≠ VERIFIED`。** 代码存在不代表实际运行成功；单元测试通过不代表真实模型推理成功。离线替身只用于验证接口契约，不能冒充业务验收。
 
-## Phase E: 测试体系集成
-- **任务**: 将相关测试纳入统一测试体系
-- **修改文件**: tools/test_runner.py (已添加 test_model_install_status 入口)
-- **执行结果**: 完成 - test_model_install_status 已注册并可通过 python -m tools.test_runner --only test_model_install_status 运行
-- **验收状态**: COMPLETE
+## 3. 总体结论
 
-## Phase F: 文档同步
-- **任务**: 同步更新所有受影响的文档
-- **修改文件**: PROJECT_EXECUTION_TRACKER.md (更新)
-- **执行结果**: 完成 - 进度文档已同步更新
-- **验收状态**: COMPLETE
+- 自动化测试四套件（unit / pipeline / ai / regression）已达到 **FAIL=0、ERR=0**；未执行项均写明客观环境原因。
+- 离线可自动化链路（检测→换脸→融合→修复、视频小样、任务/项目/成果登记、规则化 AI 规划与返工闭环、授权生命周期、虚拟摄像头共享内存）已在本机真实跑通并留证。
+- 依赖物理摄像头、真人出镜、外网/云端密钥、GPU、真实安装包的项 **尚未 VERIFIED**，按 BLOCKED / NOT RUN 登记到物理机与联网批次，不冒充通过。
 
-## Phase G: 最终质量门禁
-- **任务**: 执行真实测试、质量门禁和静态检查
-- **修改文件**: 所有修复文件
-- **执行结果**: 完成 - compileall 通过，static_check 0 errors，verify_versions 通过，单元测试通过
-- **验收状态**: COMPLETE
+## 4. 质量门禁快照（2026-12-24）
 
-## Phase H: 测试结果分析与反馈
-- **任务**: 根据测试结果进行中文反馈和自动分析优化
-- **修改文件**: 无（分析报告）
-- **执行结果**: 完成 - 识别出 3 个失败/错误测试项，28 项通过率约 75%，核心模块功能正常
-- **验收状态**: COMPLETE
+| 门禁 | 结果 | 说明 |
+| --- | --- | --- |
+| `verify_versions` | VERIFIED | 版本号一致 7.0.0 → 7.0.0.0 / v7.0.0 |
+| `static_check` | VERIFIED | 错误 0 · 警告 45（警告为历史基线，未新增） |
+| `verify_reports` | VERIFIED | 审计事实区块与 `reports/static_check.json` 吻合 |
+| `verify_bundled_assets` | VERIFIED | 4 模型哈希/体积一致，随包资源齐全 |
+| 四套件回归 | VERIFIED | unit 38 / pipeline 16 / ai 16 / regression 13 通过，0 FAIL、0 ERR |
 
-### 当前任务编号
-TASK-MODEL-TEST-001
+## 5. 阶段滚动状态
 
-### 本次测试分析结果
-- **通过测试**: 21 项（核心模型、跟踪、LiveSwapper、视频任务、API 服务等）
-- **失败测试**: 1 项 (test_quality_loop - 质量闭环优化)
-- **错误测试**: 3 项 (test_phase_e_cloudgen, test_task_manager, test_task_ui - 环境依赖)
-- **未执行**: 3 项（因模型文件缺失或环境限制）
-- **通过率**: 75%（21/28 项通过）
-- **核心结论**: 基础架构和核心模块完全就绪，主要关注点在于质量评估阈值调整和环境配置验证
+| 阶段 | 范围 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| 阶段1 基线 | 基线扫描、现有测试盘点 | VERIFIED | `validation/evidence/stage1_baseline_2026-12-24/` |
+| 阶段2 模型验收 | 随包模型存在性、体积、哈希、可加载 | VERIFIED（离线） | `stage2_model_acceptance_2026-12-24/` |
+| 阶段3 授权 | TOTP/固定码/锁定/许可证生命周期、后端探针 | VERIFIED（离线）；联网授权 BLOCKED | `stage3_authorization_2026-12-24/` |
+| 阶段4 图片合成 | 检测→换脸→融合→修复→导出，多人/仅最大脸 | VERIFIED（离线真实模型） | `stage4_image_synthesis_2026-12-24/` |
+| 阶段5 视频合成 | 小样视频逐帧合成、产物登记 | VERIFIED（离线小样）；长视频/音画同步待补 | `stage5_video_synthesis_2026-12-24/` |
+| 阶段6 实时/虚拟摄像头 | 服务层方法、DLL/哈希、共享内存生命周期 | 服务层 VERIFIED；物理摄像头/OBS/浏览器识别 BLOCKED | `stage6_realtime_vcam_2026-12-24/` |
+| 阶段7 AI 工作台 | 规则规划、工具白名单、自动返工、交付闭环（替身契约） | VERIFIED（离线规则层）；真实权重返工 BLOCKED | `stage7_ai_workbench_2026-12-24/` |
+| 阶段8 数据完整性 | 项目/任务/成果/设置持久化与恢复、删除闸门 | VERIFIED（离线）；真实进程重启待补 | `stage8_data_integrity_2026-12-24/` |
+| 阶段9 自动化清理 | 历史 FAIL/ERR 复现、定性、修复、四套件归零 | VERIFIED | `stage9_automation_cleanup_2026-12-24/` |
+
+## 6. 当前主要阻断与缺口
+
+1. **无物理摄像头**：实时预览、真人多人/转头/遮挡/离开重现、物理设备断开重连未实测。
+2. **无外网与云端密钥**：云端 LLM 规划、图片/视频生成、超时/断网/额度/密钥失效/代理重试未实测。
+3. **本地 AI 运行时未就绪**：`llama_cpp` 未安装，本地模型真实推理与结构化输出未验证。
+4. **GPU 缺失**：仅 CPU Provider；GPU 模式性能与显存占用未验证。
+5. **真实安装未做**：安装/修复安装/升级/卸载、快捷方式、注册表与虚拟摄像头消费者端识别待阶段11 实机验证。
+6. **架构收敛缺口**：UI 仍存在自有采集/换脸链路，未全部收敛到 Application Service（见跟踪表“统一服务入口”行）。
+
+## 7. 执行路线图（Phase 01–10，顺序推进，不并行铺开）
+
+> 推进纪律：一次只推进当前阶段；上一阶段未达验收标准不进入下一阶段。每阶段完成后回填本表状态与证据指针。最终完整项目总结文档在 **Phase 10 版本冻结前**产出，不在此前提前编写。
+
+| 阶段 | 目标 | 当前状态 | 已具备 / 缺口 | 下一动作 |
+| --- | --- | --- | --- | --- |
+| Phase 01 环境基础 | Python、虚拟环境、依赖、源码编译、静态扫描 | VERIFIED（离线） | `.venv` 3.12.10；依赖可导入；`static_check` 错误 0；`verify_versions`/`verify_reports` 通过 | 维持基线；新增依赖先过版本与静态门禁 |
+| Phase 02 安全与模型基础 | 授权签名、模型完整性、SHA256、模型加载与真实推理 | TESTING | 4 模型 SHA256/体积一致、可加载；授权生命周期离线跑通。**缺口**：完整签名验证链、本地模型真实推理（`llama_cpp` 未装）、下载完整性 | 补齐签名链与本地推理运行时，再做真实推理留证 |
+| Phase 03 图片合成 | 导入→最终图片、画质验收、成果登记 | VERIFIED（离线真实模型） | 检测→换脸→融合→修复→导出、多人/圈选、产物登记已留证；质量门禁离线通过 | 真机/高分辨率样本回归；身份一致性与融合优化对照 |
+| Phase 04 视频合成 | 视频读取→输出、音轨合并、质量评估、断点续跑 | TESTING | 小样视频逐帧合成与登记已留证。**缺口**：长视频、音轨合并/同步、断点续跑、视频质量门禁 | 补音轨合并与续跑；长样本在受控环境实测 |
+| Phase 05 AI 工作台 | 分析、规划、工具调用、执行、返工、最终交付 | TESTING | 规则规划、工具白名单、参数消毒、返工与交付闭环（替身契约）已 VERIFIED。**缺口**：真实工具引擎执行、真实权重返工、本地/云端推理接入 | 工具逐项接真实引擎并留证；闭环闸门对齐 X3 |
+| Phase 06 实时摄像头 | 真实摄像头、实时换脸、FPS、跟踪、OBS 虚拟摄像头 | BLOCKED | 服务层/DLL 哈希/共享内存生命周期离线 VERIFIED。**阻断**：无物理摄像头、无真人、未装 OBS/pyvirtualcam | 接物理设备后做采集→跟踪→实时合成→虚拟摄像头消费者端识别 |
+| Phase 07 全局数据联动 | 项目、任务、设置、成果、模型中心统一 | TESTING | 离线持久化与恢复、删除闸门 VERIFIED。**缺口**：X1 服务入口收敛、X2 模型/任务/错误状态统一、X3 成果交付九步闸门 | 先做服务入口与状态统一的代码盘点，再逐步收敛 |
+| Phase 08 性能及稳定性 | CPU/GPU、显存、内存、并发、异常恢复、长期运行 | NOT_STARTED | 仅 CPU Provider；无受控基准机。**阻断**：缺 GPU/物理长时环境 | 阶段10 受控机建 CPU/GPU 性能矩阵与长稳、异常恢复用例 |
+| Phase 09 Windows 安装交付 | 打包、安装、授权、升级、卸载、干净环境验收 | NOT_STARTED | 安装/卸载/打包脚本已存在（IMPLEMENTED），未实机验证 | 真实打包后在干净环境做安装/升级/卸载全场景 |
+| Phase 10 最终验收 | 完整回归、用户手册、部署文档、质量报告、版本冻结 | NOT_STARTED | 前序阶段未闭环。**交付物**：含一份对整个项目的完整总结细节描述文档 | 全部阶段 VERIFIED 后冻结版本并产出总结文档 |
+
+## 8. 后续批次（DEFERRED）
+
+- Phase 08：CPU/GPU 性能矩阵、长时运行稳定性、异常恢复（进程崩溃/断网/模型损坏/磁盘满/权限/运行中断/摄像头掉线）。
+- Phase 09：正式打包、安装/升级/卸载实机验证、快捷方式与注册表清理、不误删他软件与用户项目。
+- Phase 10：完整回归、用户手册、部署文档、质量报告、版本冻结；**完整项目总结细节描述文档**在本阶段产出。
+- 产品化 backlog：授权完整签名链、模型中心统一状态、下载断点续传与空间检查、本地推理、生成后端接入、合成门禁、实时跟踪、虚拟摄像头兼容、任务中心统一状态、成果交付标准、错误码与日志追溯、UI 按钮与业务绑定、部署系统。

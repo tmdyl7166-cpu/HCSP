@@ -424,9 +424,12 @@ def _iou(a, b) -> float:
 
 
 def _person_targets(eng: SwapEngine, frame: np.ndarray, embs: dict[int, np.ndarray],
-                    threshold: float = 0.42, cache: dict | None = None,
+                    threshold: float = 0.50, cache: dict | None = None,
                     faces: list | None = None) -> tuple[list[tuple], list]:
     """返回（属于选中人物的脸框, 本帧检测到的全部人脸）。
+
+    人物圈选只换“同一人”，阈值取 identity.py 的同一条带（余弦 ≥0.5），
+    比“换得像不像”的返工判定阈值更严，避免把长相相近的另一张脸一并换掉。
 
     人脸框和上一帧几乎没动（IoU≥0.82）时复用身份向量，避免每帧重复 ArcFace；
     调用方再把 faces 传给 swap，避免第二次 YuNet 全图检测。

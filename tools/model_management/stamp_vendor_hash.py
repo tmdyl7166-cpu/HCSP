@@ -19,7 +19,7 @@ import sys as _sys
 _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
 from app.core.error_log import note_swallowed
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 VENDOR = ROOT / "vendor" / "obs-virtualcam"
 DLL = VENDOR / "obs-virtualcam-module64.dll"
 HASH_FILE = VENDOR / "sha256.txt"

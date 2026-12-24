@@ -1,6 +1,8 @@
 """主程序启动授权窗口：永久激活码或 TOTP 临时进入。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
@@ -30,6 +32,10 @@ class ActivationDialog(QDialog):
         self.resize(860, 590)
         self._build()
         self._apply_lock()
+        self._totp_timer = QTimer(self)
+        self._totp_timer.timeout.connect(self._tick_totp)
+        self._totp_timer.start(1000)
+        self._tick_totp()
         icon = resource_path("icon.png")
         if icon.exists():
             self.setWindowIcon(QIcon(str(icon)))
@@ -199,25 +205,12 @@ class ActivationDialog(QDialog):
 
         root.addWidget(body, 1)
 
-    def _format_activation_code(self, text: str) -> None:
-        """自动按 4 位十六进制分节插入连字符（XXXX-XXXX-XXXX-XXXX-XXXX）。"""
-        raw = "".join(ch for ch in text.upper() if ch.isalnum())[:20]
-        grouped = "-".join(raw[i:i + 4] for i in range(0, len(raw), 4))
-        if grouped != text:
-            self.code_edit.blockSignals(True)
-            self.code_edit.setText(grouped)
-            self.code_edit.setCursorPosition(len(grouped))
-            self.code_edit.blockSignals(False)
-
     def _paste_into(self, target: QLineEdit, format_code: bool) -> None:
         text = (QApplication.clipboard().text() or "").strip()
         if not text:
             return
-        if format_code:
-            self._format_activation_code(text)
-        else:
-            digits = "".join(ch for ch in text if ch.isdigit())[:6]
-            target.setText(digits)
+        digits = "".join(ch for ch in text if ch.isdigit())[:6]
+        target.setText(digits)
         target.setFocus()
 
     def _tick_totp(self) -> None:
@@ -249,7 +242,8 @@ class ActivationDialog(QDialog):
         """按当前锁定状态启用/禁用按钮；锁定时显示剩余时间。"""
         left = licensing.locked_seconds()
         blocked = left > 0
-        for widget in (self.activate_btn, self.temp_btn, self.code_edit, self.totp_edit):
+        for widget in (self.import_btn, self.temp_btn, self.totp_edit,
+                       self.license_path_edit):
             widget.setEnabled(not blocked)
         if blocked:
             self._set_status(f"验证失败次数过多，请等待 {format_lock(left)} 后再试。", "err")
@@ -262,81 +256,43 @@ class ActivationDialog(QDialog):
         if file_path:
             self.license_path_edit.setText(file_path)
 
+    def _temporary(self) -> None:
+        """Google 动态验证码（TOTP）临时进入本次会话。"""
+        code = self.totp_edit.text().strip()
+        if licensing.verify_totp(code):
+            licensing.mark_session_verified()
+            self.mode = "temporary"
+            self._set_status("✓ 动态验证码校验通过，进入主界面。", "ok")
+            self.accept()
+            return
+        self._fail("动态验证码错误或已过期")
+
     def _import_license(self) -> None:
-        """验证并导入许可证文件。"""
+        """校验并导入所选许可证文件；校验通过后落盘到正式许可证路径。"""
         license_file = self.license_path_edit.text().strip()
         if not license_file:
             self._set_status("请先选择 license.json 文件。", "err")
             return
         import os
         if not os.path.exists(license_file):
-            self._set_status("选择的文件不存在。", "err")
+            self._fail("选择的文件不存在。")
+            return
+        ok, msg = licensing.license_status_at(license_file)
+        if not ok:
+            self._fail(msg)
             return
         try:
-            import json
             from ..core.paths import SETTINGS_DIR
-            # 读取许可证文件内容
-            with open(license_file, 'r', encoding='utf-8') as f:
-                raw = f.read().strip()
-            try:
-                payload = json.loads(raw.strip() if isinstance(raw, str) else raw)
-            except Exception:
-                self._set_status("许可证文件格式无效。", "err")
-                return
-            
-            # 使用 license_status_at 进行验证（检查 license.json 优先）
-            ok, msg = licensing.license_status_at(None)
-            if ok:
-                self.mode = "permanent"
-                self._set_status("✓ 许可证验证成功，进入主界面。", "ok")
-                self.accept()
-            else:
-                # 尝试直接验证 payload 中的 Ed25519 签名
-                sig = payload.get("sig", "")
-                sig_algo = payload.get("sig_algo", "")
-                if sig_algo == SIG_ALGO_ED25519 and sig:
-                    # 尝试 Ed25519 验证
-                    import base64
-                    try:
-                        from cryptography.hazmat.primitives.asymmetric import ed25519 as _ed25519
-                        material = "|".join(str(payload.get(k, "")) for k in
-                                            ("v", "product", "machine", "code_id", "activated_at"))
-                        # 尝试 hex 解码签名
-                        try:
-                            signature_bytes = bytes.fromhex(str(sig))
-                        except ValueError:
-                            try:
-                                signature_bytes = base64.b64decode(str(sig))
-                            except Exception:
-                                signature_bytes = None
-                        
-                        if signature_bytes and len(signature_bytes) == 64:
-                            # 从 payload 中获取公钥或使用默认公钥
-                            pubkey = payload.get("ed25519_pubkey", b"")
-                            if pubkey:
-                                pubkey = bytes.fromhex(str(pubkey))
-                            else:
-                                # 使用全局配置的公钥（此处简化，实际应从配置加载）
-                                from ..core import auth_config  # noqa: F401 保持配置来源统一
-                                # 暂时使用占位公钥，实际部署时必须配置真实公钥
-                                pubkey = b""
-                            
-                            if pubkey and len(pubkey) == 32:
-                                try:
-                                    _ed25519_key = _ed25519.Ed25519PublicKey.from_public_bytes(pubkey)
-                                    _ed25519_key.verify(signature_bytes, material.encode("utf-8"))
-                                    self.mode = "permanent"
-                                    self._set_status("✓ Ed25519 签名验证成功，进入主界面。", "ok")
-                                    self.accept()
-                                    return
-                                except Exception:
-                                    pass
-                    except ImportError:
-                        pass  # cryptography not available
-                
-                self._set_status("许可证签名验证失败。", "err")
-        except Exception as exc:
-            self._set_status(f"许可证导入错误：{exc}", "err")
+            target = SETTINGS_DIR / "license.json"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(Path(license_file).read_bytes())
+        except OSError as exc:
+            self._fail(f"许可证写入失败：{exc}")
+            return
+        licensing.clear_failures()
+        self.mode = "permanent"
+        self._set_status("✓ 许可证验证成功，进入主界面。", "ok")
+        self.accept()
 
     def _activate(self) -> None:
         """已废弃：改为许可证导入验证流程。

@@ -1,0 +1,153 @@
+{
+  "identity_best": 0.752,
+  "identity_avg": 0.66,
+  "sharpness": 126.8,
+  "faces": 5,
+  "min_face": 99.0,
+  "verdict": "pass",
+  "defect": "",
+  "reason": "质量达标",
+  "identity_verdict": "ok",
+  "seam_index": 1.86,
+  "color_step": 0.0,
+  "blended_ratio": 0.186,
+  "edge_stop": 0.853,
+  "occlusion_ratio": 0.0,
+  "occlusion_types": [],
+  "occlusion_boxes": [],
+  "expression": {
+    "valid": true,
+    "eye_d": 61.725,
+    "mouth_width": 0.894,
+    "mouth_open": 0.388,
+    "mouth_dark": 0.198,
+    "mouth_contrast": 0.293,
+    "eye_dark": 0.262,
+    "eye_contrast": 0.395
+  },
+  "color_delta_e": 5.72,
+  "color_score": 0.78,
+  "quality_report": {
+    "version": "7.0",
+    "overall": 0.883,
+    "overall_100": 88,
+    "grade": "A",
+    "verdict": "retry",
+    "scores": {
+      "identity": 1.0,
+      "structure": 1.0,
+      "pose": 1.0,
+      "edge": 0.5,
+      "occlusion": 1.0,
+      "sharpness": 0.839,
+      "color": 0.762
+    },
+    "scores_100": {
+      "identity": 100,
+      "structure": 100,
+      "pose": 100,
+      "edge": 50,
+      "occlusion": 100,
+      "sharpness": 84,
+      "color": 76
+    },
+    "dimension_labels": {
+      "identity": "身份一致性",
+      "structure": "五官结构",
+      "pose": "人脸姿态",
+      "edge": "边缘融合",
+      "occlusion": "遮挡情况",
+      "sharpness": "图像清晰度",
+      "color": "颜色一致性",
+      "restore": "修复失真"
+    },
+    "weights": {
+      "identity": 0.26,
+      "structure": 0.14,
+      "pose": 0.1,
+      "edge": 0.14,
+      "occlusion": 0.1,
+      "sharpness": 0.12,
+      "color": 0.09
+    },
+    "defects": [
+      "restore"
+    ],
+    "defect_labels": [
+      "修复失真"
+    ],
+    "missing_metrics": [
+      "restore"
+    ],
+    "metric_coverage": 0.875,
+    "min_metric_coverage": 0.6,
+    "suggestions": [
+      "restore 指标缺失，无法验证该维度质量"
+    ],
+    "reason": "restore 指标缺失，无法验证该维度质量",
+    "strong_identity_loss": false,
+    "gate_results": {
+      "identity": {
+        "metric": "identity",
+        "available": true,
+        "passed": true,
+        "defect": "identity",
+        "reason": ""
+      },
+      "occlusion": {
+        "metric": "occlusion_ratio",
+        "available": true,
+        "passed": true,
+        "defect": "occlusion",
+        "reason": ""
+      },
+      "misalignment": {
+        "metric": "pose_score",
+        "available": true,
+        "passed": false,
+        "defect": "pose",
+        "reason": "姿态分数 1.000 > 阈值 0.400"
+      }
+    },
+    "gate_failures": [
+      "pose"
+    ],
+    "metrics": {
+      "faces": 5,
+      "identity": 0.7519,
+      "threshold": 0.45,
+      "pose_score": 0.0,
+      "occlusion_ratio": 0.0,
+      "expression_valid": true,
+      "face_size": 122.2946,
+      "sharpness": 126.8127,
+      "color_step": 0.0,
+      "color_delta_e": 5.72,
+      "seam_index": 1.86,
+      "edge_stop": 0.853,
+      "blended_ratio": 0.186
+    },
+    "threshold": 0.45
+  },
+  "quality_overall": 0.883,
+  "quality_grade": "A",
+  "quality_scores": {
+    "identity": 1.0,
+    "structure": 1.0,
+    "pose": 1.0,
+    "edge": 0.5,
+    "occlusion": 1.0,
+    "sharpness": 0.839,
+    "color": 0.762
+  },
+  "suggestions": [
+    "restore 指标缺失，无法验证该维度质量"
+  ],
+  "focus_box": [
+    739.9874877929688,
+    270.5059242248535,
+    122.29460716247559,
+    161.44092559814453
+  ],
+  "threshold": 0.45
+}

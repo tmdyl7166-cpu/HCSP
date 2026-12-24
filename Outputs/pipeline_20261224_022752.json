@@ -1,0 +1,362 @@
+{
+  "task": "image",
+  "created": "2026-12-24 02:27:52",
+  "elapsed": 35.2,
+  "meta": {
+    "quality_report": {
+      "overall": 0.937,
+      "overall_100": 94,
+      "grade": "A",
+      "verdict": "retry",
+      "scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 0.957,
+        "occlusion": 1.0,
+        "sharpness": 0.727,
+        "color": 0.771
+      },
+      "defects": [
+        "restore"
+      ],
+      "suggestions": [
+        "存在侧脸/较大角度，姿态分析与关键点匹配已自动启用",
+        "画面中有 5 张人脸，按当前设置处理目标人脸",
+        "restore 指标缺失，无法验证该维度质量"
+      ]
+    }
+  },
+  "stages": [
+    {
+      "stage": "analyze_source",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:27:52",
+      "seconds": 0.52,
+      "inputs": {
+        "path": "D:\\A\\HCSP\\assets\\demo\\source_face.jpg"
+      },
+      "outputs": {
+        "suitable": true,
+        "tips": []
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "analyze_target",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:27:52",
+      "seconds": 0.22,
+      "inputs": {
+        "path": "D:\\A\\HCSP\\assets\\demo\\target_group.jpg"
+      },
+      "outputs": {
+        "faces": 5,
+        "shape": [
+          1600,
+          900
+        ],
+        "sharpness": 99.0
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "plan",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:27:53",
+      "seconds": 0.05,
+      "inputs": {
+        "request": "把这张照片里的人换到合影里所有人脸上，自然一点",
+        "use_ai": true,
+        "override": true
+      },
+      "outputs": {
+        "source": "规则",
+        "steps": [
+          "detect_faces",
+          "swap_faces",
+          "evaluate_quality"
+        ],
+        "policy": {},
+        "threshold": 0.42,
+        "threshold_note": null
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "smart_schedule",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:27:53",
+      "seconds": 0.24,
+      "inputs": {
+        "mode": "offline"
+      },
+      "outputs": {
+        "decisions": [
+          {
+            "name": "quality_check",
+            "run": true,
+            "reason": "记录输入/输出质量评分",
+            "strength": 0.0
+          },
+          {
+            "name": "landmarker",
+            "run": true,
+            "reason": "检测到侧脸/较大角度，启用三维关键点与姿态检测",
+            "strength": 0.0
+          },
+          {
+            "name": "face_parsing",
+            "run": true,
+            "reason": "融合边缘可能偏生硬，启用分割遮罩优化羽化",
+            "strength": 0.0
+          },
+          {
+            "name": "illumination_match",
+            "run": true,
+            "reason": "肤色略有差异（ΔE 4.9），做肤色与阴影匹配（强度 0.75）",
+            "strength": 0.75
+          },
+          {
+            "name": "restore",
+            "run": false,
+            "reason": "目标画面已经足够清晰，跳过修复以避免过度处理",
+            "strength": 0.0
+          },
+          {
+            "name": "restore_model",
+            "run": false,
+            "reason": "未启用修复，无需选择模型",
+            "strength": 0.0
+          },
+          {
+            "name": "codeformer_compare",
+            "run": false,
+            "reason": "不满足模型对比条件（离线/双模型可用/细节不足）",
+            "strength": 0.0
+          },
+          {
+            "name": "sam2",
+            "run": false,
+            "reason": "SAM 2 模型未安装",
+            "strength": 0.0
+          },
+          {
+            "name": "upscaler",
+            "run": false,
+            "reason": "输出分辨率已足够，跳过超分辨率",
+            "strength": 0.0
+          },
+          {
+            "name": "realtime_tracking",
+            "run": false,
+            "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+            "strength": 0.0
+          }
+        ],
+        "notes": [
+          "像素增强（Pixel Boost）只提高处理分辨率，不等同于 Real-ESRGAN 超分辨率"
+        ],
+        "input_score": 0.856,
+        "region_score": 1.0
+      },
+      "error": "",
+      "note": "",
+      "module": "scheduler",
+      "fallback": "调度失败时保持原计划步骤继续执行"
+    },
+    {
+      "stage": "engine_prepare",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:27:53",
+      "seconds": 0.24,
+      "inputs": {},
+      "outputs": {
+        "source_face": "已提取",
+        "person_ids": []
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "swap",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:27:53",
+      "seconds": 31.42,
+      "inputs": {
+        "restore": false,
+        "usm": false,
+        "auto_restore": false,
+        "restore_model": "",
+        "restore_strength": 0.0,
+        "face_parsing": true,
+        "illumination_strength": 0.75
+      },
+      "outputs": {
+        "faces": 5,
+        "restore": false,
+        "auto_restore": false,
+        "restore_strength": 0.0,
+        "artifact": "D:\\A\\HCSP\\Outputs\\artifacts_20261224_022752\\01_swap.jpg",
+        "restore_failed": 0,
+        "restore_skipped": 0,
+        "parsing": {
+          "backend": "heuristic",
+          "glasses_ratio": 0.0,
+          "hair_ratio": 0.0058,
+          "protected_ratio": 0.0054,
+          "skipped": false,
+          "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区"
+        },
+        "illumination": {
+          "applied": false,
+          "reason": "candidate_worsened_delta_e",
+          "pixels": 16189,
+          "strength": 0.75,
+          "skin_stats": true,
+          "delta_e_before": 3.18,
+          "delta_e_after": 3.18,
+          "delta_e_gain": 0.0,
+          "candidate_delta_e_after": 3.54,
+          "luminance_gain": 0.993,
+          "luminance_offset": 0.35,
+          "shadow_gain": 1.2,
+          "highlight_gain": 1.076
+        },
+        "pose": {
+          "yaw": -2.7,
+          "pitch": 4.5,
+          "roll": 0.3,
+          "pose_score": 0.0,
+          "yaw_norm": -0.032,
+          "pitch_norm": 0.065,
+          "label": "正面",
+          "valid": true
+        }
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "blend",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:28:25",
+      "seconds": 0.29,
+      "inputs": {
+        "feather": 0.22
+      },
+      "outputs": {
+        "artifact": "D:\\A\\HCSP\\Outputs\\artifacts_20261224_022752\\02_blend.jpg"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "evaluate",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:28:25",
+      "seconds": 1.07,
+      "inputs": {
+        "threshold": 0.42
+      },
+      "outputs": {
+        "verdict": "pass",
+        "defect": "",
+        "identity": 0.834,
+        "sharpness": 95.1,
+        "blended_ratio": 0.186,
+        "edge_stop": 0.302
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "ai_optimize",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:28:26",
+      "seconds": 0.65,
+      "inputs": {
+        "source": "本地规则"
+      },
+      "outputs": {
+        "actions": [],
+        "notes": [
+          "无需额外优化"
+        ],
+        "score": 1.5803,
+        "source": "本地规则"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "quality_report",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:28:27",
+      "seconds": 0.01,
+      "inputs": {},
+      "outputs": {
+        "overall": 0.937,
+        "grade": "A",
+        "verdict": "retry",
+        "scores": {
+          "identity": 1.0,
+          "structure": 1.0,
+          "pose": 1.0,
+          "edge": 0.957,
+          "occlusion": 1.0,
+          "sharpness": 0.727,
+          "color": 0.771
+        },
+        "suggestions": [
+          "存在侧脸/较大角度，姿态分析与关键点匹配已自动启用",
+          "画面中有 5 张人脸，按当前设置处理目标人脸",
+          "restore 指标缺失，无法验证该维度质量"
+        ]
+      },
+      "error": "",
+      "note": "",
+      "module": "quality_assessment",
+      "fallback": "报告组装失败时保留基础质评结果"
+    },
+    {
+      "stage": "export",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:28:27",
+      "seconds": 0.0,
+      "inputs": {},
+      "outputs": {
+        "output": "D:\\A\\HCSP\\Outputs\\result_20261224_022752.jpg"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "report",
+      "attempt": 1,
+      "status": "ok",
+      "started": "02:28:27",
+      "seconds": 0.05,
+      "inputs": {
+        "path": "D:\\A\\HCSP\\Outputs\\report_20261224_022752.md"
+      },
+      "outputs": {},
+      "error": "",
+      "note": ""
+    }
+  ]
+}
