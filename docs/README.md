@@ -69,6 +69,7 @@
 | [operations/WINDOWS_VALIDATION_TRACKER.md](operations/WINDOWS_VALIDATION_TRACKER.md) | 逐项能力的代码状态与验证状态台账（IMPLEMENTED ≠ VERIFIED） |
 | [operations/WINDOWS_VALIDATION_REPORT.md](operations/WINDOWS_VALIDATION_REPORT.md) | 真实 Windows 验收结果、证据与 BLOCKED/NOT RUN 项 |
 | [operations/P1-08_STATE_SOURCE_INVENTORY.md](operations/P1-08_STATE_SOURCE_INVENTORY.md) | P1-08 各端状态来源对照清单（任务/模型/成果/项目/实时/健康，G-01～G-15） |
+| [operations/AUTH_SECURITY_REVIEW.md](operations/AUTH_SECURITY_REVIEW.md) | 授权安全外部核查对照（TASK-LICENSE-001，13 项复核 + D1-D7 新发现 + 阶段 A–F 映射） |
 | [operations/ROLLBACK_GUIDE.md](operations/ROLLBACK_GUIDE.md) | 版本回滚步骤 |
 | [operations/Phase_B_修复与回归记录.md](operations/Phase_B_修复与回归记录.md) | Phase B 修复与回归结论 |
 | [operations/Phase_D_API中心与工作台闭环记录.md](operations/Phase_D_API中心与工作台闭环记录.md) | Phase D API 中心与工作台闭环 |

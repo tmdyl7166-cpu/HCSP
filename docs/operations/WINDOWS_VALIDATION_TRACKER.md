@@ -175,8 +175,8 @@
 | P2-04 | 光照与颜色匹配：肤色、亮度、色温、阴影、环境光一致 | illumination_match 在 Lab 做阴影/亮部分区增益；color_consistency ΔE 门禁 | 阴影/环境光一致性为近似统计；真实光影场景需样本回归 | OFFLINE 可核对；真实样本 BLOCKED |
 | P2-05 | 细节恢复：GFPGAN 使用条件，避免过度磨皮/纹理丢失/锐化伪影 | GFPGAN 修复会话可建；restore 身份失真指标入门禁；Real-ESRGAN 可选、缺权重回退 Lanczos | 需核对修复触发条件、强度上限、保真度权重；过度磨皮/伪影缺样本判定 | OFFLINE 可补条件核对；观感 BLOCKED |
 | P2-06 | 多人脸：识别、目标身份绑定、逐脸处理、错误目标防护 | 多脸检测；圈选阈值 0.50 同一人带；逐脸交换；误匹配有防护 | 多人交叉时身份绑定与错脸防护在真实多人样本复测；仅最大脸分支已验 | OFFLINE 可补对照；真实样本 BLOCKED |
-| P2-07 | 视频时序稳定：减少帧间闪烁、颜色跳变、遮罩抖动、身份切换 | FaceSmoother/MultiFaceSmoother 对 box 与关键点 EMA 时域平滑；丢失计数与重置 | 质量门禁**未纳入帧间输出闪烁/颜色跳变/身份切换**指标；缺逐帧时序稳定性度量 | OFFLINE 可补时序指标；真实视频 BLOCKED |
-| P2-08 | 统一自动质量门禁：身份/几何/边缘/光照/清晰度/时序/文件有效性 | assess_final 已覆盖 identity/structure/pose/edge/occlusion/sharpness/color/restore 八维 | 门禁缺**时序稳定性维度**与**输出文件可重读/格式尺寸有效性**的直接断言；需把各维度统一成可验收闸门 | OFFLINE 可补门禁维度 |
+| P2-07 | 视频时序稳定：减少帧间闪烁、颜色跳变、遮罩抖动、身份切换 | FaceSmoother/MultiFaceSmoother 对 box 与关键点 EMA 时域平滑；丢失计数与重置 | **已接入门禁**：`temporal_metrics()` 汇总 flicker/identity_std/color_jump/identity_switch，序列评估把 flicker/identity_std 传入 `assess_final`；阈值 flicker>28、identity_std>0.10、color_jump>12、身份切换判返工；真实视频观感仍需样本复测 | IMPLEMENTED（离线单测）；真机 BLOCKED |
+| P2-08 | 统一自动质量门禁：身份/几何/边缘/光照/清晰度/时序/文件有效性 | assess_final 八维 + 时序维度 + 输出文件有效性硬门禁 | **已补齐**：新增 `temporal` 维度（权重 0.08，权重重归一）；新增 `media.validate_output_file()` 统一存在/可读/非空/可重读/格式/尺寸/帧数断言；门禁按上下文判定（单帧/未交付 → N/A，序列/待交付 → unknown 不默认通过，失效 → fail）；交付链路接线待 P0-06 | IMPLEMENTED（离线单测 12 例）；成品端到端 BLOCKED |
 
 ## 21. P4 文档与正式交付清单（2026-12-24 登记）
 
@@ -192,3 +192,19 @@
 | P4-06 | 最终交付包 | 源码/资源/配置/脚本/测试工具/验收文档待组织；运行日志与临时文件已在 P0-01/02 移出索引 | 正式包排除 Logs/Outputs/Projects/.tmp/Cache 与临时备份；纳入正式源码、资源、配置模板、部署脚本、测试工具、验收文档；在 Phase 09/10 打包核对 | 打包组装 BLOCKED（待前序闭环） |
 
 > 备注：第七步序列中提到的 P3-01～P3-08 清单尚未提供，待补充后再登记。
+
+## 22. 授权安全整改（TASK-LICENSE-001，2026-12-24 核对）
+
+> 对照审计全文见 [`AUTH_SECURITY_REVIEW.md`](./AUTH_SECURITY_REVIEW.md)。基线 HEAD `f81eba0` 与 `origin/main` 一致；判定以本地实跑为准。外部审查 13 项中：REAL-阻断 6 项、REAL-缺口 2 项、部分成立 2 项、评审陈旧 3 项；另发现 D1–D7。
+
+| ID | 事项 | 本地现状 | 缺口 / 下一步 | 状态 |
+| --- | --- | --- | --- | --- |
+| L-01 | 移除客户端 TOTP 种子与本地 TOTP 校验 | `auth_config.py:18` 内嵌种子；`verify_totp` 客户端比对；对话框/安装器调用 | 种子归管理端；客户端不参与 TOTP 校验；待旧格式兼容策略确认 | NOT_STARTED（REAL-阻断） |
+| L-02 | 移除客户端激活码哈希与 fixed_code 签发 | `auth_config.py:37-48` 10 条摘要；`activate_at()` 写无签名 fixed_code 许可证 | 删除本地激活码校验与旧签发路径；激活改走管理端许可证导入 | NOT_STARTED（REAL-阻断） |
+| L-03 | 统一许可证持久化路径 | 常量已指 APPDATA；运行时查找/导入仍写 `SETTINGS_DIR/license.json` | 统一正式授权目录，复核全部读写方与迁移/回退 | NOT_STARTED（部分成立） |
+| L-04 | 启动流程授权隔离 | 预热/已 bootstrap 门禁；但顶层导入容器/主窗口、未授权仍 `ServiceContainer()` 与 `MainWindow()`、vcam/AI 定时器未门禁 | 延迟副作用导入；未授权路径不构造容器/主窗口；后台定时器按授权门禁 | NOT_STARTED（REAL-阻断） |
+| L-05 | 授权模块分层拆分 | 扁平 `licensing.py`；无 Manager/Validator/Storage/DeviceIdentity/Verifier | 复用现有机器指纹/失败计数/持久化，拆为 `licensing/` 包；旧模块退兼容层 | NOT_STARTED（REAL-缺口） |
+| L-06 | 签名材料与规范化序列化 | 当前签 v/product/machine/code_id/activated_at | 扩展全安全字段；规范化 JSON 序列化；key_id/格式版本/features 入签 | NOT_STARTED（REAL-缺口） |
+| L-07 | 启动 ImportError 阻断（D1） | `main.py:24` 导入不存在的 `ensure_licensed`，`import app.main` 退出码 1；既有测试未覆盖 `app.main` | 建议先最小修复失效导入，恢复可启动；再进入 L-01 改造 | BLOCKED 待确认 |
+| L-08 | 残留临时文件清理（D5） | `app/core/auth_config_tmp.py` 已入库，引用未定义符号 | 删除该文件并确认无引用 | NOT_STARTED（P1 卫生） |
+| L-09 | 授权安全自动化与真机验收 | 现有仅契约 + HMAC 拒绝用例 | 补正确/错误公钥、错设备、错产品、改签名、未知版本/key_id、HMAC 降级、无公钥、损坏文件、启动隔离、状态持久化；CPU-only 真机与发行包秘密扫描 | BLOCKED（待 L-01～06 落地） |

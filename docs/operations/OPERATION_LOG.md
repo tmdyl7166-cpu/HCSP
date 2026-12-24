@@ -421,3 +421,57 @@
 - 状态: DONE（清单盘点完成）；收敛改造未开工
 - 执行者: ai
 
+## OP-0026 · 2026-12-24 · feature · P2-08 门禁维度补齐（时序稳定性 + 输出文件有效性），P2-07/08 台账更新
+- 目标: 从 P2-08 门禁维度入手补齐可离线落地的断言：把序列已算出的 flicker/identity_std 接入质量门禁，新增统一输出文件有效性校验；P2-01～06 观感算法本轮不改，如实标注 BLOCKED。
+- 变更:
+  - `app/core/quality_assessment.py`｜修改｜新增 `temporal` 维度：`temporal_metrics()` 汇总 flicker/identity_std/color_jump/identity_switch（阈值 flicker_max=28.0、identity_std_max=0.10、color_jump_max=12.0）；WEIGHTS 重归一为 identity 0.24/structure 0.12/pose 0.09/edge 0.12/occlusion 0.09/sharpness 0.11/color 0.08/restore 0.05/temporal 0.08；门禁按上下文判定（单帧/未交付 → `na`，序列/待交付缺指标 → `unknown` 不默认通过，失效 → `fail`）；时序失效 defect=`temporal`，输出失效 defect=`output_invalid`（硬失败 verdict=fail）。
+  - `app/core/media.py`｜修改｜新增 `validate_output_file(path, kind="auto", min_width, min_height, min_frames)`：校验存在/可读/非空/可重读/格式可识别/尺寸/帧数，返回 `{kind, passed, exists, readable, format_ok, dimensions_ok, size_ok, size_bytes, width, height, frames, reasons}`。
+  - `app/engines/registry.py`｜修改｜序列 `seq_metrics` 补 `flicker/identity_std/is_sequence`，把序列评估指标传入 `assess_final`。
+  - `tests/unit/test_quality_gate_temporal.py`｜新增｜12 例：时序评分高低、身份切换、单帧 N/A、输出失效硬失败、图片存在/缺失/空/损坏/未知格式。
+  - `docs/operations/WINDOWS_VALIDATION_TRACKER.md`｜修改｜P2-07/P2-08 两行更新为 IMPLEMENTED（离线单测），真机/成品端到端 BLOCKED；P2-01～06 维持 BLOCKED。
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜REPORT_FACTS `static_check_files` 310→311（新测试文件）。
+- 验证:
+  - `python -m tools.test_runner --suite unit` → 38 项通过 / 失败 0 / 错误 0 / 未执行 0 / 430 用例（1071.36s）。
+  - pipeline：前 12 项 PASS；`selftest_cancel` 10 例、`selftest_queue` 17 例、`selftest_serial_queue`、`selftest_video_ai` 均 PASS；`selftest_micro` 超时记未执行（环境/素材受限，非本轮回归）。
+  - ai：`selftest_policy/ai_presets/replan/retry_auto/fallback/analysis/ai/ai_page` 全部 PASS（selftest_ai 0 用例，本地后端不可用按 not_run 口径）。
+  - `python -m tools.test_runner --suite regression` → 13 项通过 / 失败 0 / 错误 0 / 未执行 3 / 242 用例（555.0s）。
+  - `verify_versions` PASS（7.0.0）；`static_check` 311 文件 / 错误 0 / 警告 45（基线）；`verify_reports` PASS。
+  - 单测隔离：`tests/unit.test_quality_gate_temporal` 12/12 OK；`selftest_v61`、`tests.gui.test_workbench_ui` 隔离直跑通过（runner 整队时一次 workbench_ui FAIL 判定为内存争用 flake，干净复跑 0 失败）。
+- 回滚: 还原上述 3 个生产/测试文件与台账、审计报告改动；新增测试文件删除即可。
+- 状态: IMPLEMENTED（离线单测覆盖）；真机视频时序观感、成品端到端文件有效性接线仍 BLOCKED（交付链路接线待 P0-06）。
+- 执行者: ai
+
+## OP-0027 · 2026-12-24 · audit · 授权安全外部核查对照（只读，未改生产代码）
+- 目标: 对外部审查 TASK-LICENSE-001 的 13 项发现逐条用本地落盘代码与实跑证据复核，区分真实缺陷/部分成立/评审陈旧，登记新发现 D1–D7 与阶段 A–F 整改映射，作为后续授权改造依据。
+- 变更:
+  - `docs/operations/AUTH_SECURITY_REVIEW.md`｜新增｜13 项对照表（REAL-阻断 6 / REAL-缺口 2 / 部分成立 2 / 评审陈旧 3）+ D1–D7 新发现 + 已确认安全项 + 阶段 A–F 映射 + 待决策项 + 复跑命令。
+  - `docs/operations/WINDOWS_VALIDATION_TRACKER.md`｜修改｜新增第 22 节 L-01～L-09 授权整改台账。
+  - `docs/README.md`｜修改｜索引登记新审计文档，避免孤儿。
+- 关键结论:
+  - 基线 HEAD `f81eba0` == `origin/main`（0/0），工作区仅 OP-0026 文档改动。
+  - 真实阻断：客户端内嵌 TOTP 种子、10 条激活码哈希、fixed_code 本地签发、顶层导入即实例化容器、未授权仍构造容器/主窗口、vcam/AI 定时器未门禁。
+  - 评审陈旧未复现：XOR 回退、HMAC 密钥内嵌、每次临时生成私钥、签名 base64/hex 错配、无公钥回退 HMAC、HMAC 版本隔离。
+  - 新发现 D1：`app/main.py:24` 导入不存在的 `ensure_licensed`，`import app.main` 实测退出码 1（启动阻断，既有测试未覆盖 `app.main`）。
+- 验证: `placement_check` PASS（kind=doc）；`doc_impact_check` 后已补 README 索引；`git status` 确认生产代码无未提交改动；本轮未运行测试套件（只读审计）。
+- 回滚: 删除 `AUTH_SECURITY_REVIEW.md`、README 索引行与台账第 22 节。
+- 状态: DONE（只读核对与登记）；L-01～L-09 改造待确认后开工，D1 启动阻断是否先单独修复待决策。
+- 执行者: ai
+
+## OP-0028 · 2026-12-24 · feature · TASK-LICENSE-001 批次1：新授权信任包核心（离线单测）
+- 目标: 按新架构落地 Ed25519 客户端信任包的模型/设备指纹/信任锚/验签/持久化/校验/门面，不触碰旧秘密与启动链路，先以离线单测闭合验签与持久化。
+- 变更:
+  - `app/core/license/`｜新增｜`__init__.py`（LicenseManager/get_manager 门面）、`models.py`（载荷模型 + 确定性规范化序列化，安全字段 9 项）、`device_identity.py`（机器指纹，复用旧口径）、`trust.py`（内嵌公钥信任锚，key_id 索引）、`signature_verifier.py`（Ed25519 验签，hex 64 字节，拒绝未知 key_id/缺公钥）、`storage.py`（APPDATA 路径 + `HCSP_LICENSE_FILE` 隔离 + 原子写 + 备份 + 损坏拒绝）、`validator.py`（版本/产品/设备/字段/签名综合校验）、`manager.py`（status/import_file 门面，非法不写入不重签）。
+  - `tests/unit/test_license_trust.py`｜新增｜13 例：正确签名通过、错公钥、篡改 machine/product/license_id/features、未知版本、未知 key_id、HMAC 拒绝、缺签名、损坏文件、失败不落地、设备绑定、重启读取。
+  - `tools/test_runner.py`｜修改｜登记 `test_license_trust` 用例入口。
+  - `PROJECT_EXECUTION_TRACKER.md`｜新增｜TASK-LICENSE-001 唯一进度文件 LIC-001～010，批次1 证据记录。
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜static_check_files 311→320。
+- 验证:
+  - `python -m unittest tests.unit.test_license_trust -v` → 退出码 0，13 用例 OK。
+  - `python -m tools.test_runner --only test_license_trust` → 退出码 0，1 项 PASS / 13 用例 / 1.22s。
+  - `python -m unittest tests.integration.test_p0_startup_contracts` → 退出码 0，18 用例 OK（旧兼容层未受影响）。
+  - `static_check` 320 文件 / 错误 0 / 警告 45（基线）；`verify_reports` 一致；`verify_versions` 7.0.0。
+- 关键决策: 新包命名 `app/core/license/`，避免与旧 `app/core/licensing.py` 模块同名遮蔽；旧 `licensing.py` 本轮保留为兼容层，Phase A 再迁移拆除。测试密钥在 setUp 临时生成，未提交任何私钥。
+- 回滚: 删除 `app/core/license/`、`tests/unit/test_license_trust.py`、runner 登记行与 `PROJECT_EXECUTION_TRACKER.md`；旧代码路径不变。
+- 状态: IMPLEMENTED（离线单测）；LIC-002/003/004 离线闭合，LIC-008 PARTIAL；旧秘密清除（005）、界面与启动隔离（006/007）、真机验收（009）、发行包扫描（010）未开工。本轮未关闭 TASK-LICENSE-001。
+- 执行者: ai
+

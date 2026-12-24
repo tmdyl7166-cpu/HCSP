@@ -102,6 +102,11 @@ ENTRIES: list[Entry] = [
        expected="所有断言通过（16 用例）"),
     _e("test_quality_loop", "tests.unit.test_quality_loop", "unittest",
        ["unit", "ai", "pipeline"], note="质量闭环与 Agent 规则优化"),
+    _e("test_license_trust", "tests.unit.test_license_trust", "unittest",
+       ["unit"], note="授权信任包 Ed25519 验签与持久化",
+       objective="验证正确签名通过、错误公钥/篡改字段/未知版本/未知 key_id/HMAC/缺签名/损坏文件拒绝、原子写入与重启读取、设备绑定",
+       inputs="临时生成 Ed25519 密钥对 + 临时许可证目录（HCSP_LICENSE_FILE）",
+       expected="所有断言通过（13 用例）"),
     _e("test_model_service", "tests.model.test_model_service", "unittest",
        ["unit"], note="统一模型服务"),
     
