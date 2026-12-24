@@ -1887,6 +1887,7 @@ def _run_with_replan(kind: str, run_once, args: tuple, kwargs: dict, *,
                 "report": report, "quality": quality or
                 {"verdict": "fail", "reason": "自动重规划未通过"},
                 "plan": planner.explain(_plan_from_dict(doc)),
+                "stages": stages,
                 "replan": {"attempts": len(history), "history": history,
                            "attempted_plans": attempted, "stopped": True,
                            "recommendations": history[-1].get("recommendations", []) if history else []},

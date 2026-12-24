@@ -6,7 +6,7 @@
 
 - **项目**：HCSP（Windows 桌面 AI 换脸工作台）
 - **版本**：7.0.0（`APP_VERSION=7.0.0`，版本号归一为 `7.0.0.0 / v7.0.0`）
-- **HEAD**：`e78c4fd`（main，2026-12-24）
+- **HEAD**：`de09233`（main，2026-12-24）
 - **记录日期**：2026-12-24
 - **运行环境**：Windows 本机 offscreen（`QT_QPA_PLATFORM=offscreen`），Python 3.12.10，OpenCV 4.14.0，NumPy 2.5.5，PySide6 6.12.1，ONNX Runtime **CPU Provider**（无 CUDA/DirectML）。
 
@@ -27,8 +27,8 @@
 
 ## 3. 总体结论
 
-- 自动化测试四套件（unit / pipeline / ai / regression）已达到 **FAIL=0、ERR=0**；未执行项均写明客观环境原因。
-- 离线可自动化链路（检测→换脸→融合→修复、视频小样、任务/项目/成果登记、规则化 AI 规划与返工闭环、授权生命周期、虚拟摄像头共享内存）已在本机真实跑通并留证。
+- 自动化测试套件（unit / pipeline / ai / regression / integration）当前代码态 **FAIL=0、ERR=0**；未执行项均写明客观环境原因（内存/摄像头/网络/vcam），未冒充通过。
+- 离线可自动化链路（检测→换脸→融合→修复、视频小样、任务/项目/成果登记、规则化 AI 规划与返工闭环、新授权包离线单测/契约、虚拟摄像头共享内存）已在本机跑通并留证；真机授权弹窗与完整启动不在此列。
 - 依赖物理摄像头、真人出镜、外网/云端密钥、GPU、真实安装包的项 **尚未 VERIFIED**，按 BLOCKED / NOT RUN 登记到物理机与联网批次，不冒充通过。
 
 ## 4. 质量门禁快照（2026-12-24）
@@ -39,7 +39,7 @@
 | `static_check` | VERIFIED | 错误 0 · 警告 45（警告为历史基线，未新增） |
 | `verify_reports` | VERIFIED | 审计事实区块与 `reports/static_check.json` 吻合 |
 | `verify_bundled_assets` | VERIFIED | 4 模型哈希/体积一致，随包资源齐全 |
-| 四套件回归 | VERIFIED（0 FAIL / 0 ERR） | unit 38/430 用例；pipeline 15 PASS + 1（micro）超时未执行；ai 8 项 PASS；regression 13 PASS / 3 未执行；未执行项为环境/素材受限，非本轮回归 |
+| 套件回归 | VERIFIED（0 FAIL / 0 ERR，离线作用域） | unit 41 PASS / 460 用例；pipeline 11 PASS / 6 未执行（内存）/175；ai 13 PASS / 3 未执行（内存）/163；regression 3 PASS / 13 未执行（内存/摄像头/网络）/92；integration 13 PASS / 3 未执行（内存/vcam）/559；明细见 `PROJECT_EXECUTION_TRACKER.md` 批次 4 |
 
 ## 5. 阶段滚动状态
 
@@ -47,7 +47,7 @@
 | --- | --- | --- | --- |
 | 阶段1 基线 | 基线扫描、现有测试盘点 | VERIFIED | `validation/evidence/stage1_baseline_2026-12-24/` |
 | 阶段2 模型验收 | 随包模型存在性、体积、哈希、可加载 | VERIFIED（离线） | `stage2_model_acceptance_2026-12-24/` |
-| 阶段3 授权 | TOTP/固定码/锁定/许可证生命周期、后端探针 | VERIFIED（离线）；联网授权 BLOCKED | `stage3_authorization_2026-12-24/` |
+| 阶段3 授权 | 新 Ed25519 许可证生命周期/导入/验签/启动隔离；旧 TOTP/固定码/本地签发/会话旁路已下线拒绝 | TESTING（离线单测/契约）；真机弹窗/授权后完整启动/离线重启/二机绑定/发行包秘密扫描 BLOCKED | 新包 `app/core/license/`；旧 `stage3_authorization` 探针为历史快照；明细见 `PROJECT_EXECUTION_TRACKER.md` §4.2/批次1–4 |
 | 阶段4 图片合成 | 检测→换脸→融合→修复→导出，多人/仅最大脸 | VERIFIED（离线真实模型） | `stage4_image_synthesis_2026-12-24/` |
 | 阶段5 视频合成 | 小样视频逐帧合成、产物登记 | VERIFIED（离线小样）；长视频/音画同步待补 | `stage5_video_synthesis_2026-12-24/` |
 | 阶段6 实时/虚拟摄像头 | 服务层方法、DLL/哈希、共享内存生命周期 | 服务层 VERIFIED；物理摄像头/OBS/浏览器识别 BLOCKED | `stage6_realtime_vcam_2026-12-24/` |
@@ -73,14 +73,14 @@
 | 阶段 | 目标 | 当前状态 | 已具备 / 缺口 | 下一动作 |
 | --- | --- | --- | --- | --- |
 | Phase 01 环境基础 | Python、虚拟环境、依赖、源码编译、静态扫描 | VERIFIED（离线） | `.venv` 3.12.10；依赖可导入；`static_check` 错误 0；`verify_versions`/`verify_reports` 通过 | 维持基线；新增依赖先过版本与静态门禁 |
-| Phase 02 安全与模型基础 | 授权签名、模型完整性、SHA256、模型加载与真实推理 | TESTING | 4 模型 SHA256/体积一致、可加载；授权生命周期离线跑通。**缺口**：完整签名验证链、本地模型真实推理（`llama_cpp` 未装）、下载完整性 | 补齐签名链与本地推理运行时，再做真实推理留证 |
+| Phase 02 安全与模型基础 | 授权签名、模型完整性、SHA256、模型加载与真实推理 | TESTING | 4 模型 SHA256/体积一致、可加载；新 Ed25519 验签链离线单测/契约通过。**缺口**：本地模型真实推理（`llama_cpp` 未装）、下载完整性、真机许可证落盘/二机绑定 | 补齐本地推理运行时与真机许可证留证，再做真实推理验收 |
 | Phase 03 图片合成 | 导入→最终图片、画质验收、成果登记 | VERIFIED（离线真实模型） | 检测→换脸→融合→修复→导出、多人/圈选、产物登记已留证；质量门禁离线通过 | 真机/高分辨率样本回归；身份一致性与融合优化对照 |
 | Phase 04 视频合成 | 视频读取→输出、音轨合并、质量评估、断点续跑 | TESTING | 小样视频逐帧合成与登记已留证。**缺口**：长视频、音轨合并/同步、断点续跑、视频质量门禁 | 补音轨合并与续跑；长样本在受控环境实测 |
 | Phase 05 AI 工作台 | 分析、规划、工具调用、执行、返工、最终交付 | TESTING | 规则规划、工具白名单、参数消毒、返工与交付闭环（替身契约）已 VERIFIED。**缺口**：真实工具引擎执行、真实权重返工、本地/云端推理接入 | 工具逐项接真实引擎并留证；闭环闸门对齐 X3 |
 | Phase 06 实时摄像头 | 真实摄像头、实时换脸、FPS、跟踪、OBS 虚拟摄像头 | BLOCKED | 服务层/DLL 哈希/共享内存生命周期离线 VERIFIED。**阻断**：无物理摄像头、无真人、未装 OBS/pyvirtualcam | 接物理设备后做采集→跟踪→实时合成→虚拟摄像头消费者端识别 |
 | Phase 07 全局数据联动 | 项目、任务、设置、成果、模型中心统一 | TESTING | 离线持久化与恢复、删除闸门 VERIFIED。**缺口**：X1 服务入口收敛、X2 模型/任务/错误状态统一、X3 成果交付九步闸门 | 先做服务入口与状态统一的代码盘点，再逐步收敛 |
 | Phase 08 性能及稳定性 | CPU/GPU、显存、内存、并发、异常恢复、长期运行 | NOT_STARTED | 仅 CPU Provider；无受控基准机。**阻断**：缺 GPU/物理长时环境 | Phase 08 受控机建 CPU/GPU 性能矩阵与长稳、异常恢复用例 |
-| Phase 09 Windows 安装交付 | 打包、安装、授权、升级、卸载、干净环境验收 | NOT_STARTED | 安装/卸载/打包脚本已存在（IMPLEMENTED），未实机验证 | 真实打包后在干净环境做安装/升级/卸载全场景 |
+| Phase 09 Windows 安装交付 | 打包、安装、授权、升级、卸载、干净环境验收 | NOT_STARTED | 安装/卸载/打包脚本已存在（IMPLEMENTED），但其旧 TOTP/固定码门禁符号已被兼容外壳拒绝，安装器迁移 TASK-LICENSE-003 DEFERRED；未实机验证 | 确认安装器交付形态后迁移到新许可证门禁，再在干净环境做安装/升级/卸载全场景 |
 | Phase 10 最终验收 | 完整回归、用户手册、部署文档、质量报告、版本冻结 | NOT_STARTED | 前序阶段未闭环。**交付物**：含一份对整个项目的完整总结细节描述文档 | 全部阶段 VERIFIED 后冻结版本并产出总结文档 |
 
 ## 8. 后续批次（DEFERRED）

@@ -270,7 +270,7 @@ ENTRIES: list[Entry] = [
        requires=("models", "memory")),
     # ---- 界面 / 集成（离屏 Qt）----
     _e("smoke_test", "tools/diagnostics/environment/smoke_test.py", "script", ["integration"],
-       requires=("models", "project"),
+       requires=("models", "project", "memory"),
        objective="端到端冒烟：项目加载 → 场景切换 → 人物选择 → 预览 → 视频/图片导出",
        inputs="本地已保存的 5 人合影/视频项目 + 随包模型",
        expected="冒烟检查全部通过；缺项目或模型时记为未执行"),

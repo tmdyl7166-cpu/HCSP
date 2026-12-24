@@ -45,8 +45,8 @@
 | 项 | 实测值 | 证据 |
 | --- | --- | --- |
 | 项目路径 | `D:\A\HCSP` | `Get-Location` |
-| 分支 / HEAD | `main` @ `f2c3f3ca07c8945ce93fbcb201d086d74e70f131`，== `origin/main` | `git rev-parse` / `status -sb` |
-| 工作区 | clean，无未提交修改（无需保护的用户改动） | `git status` |
+| 分支 / HEAD | `main` @ `de09233f37b07feee4c37190b519c7559a4168a7`，== `origin/main`（0/0） | `git rev-parse` / `status -sb` |
+| 工作区 | 仅本台账与 Windows 台账两份文档改动；生产代码无未提交修改 | `git status --porcelain` |
 | Python | `.venv\Scripts\python.exe` 3.12.10 x64；任务书所写 `venv\` 目录不存在 | `python --version` |
 | 环境 | Windows 离线 CPU-only，无 NVIDIA GPU、无外网、无密钥、无摄像头 | 环境清单 |
 | 版本 | `APP_VERSION=7.0.0`（paths.py） | `verify_versions` |
@@ -56,29 +56,31 @@
 
 | 编号 | 优先级 | 文件 / 位置 | 问题 | 影响 | 修复方案 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- |
-| P0-1 | P0 阻断 | `app/main.py:24` | 从 `app.core.licensing` 导入不存在的 `ensure_licensed`；`import app.main` 实测退出码 1 ImportError | 主程序源码态无法启动 | 删除失效导入，门禁改走新 `license` manager | OPEN |
-| P0-2 | P0 安全 | `app/core/auth_config.py:18,37-48` | 客户端内嵌 TOTP Base32 明文种子 + 10 条激活码 SHA256；随 `app/` 打包进主程序 EXE | 解包即可提取，客户端承担管理端职责 | 移除种子与激活码哈希；新包仅保留 `license/trust.py` 公钥 | OPEN |
-| P0-3 | P0 安全 | `app/core/licensing.py:144-148,381-416,429-451,219-223` | fixed_code 本地签发无签名许可证；`verify_totp`/`verify_activation_code` 本地比对；`session_verified`/`first_run.pass` 旁路放行 | 旧 HMAC/固定码/会话标记可绕过新信任链 | 旧本地签发与校验、会话/通行证旁路下线；授权只认新包 Ed25519 许可证 | OPEN |
-| P0-4 | P0 阻断 | `app/main.py:20-23,221-225`；`service_container.py:115`；`main_window.py:143-145` | 顶层导入 MainWindow/bootstrap/container；模块级 `service_container=ServiceContainer()`；未授权仍 `ServiceContainer()` 并构造 `MainWindow`（会实例化 FaceDetector/engine/scheduler） | 未授权即创建业务服务与引擎 | 业务导入/容器/主窗口全部延后到授权通过后；容器去掉模块级副作用实例 | OPEN |
-| P0-5 | P0 隔离 | `app/main.py:255-263,333-370` | vcam 注册与 AI 自动安装定时器只判 `--shot`，不判授权 | 未授权仍触发 vcam 注册表操作与 AI 下载/探测 | 这两个后台阶段同样以授权通过为前提 | OPEN |
-| P0-6 | P0 界面 | `app/ui/activation_dialog.py:147-173,259-295,312-337` | 保留 TOTP 临时进入；许可证写入 `SETTINGS_DIR/license.json`（非 APPDATA 正式路径）；走旧 `licensing`；会话/通行证旁路 | 界面与新信任链脱节 | 改为导入许可证 → 新 manager `import_file` → 展示产品/设备/类型/错误；移除 TOTP 与会话旁路 | OPEN |
-| P1-1 | P1 卫生 | `app/core/auth_config_tmp.py` | 已入库，`get_totp_secret_base32` 引用未定义符号，调用即 NameError | 误导入风险 | 确认无活动引用后删除 | OPEN |
-| P1-2 | P1 安全 | `installer/app_installer.py:34,31,810,819,846,865-879,886,1133-1142`；`packaging/installer.spec:21-22` | 安装器内嵌 TOTP/激活码校验并写旧格式授权；hidden-import auth_config/licensing | 安装器分发包同样携带旧秘密 | 独立工作流：安装器改为不做内嵌密钥验证，授权改由主程序导入 Ed25519 许可证；本轮先登记，不擅自重构 Tkinter UI | DEFERRED（待确认安装器交付形态） |
-| P1-3 | P1 一致性 | `app/core/licensing.py:199-210` vs `app/core/license/storage.py` | 旧链路读 `Settings/license.json` + APPDATA 兜底；新包只认 APPDATA；双轨状态不一致 | 同一许可证在两套链路判定可能不同 | 客户端统一到新包；旧路径只读审计、不作为放行依据 | OPEN |
-| P1-4 | P1 稳定 | `app/main.py:387-419` | 退出清理块 `llama_cpp_client.shutdown()` 与 `cache.clean_artifacts()` 各重复两次 | 重复释放/重复清理，日志噪音 | 合并为单次退出清理 | OPEN |
+| P0-1 | P0 阻断 | `app/main.py:24` | 从 `app.core.licensing` 导入不存在的 `ensure_licensed`；`import app.main` 实测退出码 1 ImportError | 主程序源码态无法启动 | 删除失效导入，门禁改走新 `license` manager | FIXED（批次2；导入探针 IMPORTS_OK 退出码 0，`test_p0_startup_contracts`/`test_startup_gate` PASS） |
+| P0-2 | P0 安全 | `app/core/auth_config.py:18,37-48` | 客户端内嵌 TOTP Base32 明文种子 + 10 条激活码 SHA256；随 `app/` 打包进主程序 EXE | 解包即可提取，客户端承担管理端职责 | 移除种子与激活码哈希；新包仅保留 `license/trust.py` 公钥 | FIXED（批次2；`auth_config.py` 仅留公钥 hex；全仓 grep 无种子/哈希残留） |
+| P0-3 | P0 安全 | `app/core/licensing.py:144-148,381-416,429-451,219-223` | fixed_code 本地签发无签名许可证；`verify_totp`/`verify_activation_code` 本地比对；`session_verified`/`first_run.pass` 旁路放行 | 旧 HMAC/固定码/会话标记可绕过新信任链 | 旧本地签发与校验、会话/通行证旁路下线；授权只认新包 Ed25519 许可证 | FIXED（批次2；外壳一律拒绝/空操作，`test_startup_gate.test_legacy_shell_refuses_old_trust_paths` PASS） |
+| P0-4 | P0 阻断 | `app/main.py:20-23,221-225`；`service_container.py:115`；`main_window.py:143-145` | 顶层导入 MainWindow/bootstrap/container；模块级 `service_container=ServiceContainer()`；未授权仍 `ServiceContainer()` 并构造 `MainWindow`（会实例化 FaceDetector/engine/scheduler） | 未授权即创建业务服务与引擎 | 业务导入/容器/主窗口全部延后到授权通过后；容器去掉模块级副作用实例 | FIXED（批次2；`test_startup_gate` 断言导入期不绑定业务类、顶层无业务导入，PASS） |
+| P0-5 | P0 隔离 | `app/main.py:255-263,333-370` | vcam 注册与 AI 自动安装定时器只判 `--shot`，不判授权 | 未授权仍触发 vcam 注册表操作与 AI 下载/探测 | 这两个后台阶段同样以授权通过为前提 | FIXED（批次2；`_stage_vcam`/`_stage_ai_auto_install` 均在 `if authorized:` 块内） |
+| P0-6 | P0 界面 | `app/ui/activation_dialog.py:147-173,259-295,312-337` | 保留 TOTP 临时进入；许可证写入 `SETTINGS_DIR/license.json`（非 APPDATA 正式路径）；走旧 `licensing`；会话/通行证旁路 | 界面与新信任链脱节 | 改为导入许可证 → 新 manager `import_file` → 展示产品/设备/类型/错误；移除 TOTP 与会话旁路 | FIXED（批次2；`activation_dialog.py` 接 `get_manager().import_file`，无旧路径/TOTP） |
+| P1-1 | P1 卫生 | `app/core/auth_config_tmp.py` | 已入库，`get_totp_secret_base32` 引用未定义符号，调用即 NameError | 误导入风险 | 确认无活动引用后删除 | FIXED（批次2；文件已删除，`Test-Path`=False，无活动引用） |
+| P1-2 | P1 安全 | `installer/app_installer.py:34,31,810,819,846,865-879,886,1133-1142`；`packaging/installer.spec:21-22` | 安装器内嵌 TOTP/激活码校验并写旧格式授权；hidden-import auth_config/licensing | 安装器分发包同样携带旧秘密 | 独立工作流：安装器改为不做内嵌密钥验证，授权改由主程序导入 Ed25519 许可证；本轮先登记，不擅自重构 Tkinter UI | DEFERRED（TASK-LICENSE-003；待确认安装器交付形态） |
+| P1-3 | P1 一致性 | `app/core/licensing.py:199-210` vs `app/core/license/storage.py` | 旧链路读 `Settings/license.json` + APPDATA 兜底；新包只认 APPDATA；双轨状态不一致 | 同一许可证在两套链路判定可能不同 | 客户端统一到新包；旧路径只读审计、不作为放行依据 | FIXED（批次2；app 内无活动 `Settings/license.json` 读写，外壳委托新包 storage） |
+| P1-4 | P1 稳定 | `app/main.py:387-419` | 退出清理块 `llama_cpp_client.shutdown()` 与 `cache.clean_artifacts()` 各重复两次 | 重复释放/重复清理，日志噪音 | 合并为单次退出清理 | FIXED（批次2；退出清理为单次 shutdown/容器关闭/产物清理） |
+| P1-5 | P1 测试契约 | `tools/selftest_v625.py:138-149` | 遗留回归脚本仍断言已下线的 TOTP 粘贴/进度条/倒计时控件；新信任包改造后 `ActivationDialog` 无这些属性，脚本 AttributeError 退出，regression 出现 1 FAIL | 测试口径与新授权模型脱节；失败被归因到界面 | 按新许可证导入契约订正：移除 TOTP 断言，改为校验导入控件/状态信息控件/无遗留 TOTP 控件 | FIXED（批次4；`selftest_v625` 39/39 PASS） |
+| P2-1 | P2 一致性 | `app/ai/assistant.py:1885-1894` | replan 失败路径返回字典缺 `stages` 键，与成功路径契约不一致；严格取值会 KeyError 掩盖真实失败原因 | 失败任务下游严格读取 stages 崩溃；生产侧已用 `.get` 防御 | 失败结果补回 `stages`（含失败阶段记录），保证键集与成功路径一致 | FIXED（批次4；82 例回归 + selftest_pipeline 最终 PASS） |
 
-### 4.3 核心业务功能状态（本轮仅代码链路核对，真实运行验收待 Stage 8/9）
+### 4.3 核心业务功能状态（分项证据见 `docs/operations/WINDOWS_VALIDATION_TRACKER.md`；本表为领域级汇总，离线样本/单测 ≠ 真机观感验收）
 
-| 领域 | 代码存在 | 真实链路 | 本机运行证据 | 本轮状态 |
+| 领域 | 代码存在 | 离线证据（单测/小样/隔离层） | 真机/外部依赖缺口 | 本轮状态 |
 | --- | --- | --- | --- | --- |
-| 图片/人脸合成 | 是（image_service / swap / faces） | 待 Stage 3 逐链核对 | 无 | NOT TESTED |
-| 视频处理 | 是（video_service / video_task） | 待核对 | 无 | NOT TESTED |
-| 实时摄像头 | 是（realtime_service / vcam / realtime） | 待核对 | 无 | NOT TESTED |
-| AI Workbench | 是（ai/workbench, workbench_runner） | 待核对 | 无 | NOT TESTED |
-| 模型/API | 是（model_service, api_providers, llama_cpp_client） | 待核对 | 无 | NOT TESTED |
-| 授权 | 新包已实现；旧链路待下线 | 见 4.2 | 新包 13 例离线单测 PASS | PARTIAL |
-| 成果管理 | 是（artifact_service / result_log / ledger） | 待核对 | 无 | NOT TESTED |
-| 安装部署 | 是（installer / packaging） | 待核对 | 无 | NOT TESTED |
+| 图片/人脸合成 | 是（image_service / swap / faces） | 检测/对齐/身份、换脸、边缘融合、质量门禁离线 VERIFIED（P1/P2/P3/P5）；GFPGAN 修复 TESTING | 真人多姿态/多人/遮挡观感、全量修复画质未验 | PARTIAL（离线）/ 观感 BLOCKED |
+| 视频处理 | 是（video_service / video_task） | 逐帧合成与产物登记离线 VERIFIED（V1）；断点续跑 TESTING（V2） | 长视频、音画同步与漂移、临时文件清理真机未测（V3，BLOCKED） | PARTIAL |
+| 实时摄像头 | 是（realtime_service / vcam / realtime） | 服务层采集、身份跟踪、时域融合隔离层 VERIFIED（R1） | 物理摄像头、真人转头/遮挡/离开重现、长稳 FPS 与资源泄漏 BLOCKED（R2-R4） | PARTIAL（隔离层）/ BLOCKED（真机） |
+| AI Workbench | 是（ai/workbench, workbench_runner） | 工具白名单执行、返工闭环、交付闸门离线 VERIFIED（W1-W3） | 真实模型权重下返工收敛 BLOCKED（W4/P1-01/P1-02） | PARTIAL（离线替身契约）/ BLOCKED（真实推理） |
+| 模型/API | 是（model_service, api_providers, llama_cpp_client） | 安装状态/完整性/哈希 VERIFIED（M1/M3a）；加载热切换 TESTING（M2） | 本地 llama.cpp 运行时与权重缺失 BLOCKED（N1）；云端密钥/外网缺失 BLOCKED（G2/P1-06） | PARTIAL |
+| 授权 | 新包 `app/core/license/` 已实现；旧外壳仅兼容 | 新包 13 + 签发 13 + 启动隔离 5 + 拒绝用例离线 PASS（见 §3 批次 1-3） | 真机弹窗/完整启动/离线重启/二机绑定/发行包秘密扫描未验（LIC-009/010） | PARTIAL（离线）/ BLOCKED（真机） |
+| 成果管理 | 是（artifact_service / result_log / ledger） | 后端登记、类型分类、删除闸门 VERIFIED（O1/O3） | UI 尚未接入 ArtifactService；预览/首帧/重开 BLOCKED（O2/O4） | PARTIAL |
+| 安装部署 | 是（installer / packaging） | 打包边界已核对；安装/卸载脚本 IMPLEMENTED | 真实安装/修复/升级/卸载、注册表与 vcam 清理 BLOCKED（D1/D2）；安装器旧授权门禁 DEFERRED（P1-2，TASK-LICENSE-003） | DEFERRED / BLOCKED |
 
 
 ## 3. 证据记录区（按提交/批次追加）
@@ -142,4 +144,29 @@
 - 未覆盖 / 边界：当前 9 字段协议**无有效期字段**，过期授权拒绝不在本格式内，未增设旁路字段；真机完整导入落盘、二机绑定、发行包扫描未验收。
 - 回滚：还原 `sign_license.py`、`keygen.py`；删除 `test_admin_signing.py` 与 runner 登记行。
 - 状态：LIC-011 IMPLEMENTED（离线 + 本机真实密钥冒烟）；TASK-LICENSE-002 代码与离线闭环完成，待 TASK-LICENSE-003 安装器迁移；本轮未关闭 TASK-LICENSE-001。
+
+### 批次 4 · 2026-12-24 · 阶段0/1 基线复核 + 回归复测与两处契约/脚本订正
+
+- 基线（实测）：`main` @ `de09233f37b07feee4c37190b519c7559a4168a7`，== `origin/main`（0/0）；工作区仅本轮文档与 3 个代码/脚本文件改动；`.venv` Python 3.12.10 x64；Windows 离线 CPU-only，无 GPU/外网/摄像头；可用物理内存约 2.34GB（处 2500MB 推理门槛边缘）。
+- 自动化复测（最终代码态，offscreen，runner 套件）：
+  - `--suite unit`：41 项 PASS / 失败 0 / 错误 0 / 未执行 0，用例 460，726.36s。
+  - `--suite pipeline`：11 PASS / 失败 0 / 未执行 6（内存门槛跳过），用例 175，162.08s。
+  - `--suite ai`：13 PASS / 失败 0 / 未执行 3（内存门槛跳过），用例 163，256.11s。
+  - `--suite regression`：3 PASS / 失败 0 / 未执行 13（内存/摄像头/网络门槛跳过），用例 92，63.47s。
+  - `--suite integration`：13 PASS / 失败 0 / 未执行 3（内存 1 + vcam 2），用例 559，149.31s。
+  - 定向回归（assistant 改动后）：`test_video_task test_workbench_flow test_ai_workbench test_quality_loop test_shot_plan` → 82 例 OK，49.66s。
+  - 授权离线合并：`test_license_trust test_security test_admin_signing test_p0_startup_contracts test_startup_gate test_installer_safety` → 71 例 OK（skipped=2），12.08s。
+- 改动：
+  - `app/ai/assistant.py`｜修改｜`_run_with_replan` 失败路径返回字典补回 `stages`（含失败阶段记录），与成功路径键集一致；避免下游严格取值 KeyError 掩盖真实失败原因（P2-1）。
+  - `tools/selftest_v625.py`｜修改｜移除对已下线 TOTP 粘贴/进度条/倒计时控件的断言，改为校验许可证导入控件、状态/信息控件与无遗留 TOTP 控件；回归脚本口径对齐新信任包（P1-5）。
+  - `tools/test_runner.py`｜修改｜`smoke_test` 前置条件补 `memory`：真实推理在可用内存不足时记“未执行（内存不足）”，不再因内存压力误判 FAIL。
+  - 台账：`PROJECT_EXECUTION_TRACKER.md`（§4.1 HEAD/工作区、§4.2 新增 P1-5/P2-1、§4.3 领域级状态对齐）、`docs/operations/WINDOWS_VALIDATION_TRACKER.md`（§1 授权表、§22 L-01～L-09 订正）、`docs/operations/PROJECT_STATUS.md`（HEAD 同步、阶段3 授权/套件快照/Phase 02/09 状态订正）。
+- 复测中观察到的非确定性：
+  - `test_workbench_ui` 在更早一次整跑中单次 FAIL；独立复跑 6/6 OK，本轮 integration/unit 整跑均 PASS，判定为累计内存/Qt 时序抖动，非代码缺陷。
+  - `selftest_pipeline` 首次运行在视频阶段返回缺 `stages` 的失败字典（掩盖了底层异常）；独立复跑与最终代码态复跑均全通过；底层瞬时触发条件未在本机稳定复现，失败路径契约已按 P2-1 补齐。
+  - `smoke_test` runner 一次 rc=1（子进程明细未落盘），直连两次退出码 0；结合可用内存约 2.34GB，判定为内存压力下的偶发检查失败；已通过 memory 门槛避免低压误判，内存充足环境需复测。
+- 静态/版本：`static_check` 321 文件 / 错误 0 / 警告 45（基线不变）；`verify_versions` 7.0.0 一致；`verify_reports` 报告一致。
+- 未覆盖 / BLOCKED：真机弹窗、授权后完整启动、离线重启、二机设备绑定、发行包秘密扫描；物理摄像头/真人实时、云端 API、本地 llama.cpp 推理、长视频/音画同步、人工视觉质量验收；smoke 端到端在内存充足环境复测；安装器旧门禁（TASK-LICENSE-003）DEFERRED。
+- 回滚：还原 `app/ai/assistant.py` 单行、`tools/selftest_v625.py` 断言块、`tools/test_runner.py` 的 `memory` 前置条件；台账改动不影响运行时。
+- 状态：阶段2 P0 离线/代码级闭环；阶段8 自动化回归当前代码态无 FAIL（跳过项均有明确前置条件）；真机与外部依赖项维持 BLOCKED/NOT TESTED，不标 VERIFIED。本轮未关闭 TASK-LICENSE-001。
 

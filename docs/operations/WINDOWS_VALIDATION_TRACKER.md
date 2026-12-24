@@ -8,11 +8,11 @@
 
 | ID | 能力 | 代码状态 | 验证状态 | 证据 / 测试 | 阻塞 · 备注 |
 | --- | --- | --- | --- | --- | --- |
-| A1 | TOTP 6 位动态码 + 固定码/许可证导入激活 | IMPLEMENTED | VERIFIED | stage3 探针；`tools/selftest_v625.py` 40 PASS | 离线作用域；真实联网激活见 A5 |
-| A2 | 失败次数限制与锁定（5 次 / 300s） | IMPLEMENTED | VERIFIED | stage3 授权台账 | 阈值为 stage3 安全值 |
-| A3 | 许可证生命周期、导入与本地存储 | IMPLEMENTED | VERIFIED | stage3 `license_lifecycle_probe.json` | — |
-| A4 | 完整签名验证链 / 权威签名验签门禁 | IMPLEMENTED | BLOCKED | stage3 后端探针 | 签名链代码在；外部权威验签闭环未在本机复测 |
-| A5 | 联网授权激活（服务端校验） | IMPLEMENTED | BLOCKED | — | 缺外网与服务端；`selftest_api_activation` 需 `HCSP_TEST_NETWORK=1` |
+| A1 | 旧 TOTP 6 位动态码 + 固定激活码本地校验 | DEPRECATED | DEPRECATED | 批次2 已下线 | 客户端不再内嵌 TOTP 种子/激活码哈希，本地比对一律拒绝；旧证据（stage3 探针）属历史快照 |
+| A2 | 旧失败次数限制与锁定（5 次 / 300s） | DEPRECATED | DEPRECATED | 批次2 外壳 `record_failure/clear_failures/locked_seconds` 空操作 | 旧锁定阈值随本地校验一并下线；新协议无失败锁定概念 |
+| A3 | 许可证生命周期、导入与本地存储（新包） | IMPLEMENTED | TESTING | `test_license_trust` 13 例；`test_admin_signing` 13 例；原子写/备份/重启读取离线通过 | 正式路径 `%APPDATA%\HCSP\license\license.json`；真机落盘与重启读取未验 |
+| A4 | 完整签名验证链 / 权威签名验签门禁 | IMPLEMENTED | TESTING | `signature_verifier` Ed25519；篡改/错公钥/未知 key_id/缺签名/坏格式拒绝离线通过 | 真机导入有效许可证闭环未复测；信任锚为公钥，无私钥 |
+| A5 | 联网授权激活（服务端校验） | NOT IMPLEMENTED | BLOCKED | — | 本产品为离线 Ed25519 许可证模式；无服务端即时激活/远程撤销能力，不宣称该能力 |
 
 ## 2. 模型中心
 
@@ -199,12 +199,12 @@
 
 | ID | 事项 | 本地现状 | 缺口 / 下一步 | 状态 |
 | --- | --- | --- | --- | --- |
-| L-01 | 移除客户端 TOTP 种子与本地 TOTP 校验 | `auth_config.py:18` 内嵌种子；`verify_totp` 客户端比对；对话框/安装器调用 | 种子归管理端；客户端不参与 TOTP 校验；待旧格式兼容策略确认 | NOT_STARTED（REAL-阻断） |
-| L-02 | 移除客户端激活码哈希与 fixed_code 签发 | `auth_config.py:37-48` 10 条摘要；`activate_at()` 写无签名 fixed_code 许可证 | 删除本地激活码校验与旧签发路径；激活改走管理端许可证导入 | NOT_STARTED（REAL-阻断） |
-| L-03 | 统一许可证持久化路径 | 常量已指 APPDATA；运行时查找/导入仍写 `SETTINGS_DIR/license.json` | 统一正式授权目录，复核全部读写方与迁移/回退 | NOT_STARTED（部分成立） |
-| L-04 | 启动流程授权隔离 | 预热/已 bootstrap 门禁；但顶层导入容器/主窗口、未授权仍 `ServiceContainer()` 与 `MainWindow()`、vcam/AI 定时器未门禁 | 延迟副作用导入；未授权路径不构造容器/主窗口；后台定时器按授权门禁 | NOT_STARTED（REAL-阻断） |
-| L-05 | 授权模块分层拆分 | 扁平 `licensing.py`；无 Manager/Validator/Storage/DeviceIdentity/Verifier | 复用现有机器指纹/失败计数/持久化，拆为 `licensing/` 包；旧模块退兼容层 | NOT_STARTED（REAL-缺口） |
-| L-06 | 签名材料与规范化序列化 | 当前签 v/product/machine/code_id/activated_at | 扩展全安全字段；规范化 JSON 序列化；key_id/格式版本/features 入签 | NOT_STARTED（REAL-缺口） |
-| L-07 | 启动 ImportError 阻断（D1） | `main.py:24` 导入不存在的 `ensure_licensed`，`import app.main` 退出码 1；既有测试未覆盖 `app.main` | 建议先最小修复失效导入，恢复可启动；再进入 L-01 改造 | BLOCKED 待确认 |
-| L-08 | 残留临时文件清理（D5） | `app/core/auth_config_tmp.py` 已入库，引用未定义符号 | 删除该文件并确认无引用 | NOT_STARTED（P1 卫生） |
-| L-09 | 授权安全自动化与真机验收 | 现有仅契约 + HMAC 拒绝用例 | 补正确/错误公钥、错设备、错产品、改签名、未知版本/key_id、HMAC 降级、无公钥、损坏文件、启动隔离、状态持久化；CPU-only 真机与发行包秘密扫描 | BLOCKED（待 L-01～06 落地） |
+| L-01 | 移除客户端 TOTP 种子与本地 TOTP 校验 | `auth_config.py` 仅留公钥；`verify_totp` 外壳返回 False；对话框不再调 TOTP | 安装器分发包 Tkinter TOTP 残留待 TASK-LICENSE-003 拆除 | FIXED（app 侧离线） |
+| L-02 | 移除客户端激活码哈希与 fixed_code 签发 | 激活码哈希已删；`activate_at`/`create_first_run_pass` 外壳返回拒绝；无本地签发 | 同上，安装器旧门禁待迁移 | FIXED（app 侧离线） |
+| L-03 | 统一许可证持久化路径 | 新包 `storage.py` 统一 APPDATA；app 内无活动 `Settings/license.json` 读写 | 历史旧证只读审计，不自动升级 | FIXED（离线） |
+| L-04 | 启动流程授权隔离 | 业务导入/容器/主窗口/vcam/AI 定时器均延后到授权通过后；未授权不构造业务服务 | 真机授权后完整启动未验 | FIXED（离线契约） |
+| L-05 | 授权模块分层拆分 | `app/core/license/` 包：Manager/Validator/Storage/DeviceIdentity/Verifier/Models；旧 `licensing.py` 退兼容外壳 | — | IMPLEMENTED（离线单测） |
+| L-06 | 签名材料与规范化序列化 | 9 字段入签；`canonical_bytes()` 确定性 JSON；管理端 `sign_license.py` 已对齐同一序列化 | — | FIXED（离线 + 真实密钥冒烟） |
+| L-07 | 启动 ImportError 阻断（D1） | `main.py` 失效导入已删；`import app.main` 退出码 0；`test_p0_startup_contracts`/`test_startup_gate` PASS | — | FIXED |
+| L-08 | 残留临时文件清理（D5） | `auth_config_tmp.py` 已删除，无活动引用 | — | FIXED |
+| L-09 | 授权安全自动化与真机验收 | 新包 13 + 签发 13 + 启动隔离 5 + 旧旁路拒绝用例离线通过；真机弹窗/完整启动/离线重启/二机绑定/发行包秘密扫描未验 | 待受控 Windows 真机、第二台设备与打包产物 | PARTIAL（离线）/ BLOCKED（真机） |

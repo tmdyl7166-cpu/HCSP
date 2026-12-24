@@ -136,17 +136,15 @@ def main() -> int:
           and any("基础分析 AI（llama.cpp）" == t for t in st_texts))
 
     dlg = ActivationDialog(win)
-    # 当前授权窗为「许可证文件导入 + TOTP 临时进入」两条路径；旧固定码文本框已随
-    # 许可证导入改造移除（固定码摘要校验由后端 licensing 探针覆盖，见 stage3 证据）。
+    # 新授权窗为「许可证文件导入」单一路径；旧 TOTP 动态码/固定码输入控件已随
+    # 新信任包改造移除（固定码/TOTP 校验由后端拒绝路径探针覆盖，见授权台账 L-01/02）。
     check("授权窗包含许可证导入控件",
           hasattr(dlg, "license_path_edit") and hasattr(dlg, "import_btn"))
-    check("授权窗动态码一键粘贴可用",
-          hasattr(dlg, "paste_totp_btn") and dlg.paste_totp_btn.text() == "粘贴")
-    check("动态码 30 秒进度条就绪",
-          dlg.totp_bar.maximum() == 30 and dlg.totp_countdown.text().startswith("剩余"))
-    QApplication.clipboard().setText("  12 34 56  ")
-    dlg._paste_into(dlg.totp_edit, False)
-    check("动态码粘贴只保留 6 位数字", dlg.totp_edit.text() == "123456", dlg.totp_edit.text())
+    check("授权窗含状态/信息展示控件",
+          hasattr(dlg, "status") and hasattr(dlg, "info_label"))
+    check("授权窗不再保留 TOTP/固定码控件",
+          not any(hasattr(dlg, attr) for attr in
+                  ("paste_totp_btn", "totp_bar", "totp_countdown", "totp_edit")))
     dlg.close()
 
     # ---------------- 拖拽上传：AI 页 ----------------

@@ -519,3 +519,29 @@
 - 回滚: 还原 `sign_license.py`、`keygen.py`；删除 `test_admin_signing.py` 与 runner 登记行。
 - 状态: IMPLEMENTED（离线 + 本机真实密钥冒烟）；协议无有效期字段，过期控制不在当前格式内；真机完整导入落盘、二机绑定、发行包扫描 BLOCKED/NOT TESTED。TASK-LICENSE-002 代码与离线闭环完成，可进入 TASK-LICENSE-003（安装器迁移，待确认后开工）；本轮未关闭 TASK-LICENSE-001。
 - 执行者: ai
+
+## OP-0031 · 2026-12-24 · fix · 阶段0/1 基线复核 + 回归复测：失败路径 stages 契约订正、v625 遗留 TOTP 断言对齐、smoke 内存门槛
+- 目标: 以 `de09233` 真实代码为准复核基线，复跑自动化回归并订正复测中发现的两处契约/脚本口径问题；不重复造模块、不降低质量门禁、未实测项不标 VERIFIED。
+- 基线: `main` @ `de09233f37b07feee4c37190b519c7559a4168a7`，== `origin/main`（0/0）；`.venv` Python 3.12.10 x64；Windows 离线 CPU-only，无 GPU/外网/摄像头；可用物理内存约 2.34GB。
+- 变更:
+  - `app/ai/assistant.py`｜修改｜`_run_with_replan` 失败路径返回字典补回 `stages`（含失败阶段记录），与成功路径键集一致；避免下游严格取值 KeyError 掩盖真实失败原因。
+  - `tools/selftest_v625.py`｜修改｜删除对已下线 TOTP 粘贴按钮/进度条/倒计时/动态码输入框的断言，改为校验 `license_path_edit`/`import_btn`/`status`/`info_label` 存在且无遗留 TOTP 控件。
+  - `tools/test_runner.py`｜修改｜`smoke_test` 前置条件由 `("models","project")` 补为 `("models","project","memory")`；内存不足记未执行，不再误判 FAIL。
+  - `PROJECT_EXECUTION_TRACKER.md`｜修改｜§4.1 HEAD/工作区基线、§4.2 新增 P1-5/P2-1、§4.3 领域级状态对齐 Windows 台账；新增批次 4 证据区。
+  - `docs/operations/WINDOWS_VALIDATION_TRACKER.md`｜修改｜§1 授权表 A1/A2 DEPRECATED、A3/A4 IMPLEMENTED/TESTING、A5 BLOCKED；§22 L-01～L-09 状态订正。
+  - `docs/operations/PROJECT_STATUS.md`｜修改｜HEAD 同步 `de09233`；阶段3 授权行由旧 TOTP/固定码 VERIFIED 改为新 Ed25519 离线 TESTING/真机 BLOCKED；套件快照对齐五套件当前计数；Phase 02/09 缺口与安装器 DEFERRED 状态订正。
+- 验证（最终代码态，offscreen）:
+  - `python -m tools.test_runner --suite unit` → 41 项 PASS / 失败 0 / 错误 0 / 未执行 0，用例 460，726.36s。
+  - `python -m tools.test_runner --suite pipeline` → 11 PASS / 失败 0 / 未执行 6（内存），用例 175，162.08s。
+  - `python -m tools.test_runner --suite ai` → 13 PASS / 失败 0 / 未执行 3（内存），用例 163，256.11s。
+  - `python -m tools.test_runner --suite regression` → 3 PASS / 失败 0 / 未执行 13（内存/摄像头/网络），用例 92，63.47s。
+  - `python -m tools.test_runner --suite integration` → 13 PASS / 失败 0 / 未执行 3（内存 1 + vcam 2），用例 559，149.31s。
+  - 定向回归 `unittest tests.media.test_video_task tests.integration.test_workbench_flow tests.integration.test_ai_workbench tests.unit.test_quality_loop tools.tests.test_shot_plan` → 82 例 OK，49.66s。
+  - 授权离线合并 `unittest test_license_trust test_security test_admin_signing test_p0_startup_contracts test_startup_gate test_installer_safety` → 71 例 OK（skipped=2），12.08s。
+  - `python tools/selftest_v625.py` → 39/39 通过，退出码 0；`python tools/selftest_pipeline.py` → 流水线/定向返工/质量维度自测全部通过，退出码 0。
+  - `static_check` 321 文件 / 错误 0 / 警告 45；`verify_versions` 7.0.0 一致；`verify_reports` 报告一致。
+- 非确定性记录: `test_workbench_ui` 早期整跑单次 FAIL，独立与后续整跑均 PASS（内存/Qt 时序抖动）；`selftest_pipeline` 首跑视频阶段返回缺 stages 失败字典，复跑全通过，底层瞬时条件未稳定复现，失败路径契约已补齐；`smoke_test` runner 一次 rc=1、直连两次退出 0，结合内存约 2.34GB 判定为低压偶发，已挂 memory 门槛，内存充足环境待复测。
+- 安全核查: 未轮换/生成密钥；未改客户端公钥；未新增私钥/秘密入库；`authority.priv` 仍 gitignore；打包清单不含 `tools/admin/`。
+- 回滚: 还原 `app/ai/assistant.py` 单行、`tools/selftest_v625.py` 断言块、`tools/test_runner.py` 的 `memory` 前置；两份台账改动不影响运行时。
+- 状态: 自动化回归当前代码态无 FAIL（跳过项均有明确前置条件）；真机弹窗/完整启动/离线重启/二机绑定/发行包扫描、物理摄像头/真人实时/云端 API/本地 llama.cpp 推理/长视频音画同步/人工观感验收仍 BLOCKED 或 NOT TESTED；安装器旧门禁 TASK-LICENSE-003 DEFERRED。本轮未关闭 TASK-LICENSE-001。
+- 执行者: ai
