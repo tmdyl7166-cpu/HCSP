@@ -22,17 +22,18 @@
 | LIC-002 | 授权模块拆分：LicenseManager / Validator / Storage / DeviceIdentity / LicenseModels / SignatureVerifier，复用现有逻辑不重复造模块 | IMPLEMENTED（离线单测） | NOT TESTED | 新包 `app/core/license/`（models/device_identity/trust/signature_verifier/storage/validator/manager）；旧 `app/core/licensing.py` 暂保留为兼容层，待 Phase A 迁移 |
 | LIC-003 | Ed25519 信任锚：客户端固定公钥、key_id、全安全字段签名、确定性规范化序列化；公钥不得取自许可证 | IMPLEMENTED（离线单测） | NOT TESTED | 信任锚沿用现有公钥（key_id `HCSP-ED25519-001`）；测试密钥临时生成，未提交私钥；签名覆盖 format_version/product_id/license_id/key_id/machine_id/issued_at/license_type/features/sig_algo |
 | LIC-004 | 许可证持久化：统一 `%APPDATA%\HCSP\license\license.json`；原子写入、完整性检查、损坏拒绝、备份、迁移边界、失败回滚；客户端不得重签旧证 | IMPLEMENTED（离线单测） | NOT TESTED | `HCSP_LICENSE_FILE` 环境变量隔离测试目录；原子写=临时文件+fsync+`os.replace`，旧证备份 `.json.bak`；非法/旧格式不写入、不重签 |
-| LIC-005 | 清除客户端旧秘密：明文 TOTP 种子、XOR 备用密钥、HMAC 秘密、激活码哈希；下线本地 TOTP/固定码签发与校验 | NOT_STARTED | NOT TESTED | 耦合点：`auth_config.py`、`licensing.py`、`activation_dialog.py`、`installer/app_installer.py`、遗留 `auth_config_tmp.py` |
-| LIC-006 | 激活界面整改：移除固定激活码/TOTP 本地验证与本地签发；改为导入许可证、显示验签状态/产品/设备绑定/类型/错误原因；接真实 LicenseManager，不模拟成功 | NOT_STARTED | NOT TESTED | 依赖 LIC-002/004 |
-| LIC-007 | 启动流程隔离：最小启动 → 许可证检查 → 导入窗 → 授权后才 bootstrap/容器/GPU/模型/摄像头/调度；清理顶层副作用导入；隔离 `--shot` 开发旁路 | NOT_STARTED | NOT TESTED | 耦合点：`app/main.py`、`bootstrap.py`、`service_container.py`、`main_window.py`；D1 启动 ImportError 待修 |
-| LIC-008 | 自动化测试：正确/错误公钥、篡改 machine/product/license_id/features、未知版本、未知 key_id、HMAC 拒绝、缺公钥拒绝、损坏文件、原子写入、迁移边界、未授权不建业务服务、授权启动、重启读取、离线、设备绑定 | PARTIAL（验签/持久化 13 例离线通过） | BLOCKED | 已覆盖验签/篡改/拒绝/原子写/重启读取/设备绑定模拟；未覆盖：启动隔离集成测试、真实离线重启、二机设备绑定；测试密钥临时生成 |
+| LIC-005 | 清除客户端旧秘密：明文 TOTP 种子、XOR 备用密钥、HMAC 秘密、激活码哈希；下线本地 TOTP/固定码签发与校验 | IMPLEMENTED（app 侧离线） | NOT TESTED（真机） | `auth_config.py` 仅留公钥；`licensing.py` 改为新 manager 外壳，旧 TOTP/固定码/会话/通行证一律拒绝；删除 `auth_config_tmp.py`。安装器分发包旧门禁（P1-2）DEFERRED |
+| LIC-006 | 激活界面整改：移除固定激活码/TOTP 本地验证与本地签发；改为导入许可证、显示验签状态/产品/设备绑定/类型/错误原因；接真实 LicenseManager，不模拟成功 | IMPLEMENTED（离线契约） | NOT TESTED（真机弹窗） | `activation_dialog.py` 接 `get_manager().import_file/inspect_file`，移除 TOTP UI 与会话/通行证旁路；`main_window.py` 授权栏接 `get_manager().status()` |
+| LIC-007 | 启动流程隔离：最小启动 → 许可证检查 → 导入窗 → 授权后才 bootstrap/容器/GPU/模型/摄像头/调度；清理顶层副作用导入；隔离 `--shot` 开发旁路 | IMPLEMENTED（离线契约） | NOT TESTED（真机启动） | `main.py` 修复 D1 ImportError；MainWindow/bootstrap/container 延后到授权通过后；未授权不构造容器与主窗口；vcam 注册与 AI 自动安装按授权门禁；`--shot` 隔离保留（源码态允许、打包版需 `HCSP_ALLOW_UNLICENSED_SHOT=1`） |
+| LIC-008 | 自动化测试：正确/错误公钥、篡改 machine/product/license_id/features、未知版本、未知 key_id、HMAC 拒绝、缺公钥拒绝、损坏文件、原子写入、迁移边界、未授权不建业务服务、授权启动、重启读取、离线、设备绑定 | PARTIAL（离线用例通过） | BLOCKED | 新增 `tests/integration/test_startup_gate.py` 5 例：导入期不绑定 MainWindow/bootstrap/ServiceContainer、顶层无业务导入、未授权 False、旧旁路拒绝；p0 契约授权类按新包重写。未覆盖：真实离线重启、二机设备绑定、授权成功完整启动 |
 | LIC-009 | Windows CPU-only 真机验收：首启未授权→导入有效许可证→验签→保存→退出→重启→断网启动→损坏拒绝→第二台设备拒绝；独立测试账户/隔离目录 | BLOCKED | BLOCKED | 依赖 LIC-002～008 落地；当前无第二台 Windows 设备，设备绑定用可注入指纹模拟 |
 | LIC-010 | 发行包安全扫描：源码/打包配置/发行目录排查 TOTP、XOR、HMAC、激活码哈希、Ed25519 私钥、管理端文件、测试密钥、测试许可证；管理端私钥与工具不入客户端包 | BLOCKED | BLOCKED | 依赖打包产物；当前未出包 |
 
 ## 2. 本轮范围与未完成事项
 
 - 本轮**不**将 TASK-LICENSE-001 标记 COMPLETE。
-- 尚未完成：旧秘密清除（LIC-005）、界面与启动隔离（LIC-006/007）、真机验收（LIC-009）、发行包扫描（LIC-010）。
+- 尚未完成：安装器分发包旧门禁拆除（P1-2，DEFERRED）、真机验收（LIC-009）、发行包扫描（LIC-010）、管理端签发工具对齐新 9 字段序列化。
+- 本轮批次 2 已落地：app 侧旧秘密清除（LIC-005）、激活界面与启动隔离（LIC-006/007）、启动隔离契约测试（LIC-008 部分）；均为离线/代码级证据，未在真机弹窗与完整启动路径上验收。
 - 阻塞原因：部分项需要受控测试环境、第二台设备或最终打包产物；离线环境下以可注入指纹/临时目录完成对应单元与集成断言。
 
 ## 4. 阶段 0/1 全局基线与缺陷清单（2026-12-24 复核）
@@ -95,4 +96,31 @@
 - 未改动：旧 `app/core/licensing.py`、`auth_config.py`、安装器、界面、启动流程（Phase A/D 待后续批次）。
 - 回滚：删除 `app/core/license/` 包、`tests/unit/test_license_trust.py` 与 runner 登记行即可；旧代码路径不变。
 - 状态：LIC-002/003/004 IMPLEMENTED（离线）；LIC-008 PARTIAL；LIC-005/006/007/009/010 NOT_STARTED/BLOCKED。本轮未关闭 TASK-LICENSE-001。
+
+### 批次 2 · 2026-12-24 · Phase A/D 旧秘密清除 + 启动隔离 + 界面切接（离线）
+
+- 命令与结果（离线 offscreen，`.venv` Python 3.12.10 CPU-only）：
+  - 导入探针 `python -c "import app.main, app.core.licensing, app.core.auth_config, app.ui.activation_dialog, app.ui.main_window"` → `IMPORTS_OK`，退出码 0（D1 启动 ImportError 已修复）。
+  - `python -m unittest tests.unit.test_license_trust tests.unit.test_security tests.integration.test_p0_startup_contracts tests.integration.test_startup_gate tests.acceptance.test_installer_safety` → 退出码 0，Ran 58，OK（skipped=2）。
+  - `python -m tools.test_runner --suite unit` → 退出码 0，合计 40 项：通过 40 / 失败 0 / 错误 0 / 未执行 0，用例 447，824.61s；报告 `reports/test_summary.md`。
+  - `python -m tools.quality_gates.static_check` → 320 文件，错误 0，警告 45（基线警告数不变）。
+  - `python -m tools.quality_gates.verify_versions` → 一致 `APP_VERSION=7.0.0 → 7.0.0.0 / v7.0.0`。
+  - `python -m tools.quality_gates.verify_reports` → 报告一致（审计事实区块与 `reports/static_check.json` 吻合）。
+- 改动：
+  - `app/core/auth_config.py`｜修改｜删除 TOTP 种子与 10 条激活码 SHA256，仅保留 Ed25519 公钥。
+  - `app/core/licensing.py`｜重写｜新 manager 兼容外壳：`license_status/inspect/delete` 委托新包；TOTP/激活码/fixed_code 签发/会话标记/通行证函数一律拒绝或空操作；保留旧符号签名与常量供安装器/补丁。
+  - `app/core/auth_config_tmp.py`｜删除｜无活动引用，引用未定义符号。
+  - `app/core/license/manager.py`｜修改｜新增只读预检 `inspect_file(path)`（不落盘、不回退旧格式）。
+  - `app/main.py`｜重写｜D1 修复；业务导入延后到授权通过；未授权不构造容器/主窗口；vcam 注册、AI 自动安装按授权门禁；退出清理去重；保留 `--shot` 隔离。
+  - `app/ui/activation_dialog.py`｜重写｜接 `get_manager().import_file/inspect_file`，移除 TOTP UI 与会话/通行证旁路，展示产品/许可证号/信任锚/设备绑定/类型/错误。
+  - `app/ui/main_window.py`｜修改｜授权栏接 `get_manager().status()`，移除旧 licensing 导入。
+  - `tests/integration/test_p0_startup_contracts.py`｜修改｜授权契约类按新包重写；图片/视频/实时/主窗口契约未动。
+  - `tests/integration/test_startup_gate.py`｜新增｜5 例启动隔离契约。
+  - `tools/test_runner.py`｜修改｜登记 `test_startup_gate` 用例入口。
+- DEFERRED / 未覆盖：
+  - 安装器分发包旧 Tkinter 门禁（`installer/app_installer.py`、`uninstaller.py`）仍调兼容外壳旧符号，现无法通过；门禁 UI 拆除与统一改主程序导入许可证，待确认安装器交付形态。
+  - 管理端 `tools/admin/license_authority/sign_license.py` 未对齐新包 9 字段规范化序列化。
+  - 真机弹窗、授权成功完整启动、真实离线重启、二机设备绑定、发行包安全扫描未在本环境验收。
+- 回滚：按上列路径还原批次 1 之后的版本；新测试文件与 runner 登记行一并移除即可。
+- 状态：LIC-005/006/007 IMPLEMENTED（离线/代码级）；LIC-008 PARTIAL；LIC-009/010 BLOCKED。本轮未关闭 TASK-LICENSE-001。
 

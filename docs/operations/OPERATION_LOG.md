@@ -475,3 +475,27 @@
 - 状态: IMPLEMENTED（离线单测）；LIC-002/003/004 离线闭合，LIC-008 PARTIAL；旧秘密清除（005）、界面与启动隔离（006/007）、真机验收（009）、发行包扫描（010）未开工。本轮未关闭 TASK-LICENSE-001。
 - 执行者: ai
 
+
+## OP-0029 · 2026-12-24 · feature · TASK-LICENSE-001 批次2：旧秘密清除 + 启动隔离 + 界面切接（离线）
+- 目标: 清除 app 侧旧授权秘密，把客户端切到已建的 Ed25519 新信任包，修复 D1 启动 ImportError 与未授权业务泄漏，补齐启动隔离契约测试；本轮不关闭 TASK-LICENSE-001。
+- 变更:
+  - `app/core/auth_config.py`｜修改｜删除 TOTP 种子与 10 条激活码 SHA256，仅保留 Ed25519 公钥。
+  - `app/core/licensing.py`｜重写｜新 manager 兼容外壳：状态/检查/删除委托新包；TOTP/激活码/fixed_code/会话/通行证一律拒绝或空操作；保留旧符号签名与常量。
+  - `app/core/auth_config_tmp.py`｜删除｜无活动引用，引用未定义符号。
+  - `app/core/license/manager.py`｜修改｜新增只读预检 `inspect_file(path)`，不落盘、不回退旧格式。
+  - `app/main.py`｜重写｜D1 修复；业务导入延后授权通过；未授权不构造容器/主窗口；vcam 与 AI 自动安装按授权门禁；退出清理去重；保留 `--shot` 隔离。
+  - `app/ui/activation_dialog.py`｜重写｜接 `get_manager().import_file/inspect_file`，移除 TOTP UI 与会话/通行证旁路。
+  - `app/ui/main_window.py`｜修改｜授权栏接 `get_manager().status()`，移除旧 licensing 导入。
+  - `tests/integration/test_p0_startup_contracts.py`｜修改｜授权契约类按新包重写，其余服务契约未动。
+  - `tests/integration/test_startup_gate.py`｜新增｜5 例启动隔离契约（导入期不绑定业务类、顶层无业务导入、未授权 False、旧旁路拒绝）。
+  - `tools/test_runner.py`｜修改｜登记 `test_startup_gate` 入口。
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜静态扫描文件数校准 320（新增 1 个测试文件）。
+  - `PROJECT_EXECUTION_TRACKER.md`｜修改｜LIC-005/006/007 记 IMPLEMENTED（离线）、LIC-008 PARTIAL；批次 2 证据区。
+- 验证:
+  - 导入探针 `python -c "import app.main, app.core.licensing, app.core.auth_config, app.ui.activation_dialog, app.ui.main_window"` → `IMPORTS_OK`，退出码 0。
+  - `python -m unittest tests.unit.test_license_trust tests.unit.test_security tests.integration.test_p0_startup_contracts tests.integration.test_startup_gate tests.acceptance.test_installer_safety` → 退出码 0，Ran 58，OK（skipped=2）。
+  - `python -m tools.test_runner --suite unit` → 退出码 0，40 项全过 / 用例 447 / 失败 0 / 错误 0 / 未执行 0（824.61s）。
+  - `static_check` 320 文件 / 错误 0 / 警告 45；`verify_versions` 7.0.0 一致；`verify_reports` 报告一致。
+- 回滚: 按上列路径还原批次 1 之后版本；删除 `test_startup_gate.py` 与 runner 登记行。
+- 状态: IMPLEMENTED（离线/代码级）；安装器分发包旧门禁（P1-2）DEFERRED；管理端签发工具未对齐新 9 字段；真机启动、二机绑定、发行包扫描 BLOCKED/NOT TESTED。本轮未关闭 TASK-LICENSE-001。
+- 执行者: ai
