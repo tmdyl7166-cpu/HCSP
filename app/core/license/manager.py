@@ -38,6 +38,19 @@ class LicenseManager:
             self._cached = payload
         return ok, reason, info
 
+    def inspect_file(self, path: str | Path) -> tuple[bool, str, Optional[dict]]:
+        """只读校验外部许可证文件（不写入正式存储、不回退旧格式）。"""
+        try:
+            raw = self._read_file(path)
+            from .models import parse
+
+            payload = parse(raw)
+        except OSError as exc:
+            return False, f"许可证文件读取失败: {str(exc)[:80]}", None
+        except LicenseFormatError as exc:
+            return False, f"许可证被拒绝: {exc}", None
+        return validator.validate(payload, self._machine_id())
+
     def import_file(self, path: str | Path) -> tuple[bool, str, Optional[dict]]:
         try:
             raw = self._read_file(path)

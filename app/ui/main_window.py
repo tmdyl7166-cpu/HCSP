@@ -18,7 +18,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QScrollArea, QMenu,
 )
 
-from ..core import gpu, health, licensing, branding, result_log
+from ..core import gpu, health, branding, result_log
+from ..core.license import get_manager
 from ..core.faces import FaceDetector, analyze_source, analyze_target, best_face
 from ..core.jobs import JobOptions, write_sidecar
 from ..core.media import imread_unicode, imwrite_unicode, make_thumbnail, probe
@@ -557,7 +558,6 @@ class MainWindow(QMainWindow):
         from .activation_dialog import ActivationDialog
         dlg = ActivationDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
-            licensing.clear_failures()
             self._refresh_license_bar()
             self.status_message("本机已验证/激活，授权提示已关闭")
         else:
@@ -574,14 +574,8 @@ class MainWindow(QMainWindow):
         chip = getattr(self, "license_chip", None)
         if chip is None:
             return
-        ok, _msg = licensing.license_status()
-        # 已永久激活，或本次启动已通过安装通行证/启动授权窗口验证：不再提示
-        if ok or licensing.session_verified():
-            chip.hide()
-            return
-        # 兜底：开发截图（--shot）等绕过启动门禁的入口若留下一次性通行证
-        if licensing.consume_first_run_pass():
-            licensing.mark_session_verified()
+        ok, _msg, _info = get_manager().status()
+        if ok:
             chip.hide()
             return
         if getattr(self, "_license_collapsed", False):

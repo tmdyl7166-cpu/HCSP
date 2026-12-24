@@ -40,115 +40,78 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.core import licensing  # noqa: E402
-
-
-class _FakeSettings:
-    """内存设置替身：让失败计数/会话标记不落到用户真实 settings.json。"""
-
-    def __init__(self) -> None:
-        self._data: dict = {}
-        self.saved = 0
-
-    def get(self, key, default=None):
-        return self._data.get(key, default)
-
-    def set(self, key, value):
-        self._data[key] = value
-
-    def save(self):
-        self.saved += 1
-        return True
-
-    @property
-    def data(self):
-        return dict(self._data)
+from app.core.license import get_manager  # noqa: E402
 
 
 class LicensingContractTest(unittest.TestCase):
-    """P0-01：授权模块在任何文件状态下都不得崩溃。"""
+    """P0-01：授权门禁在任何文件状态下都不得崩溃，且走新信任包。"""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
-        self._patches = [
-            patch.object(licensing, "LICENSE_FILE", self.tmp / "license.json"),
-            patch.object(licensing, "SETTINGS_DIR", self.tmp),
-        ]
-        for patcher in self._patches:
-            patcher.start()
+        self._prev = os.environ.get("HCSP_LICENSE_FILE")
+        os.environ["HCSP_LICENSE_FILE"] = str(self.tmp / "license.json")
+        self.mgr = get_manager()
 
     def tearDown(self) -> None:
-        for patcher in self._patches:
-            patcher.stop()
+        if self._prev is None:
+            os.environ.pop("HCSP_LICENSE_FILE", None)
+        else:
+            os.environ["HCSP_LICENSE_FILE"] = self._prev
         self._tmp.cleanup()
 
     def test_no_license_file(self) -> None:
-        ok, msg = licensing.license_status()
+        ok, msg, info = self.mgr.status()
         self.assertFalse(ok)
         self.assertIsInstance(msg, str)
         self.assertIn("许可证", msg)
+        self.assertIsNone(info)
 
     def test_corrupted_license_file(self) -> None:
         (self.tmp / "license.json").write_text("{not-json", encoding="utf-8")
-        ok, msg = licensing.license_status()
+        ok, msg, _ = self.mgr.status()
         self.assertFalse(ok)
-        self.assertTrue("损坏" in msg or "读取" in msg, msg)
+        self.assertTrue("损坏" in msg or "拒绝" in msg or "读取" in msg, msg)
 
     def test_missing_required_fields(self) -> None:
         (self.tmp / "license.json").write_text(
-            json.dumps({"format_version": "1.0", "v": "6.3.0"}), encoding="utf-8")
-        ok, msg = licensing.license_status()
+            json.dumps({"format_version": "1.0"}), encoding="utf-8")
+        ok, msg, _ = self.mgr.status()
         self.assertFalse(ok)
         self.assertIn("缺少", msg)
 
     def test_hmac_legacy_payload_rejected(self) -> None:
-        """历史 HMAC/裸签格式不得绕过新的 Ed25519 授权链路。"""
+        """历史 HMAC/固定码/裸签格式不得绕过新的 Ed25519 授权链路。"""
         payload = {
             "format_version": "1.0",
-            "v": "7.0.0",
-            "product": "HCSP",
-            "machine": "TEST-MACHINE",
-            "code_id": "abc123",
-            "activated_at": "2026-12-24T00:00:00",
+            "product_id": "HCSP-FACE-STUDIO",
+            "license_id": "legacy",
+            "key_id": "HCSP-ED25519-001",
+            "machine_id": "TEST-MACHINE",
+            "issued_at": "2026-12-24T00:00:00",
+            "license_type": "perpetual",
+            "features": ["swap"],
             "sig_algo": "hmac",
-            "sig": "00",
+            "signature": "00",
         }
         (self.tmp / "license.json").write_text(
             json.dumps(payload), encoding="utf-8")
-        ok, msg = licensing.license_status()
+        ok, msg, _ = self.mgr.status()
         self.assertFalse(ok, msg)
         self.assertIn("算法", msg)
 
-    def test_license_status_at_any_path(self) -> None:
+    def test_inspect_any_path(self) -> None:
         path = self.tmp / "custom.json"
-        self.assertEqual(licensing.license_status_at(path)[0], False)
         path.write_text("{}", encoding="utf-8")
-        ok, msg = licensing.license_status_at(path)
+        ok, msg, _ = self.mgr.inspect_file(path)
         self.assertFalse(ok)
         self.assertIsInstance(msg, str)
 
-    def test_public_api_exists_and_safe(self) -> None:
-        for name in ("session_verified", "mark_session_verified",
-                     "consume_first_run_pass", "record_failure",
-                     "locked_seconds", "clear_failures", "license_status_at",
-                     "totp_seconds_left"):
-            self.assertTrue(hasattr(licensing, name), f"缺少公共接口 {name}")
-        self.assertIsInstance(licensing.session_verified(), bool)
-        self.assertTrue(1 <= licensing.totp_seconds_left() <= 30)
-
-    def test_failure_lockout_flow(self) -> None:
-        fake = _FakeSettings()
-        with patch.object(licensing, "_app_settings", lambda: fake):
-            locked, note = licensing.record_failure()
-            self.assertFalse(locked)
-            self.assertIn("还剩", note)
-            for _ in range(licensing.MAX_FAILED_ATTEMPTS - 1):
-                locked, note = licensing.record_failure()
-            self.assertTrue(locked, note)
-            self.assertGreater(licensing.locked_seconds(), 0)
-            licensing.clear_failures()
-            self.assertEqual(licensing.locked_seconds(), 0)
+    def test_public_api_exists(self) -> None:
+        from app.core import license as lic
+        for name in ("get_manager", "LicenseManager"):
+            self.assertTrue(hasattr(lic, name), f"缺少公共接口 {name}")
+        self.assertTrue(callable(lic.get_manager))
 
 
 class ImageServiceContractTest(unittest.TestCase):

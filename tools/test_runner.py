@@ -95,6 +95,13 @@ ENTRIES: list[Entry] = [
        inputs="临时许可证文件 + 内存设置替身 + 离屏 Qt",
        expected="所有断言通过（18 用例）",
        tier=2, timeout=300),
+    _e("test_startup_gate", "tests.integration.test_startup_gate", "unittest",
+       ["unit", "integration"], note="启动授权隔离契约（阶段 1）",
+       objective="校验导入期不绑定 MainWindow/bootstrap/ServiceContainer、未授权门禁返回 False、"
+                 "旧 TOTP/固定码/会话/通行证旁路一律拒绝",
+       inputs="临时许可证目录 + 离屏 Qt + 兼容外壳",
+       expected="所有断言通过（5 用例）",
+       tier=2, timeout=300),
     _e("test_video_task", "tests.media.test_video_task", "unittest",
        ["unit", "pipeline"], note="视频分段/续跑/镜头级状态",
        objective="验证视频任务分段、断点校验、镜头级质量/返工、音画一致性、失败保留恢复数据与清理",

@@ -35,6 +35,49 @@
 - 尚未完成：旧秘密清除（LIC-005）、界面与启动隔离（LIC-006/007）、真机验收（LIC-009）、发行包扫描（LIC-010）。
 - 阻塞原因：部分项需要受控测试环境、第二台设备或最终打包产物；离线环境下以可注入指纹/临时目录完成对应单元与集成断言。
 
+## 4. 阶段 0/1 全局基线与缺陷清单（2026-12-24 复核）
+
+### 4.1 基线（实测）
+
+| 项 | 实测值 | 证据 |
+| --- | --- | --- |
+| 项目路径 | `D:\A\HCSP` | `Get-Location` |
+| 分支 / HEAD | `main` @ `f2c3f3ca07c8945ce93fbcb201d086d74e70f131`，== `origin/main` | `git rev-parse` / `status -sb` |
+| 工作区 | clean，无未提交修改（无需保护的用户改动） | `git status` |
+| Python | `.venv\Scripts\python.exe` 3.12.10 x64；任务书所写 `venv\` 目录不存在 | `python --version` |
+| 环境 | Windows 离线 CPU-only，无 NVIDIA GPU、无外网、无密钥、无摄像头 | 环境清单 |
+| 版本 | `APP_VERSION=7.0.0`（paths.py） | `verify_versions` |
+| 打包边界 | `packaging/app.spec` 仅 `collect_submodules("app")`，不收集 `installer/`、`tools/`；主程序 EXE 会纳入 `app/` 下全部模块 | `app.spec:24` |
+
+### 4.2 缺陷清单（按优先级；状态词见 §1）
+
+| 编号 | 优先级 | 文件 / 位置 | 问题 | 影响 | 修复方案 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- |
+| P0-1 | P0 阻断 | `app/main.py:24` | 从 `app.core.licensing` 导入不存在的 `ensure_licensed`；`import app.main` 实测退出码 1 ImportError | 主程序源码态无法启动 | 删除失效导入，门禁改走新 `license` manager | OPEN |
+| P0-2 | P0 安全 | `app/core/auth_config.py:18,37-48` | 客户端内嵌 TOTP Base32 明文种子 + 10 条激活码 SHA256；随 `app/` 打包进主程序 EXE | 解包即可提取，客户端承担管理端职责 | 移除种子与激活码哈希；新包仅保留 `license/trust.py` 公钥 | OPEN |
+| P0-3 | P0 安全 | `app/core/licensing.py:144-148,381-416,429-451,219-223` | fixed_code 本地签发无签名许可证；`verify_totp`/`verify_activation_code` 本地比对；`session_verified`/`first_run.pass` 旁路放行 | 旧 HMAC/固定码/会话标记可绕过新信任链 | 旧本地签发与校验、会话/通行证旁路下线；授权只认新包 Ed25519 许可证 | OPEN |
+| P0-4 | P0 阻断 | `app/main.py:20-23,221-225`；`service_container.py:115`；`main_window.py:143-145` | 顶层导入 MainWindow/bootstrap/container；模块级 `service_container=ServiceContainer()`；未授权仍 `ServiceContainer()` 并构造 `MainWindow`（会实例化 FaceDetector/engine/scheduler） | 未授权即创建业务服务与引擎 | 业务导入/容器/主窗口全部延后到授权通过后；容器去掉模块级副作用实例 | OPEN |
+| P0-5 | P0 隔离 | `app/main.py:255-263,333-370` | vcam 注册与 AI 自动安装定时器只判 `--shot`，不判授权 | 未授权仍触发 vcam 注册表操作与 AI 下载/探测 | 这两个后台阶段同样以授权通过为前提 | OPEN |
+| P0-6 | P0 界面 | `app/ui/activation_dialog.py:147-173,259-295,312-337` | 保留 TOTP 临时进入；许可证写入 `SETTINGS_DIR/license.json`（非 APPDATA 正式路径）；走旧 `licensing`；会话/通行证旁路 | 界面与新信任链脱节 | 改为导入许可证 → 新 manager `import_file` → 展示产品/设备/类型/错误；移除 TOTP 与会话旁路 | OPEN |
+| P1-1 | P1 卫生 | `app/core/auth_config_tmp.py` | 已入库，`get_totp_secret_base32` 引用未定义符号，调用即 NameError | 误导入风险 | 确认无活动引用后删除 | OPEN |
+| P1-2 | P1 安全 | `installer/app_installer.py:34,31,810,819,846,865-879,886,1133-1142`；`packaging/installer.spec:21-22` | 安装器内嵌 TOTP/激活码校验并写旧格式授权；hidden-import auth_config/licensing | 安装器分发包同样携带旧秘密 | 独立工作流：安装器改为不做内嵌密钥验证，授权改由主程序导入 Ed25519 许可证；本轮先登记，不擅自重构 Tkinter UI | DEFERRED（待确认安装器交付形态） |
+| P1-3 | P1 一致性 | `app/core/licensing.py:199-210` vs `app/core/license/storage.py` | 旧链路读 `Settings/license.json` + APPDATA 兜底；新包只认 APPDATA；双轨状态不一致 | 同一许可证在两套链路判定可能不同 | 客户端统一到新包；旧路径只读审计、不作为放行依据 | OPEN |
+| P1-4 | P1 稳定 | `app/main.py:387-419` | 退出清理块 `llama_cpp_client.shutdown()` 与 `cache.clean_artifacts()` 各重复两次 | 重复释放/重复清理，日志噪音 | 合并为单次退出清理 | OPEN |
+
+### 4.3 核心业务功能状态（本轮仅代码链路核对，真实运行验收待 Stage 8/9）
+
+| 领域 | 代码存在 | 真实链路 | 本机运行证据 | 本轮状态 |
+| --- | --- | --- | --- | --- |
+| 图片/人脸合成 | 是（image_service / swap / faces） | 待 Stage 3 逐链核对 | 无 | NOT TESTED |
+| 视频处理 | 是（video_service / video_task） | 待核对 | 无 | NOT TESTED |
+| 实时摄像头 | 是（realtime_service / vcam / realtime） | 待核对 | 无 | NOT TESTED |
+| AI Workbench | 是（ai/workbench, workbench_runner） | 待核对 | 无 | NOT TESTED |
+| 模型/API | 是（model_service, api_providers, llama_cpp_client） | 待核对 | 无 | NOT TESTED |
+| 授权 | 新包已实现；旧链路待下线 | 见 4.2 | 新包 13 例离线单测 PASS | PARTIAL |
+| 成果管理 | 是（artifact_service / result_log / ledger） | 待核对 | 无 | NOT TESTED |
+| 安装部署 | 是（installer / packaging） | 待核对 | 无 | NOT TESTED |
+
+
 ## 3. 证据记录区（按提交/批次追加）
 
 > 每批次记录：命令、退出码、关键输出、改动文件、回滚方式。追加式，不改历史。

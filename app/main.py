@@ -1,4 +1,12 @@
-"""程序入口：夜灵 AI Face Studio。"""
+"""程序入口：夜灵 AI Face Studio。
+
+启动门禁顺序（未授权不得创建业务服务 / 模型 / 摄像头 / 调度）：
+1. 初始化目录与 QApplication、单实例、主题与异常钩子；
+2. 最小授权组件（新信任包）校验本机许可证；
+3. 未授权且非开发旁路：弹出许可证导入窗口，拒绝则退出；
+4. 授权通过后才初始化 GPU 预热、引导、服务容器与主窗口；
+5. 后台 vcam 注册 / AI 自动安装等阶段同样以授权通过为前提。
+"""
 from __future__ import annotations
 
 import ctypes
@@ -14,15 +22,12 @@ from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
-from app.core.paths import APP_NAME, APP_ROOT, APP_VERSION, ensure_dirs, ensure_vendor_assets, resource_path
+from app.core.paths import APP_NAME, APP_VERSION, ensure_dirs, ensure_vendor_assets, resource_path
 from app.core.settings import settings
 from app.core.support import install_excepthook, log
-from app.ui.main_window import MainWindow
+from app.core.license import get_manager
+from app.core.error_log import note_swallowed
 from app.ui.theme import apply_theme
-from app.application.bootstrap import bootstrap
-from app.application.service_container import service_container
-from .core.licensing import ensure_licensed, license_status
-from .core.error_log import note_swallowed
 
 try:
     import cv2
@@ -48,6 +53,7 @@ def shot_mode_enabled(argv: list[str] | None = None) -> bool:
 
 def _activate_main_window() -> bool:
     """把已经运行的主窗口恢复到前台。"""
+    from app.ui.main_window import MainWindow
     for widget in QApplication.topLevelWidgets():
         if not isinstance(widget, MainWindow) or not widget.isVisible():
             continue
@@ -61,7 +67,7 @@ def _activate_main_window() -> bool:
                 hwnd = int(widget.winId())
                 user32 = ctypes.WinDLL("user32", use_last_error=True)
                 user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-                user32.SetForegroundWindow(hwnd)
+                user32.SetForegroundWindow(hwnd, 1)
             except Exception as exc:
                 note_swallowed('app/main.py:61 _activate_main_window', exc)
         return True
@@ -165,262 +171,210 @@ def main() -> int:
     install_excepthook(app)
     log(f"启动 {APP_NAME} v{APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform}")
 
-    # --- 授权门禁：在任何服务初始化之前完成授权验证 ---
-    from app.core import licensing
-    ok, reason = licensing.license_status()
-    log(f"授权状态：{reason}")
+    # --- 授权门禁：在任何业务服务初始化之前完成授权验证 ---
     shot_mode = shot_mode_enabled()
+    ok, reason, _info = get_manager().status()
+    log(f"授权状态：{reason}")
 
-    # 未授权时：直接显示许可证导入界面并退出，不初始化任何业务服务
-    if not ok:
-        if not shot_mode:
-            from app.ui.activation_dialog import ensure_licensed
-            if not ensure_licensed():
-                log("授权验证未通过，退出本次启动。")
-                return 0
-        # 即使未永久激活，也允许通过授权窗口 once 进入，但不初始化业务服务
-        # 只有永久激活或通过激活码/通行证验证后，才继续初始化
+    if not ok and not shot_mode:
+        from app.ui.activation_dialog import ensure_licensed
+        if not ensure_licensed():
+            log("授权验证未通过，退出本次启动。")
+            _release_single_instance()
+            return 0
+        ok, reason, _info = get_manager().status()
+        log(f"授权状态：{reason}")
 
-    # 显卡探测要跑 nvidia-smi / powershell / 导入 onnxruntime，首次 1~8 秒；
-    # 放到后台线程预热，界面用 gpu.snapshot() 非阻塞读取，避免启动假止。
-    # 只有在授权检通过后才启动显卡预热，避免未授权时浪费资源
-    try:
-        from app.core import gpu
-        # 仅在已授权时才预热；未授权模式下跳过以节省启动时间
-        if ok or shot_mode:
+    # 开发截图旁路在正式发行版已隔离（见 shot_mode_enabled）；
+    # 业务初始化是否放行以授权为准。
+    authorized = ok or shot_mode
+
+    container = None
+    win = None
+
+    if authorized:
+        # 显卡探测放后台线程预热，界面用 gpu.snapshot() 非阻塞读取。
+        try:
+            from app.core import gpu
             gpu.warm_async()
-        else:
-            log("显卡预热已跳过（未授权模式）")
-    except Exception as exc:
-        log(f"显卡信息预热失败：{exc}")
+        except Exception as exc:
+            log(f"显卡信息预热失败：{exc}")
 
-    # 启动引导与服务容器集成 - 仅在授权通过后进行
-    if ok or shot_mode:
+        # 引导与服务容器：仅在授权通过后初始化。
+        from app.application.bootstrap import bootstrap
+        from app.application.service_container import ServiceContainer
         bootstrap_result = bootstrap()
         log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
-        if bootstrap_result["errors"]:
-            for err in bootstrap_result["errors"]:
-                log(f"  - {err}")
-
-        # 获取服务容器以供主窗口和页面使用
-        container = service_container
-        log(f"服务容器就绪：{container is not None}")
+        for err in bootstrap_result["errors"]:
+            log(f"  - {err}")
+        container = ServiceContainer()
+        log("服务容器就绪。")
     else:
-        container = None
-        log("服务容器已跳过（未授权模式）")
+        log("未授权：跳过服务容器与业务服务初始化。")
 
     if "--shot" in sys.argv and not shot_mode:
         log(f"忽略 --shot：打包版需设置 {SHOT_ENV}=1 才允许未授权截图旁路。")
 
-    # 启动门禁已在上方授权检查中完成
-    # - 已永久激活：直接进入；
-    # - 已通过授权窗口验证：直接进入；
-    # - 未授权：已在上方处理，返回或显示导入界面
+    if authorized:
+        from app.ui.main_window import MainWindow
+        win = MainWindow(container=container)
 
-    # 在授权通过后才创建服务容器，避免在授权前初始化业务服务
-    if container is None:
-        from app.application.service_container import ServiceContainer
-        container = ServiceContainer()
-
-    win = MainWindow(container=container)
-
-    shot = None
-    if shot_mode:
+        shot = None
         for i, a in enumerate(sys.argv):
             if a == "--shot" and i + 1 < len(sys.argv):
                 shot = sys.argv[i + 1]
             if a == "--nav" and i + 1 < len(sys.argv):
                 QTimer.singleShot(600, lambda key=sys.argv[i + 1]: win.navigate(key))
-    if "--size" in sys.argv:
-        try:
-            idx = sys.argv.index("--size")
-            w, h = sys.argv[idx + 1].lower().split("x")
-            # 放到 show() 之后执行：窗口几何恢复在 showEvent 里完成，这里再覆盖为指定尺寸
-            QTimer.singleShot(0, lambda w=int(w), h=int(h): win.resize(w, h))
-        except Exception as exc:
-            note_swallowed('app/main.py:206 main', exc)
-
-    win.show()
-
-    # ---- 启动后分阶段执行重操作（窗口已可见，首屏不再假死） ----
-    # 0ms：复制虚拟摄像头 DLL（vcam 注册依赖它，必须排在前面）
-    # 400ms：注册虚拟摄像头（写 HKCU，属必然阻塞的注册表操作）
-    # 5s：清理 30 天前临时文件（纯磁盘扫描，最怕和首屏抢 IO）
-    def _stage_vendor_assets() -> None:
-        try:
-            ensure_vendor_assets()
-        except Exception as exc:
-            log(f"虚拟摄像头资源复制失败：{exc}")
-
-    def _stage_vcam() -> None:
-        if "--shot" in sys.argv:
-            return
-        try:
-            from app.core import vcam
-            ok, msg = vcam.ensure_registered()
-            log(f"内置虚拟摄像头：{msg}")
-        except Exception as exc:
-            log(f"内置虚拟摄像头初始化失败：{exc}")
-
-    def _stage_cache_clean() -> None:
-        if shot_mode:
-            return
-
-        # 全盘扫描 Cache 同样是磁盘密集操作，放后台线程，避免切页前卡一下。
-        def work() -> None:
+        if "--size" in sys.argv:
             try:
-                from app.core import cache
-                res = cache.auto_clean()
-                if res.get("removed_files"):
-                    log(f"缓存清理：{res['removed_files']} 个文件，释放 {res['removed_mb']} MB")
+                idx = sys.argv.index("--size")
+                w, h = sys.argv[idx + 1].lower().split("x")
+                QTimer.singleShot(0, lambda w=int(w), h=int(h): win.resize(w, h))
             except Exception as exc:
-                note_swallowed('app/main.py:242 main._stage_cache_clean.work', exc)
+                note_swallowed('app/main.py:206 main', exc)
 
-        threading.Thread(target=work, name="cache-clean", daemon=True).start()
+        win.show()
 
-    QTimer.singleShot(0, _stage_vendor_assets)
-    QTimer.singleShot(400, _stage_vcam)
-    QTimer.singleShot(5000, _stage_cache_clean)
-
-    # 8s：清理已完成任务的中间产物（artifacts_* / 已完成的 resume_*.json），
-    # 与首屏 IO 错开，避免启动瞬间抢占磁盘。
-    # 清理可能遍历数千个分片文件（实测 2000 文件约 1.3–3.4 s），放到后台线程，
-    # 避免窗口在启动 8 秒时被同步磁盘操作卡住。
-    def _stage_artifacts_clean() -> None:
-        if shot_mode:
-            return
-
-        def work() -> None:
+        # ---- 启动后分阶段执行重操作（窗口已可见，首屏不再假死） ----
+        def _stage_vendor_assets() -> None:
             try:
-                from app.core import cache
-                res = cache.clean_artifacts(
-                    days=int(settings.get("artifacts_clean_days", 7) or 7),
-                    min_free_gb=float(settings.get("artifacts_min_free_gb", 2.0) or 0.0))
-                if res.get("removed_files"):
-                    suffix = "（磁盘空间不足，已强制清理）" if res.get("forced_clean") else ""
-                    log(f"中间产物清理：{res['removed_files']} 个文件，"
-                        f"释放 {res['removed_mb']} MB{suffix}")
+                ensure_vendor_assets()
             except Exception as exc:
-                log(f"中间产物清理失败：{exc}")
+                log(f"虚拟摄像头资源复制失败：{exc}")
 
-        threading.Thread(target=work, name="artifacts-clean", daemon=True).start()
-
-    QTimer.singleShot(8000, _stage_artifacts_clean)
-
-    # v6.3.2.1：首次启动自动检查/安装基础分析 AI。
-    # 检查运行时 → 主模型 → mmproj → 本地推理服务 → 文字探针 → 图片视觉探针；
-    # 下载与推理全部在后台线程执行，失败不影响主界面启动与使用。
-    class _AiInstallBridge(QObject):
-        done = Signal(bool, str)
-
-    _ai_bridge = _AiInstallBridge()
-
-    def _on_ai_install_done(ok: bool, msg: str) -> None:
-        log(f"基础分析 AI 自动安装：{msg}")
-        try:
-            win.page_ai.refresh()
-        except Exception as exc:
-            note_swallowed("app/main.py:_on_ai_install_done", exc)
-        try:
-            page_settings = getattr(win, "page_settings", None)
-            if page_settings is not None:
-                page_settings.refresh()
-        except Exception as exc:
-            note_swallowed("app/main.py:_on_ai_install_done", exc)
-
-    _ai_bridge.done.connect(_on_ai_install_done)
-
-    def _stage_ai_auto_install() -> None:
-        if shot_mode:
-            return
-        try:
-            if not settings.get("ai_analysis_auto_install", True):
-                return
-        except Exception:
-            return
-
-        def work() -> None:
+        def _stage_vcam() -> None:
             try:
-                from app.ai import llama_cpp_client
-                # 只有全部组件齐全、服务运行且文字+图片推理都验证通过才算完整就绪
-                status = llama_cpp_client.get_status(
-                    verify_hash=True, check_server=True, probe_inference=True)
-                complete = bool(
-                    status.get("runtime_installed")
-                    and status.get("model_file_exists") and status.get("model_integrity")
-                    and status.get("mmproj_exists") and status.get("mmproj_integrity")
-                    and status.get("server_running")
-                    and status.get("text_inference_ready")
-                    and status.get("vision_inference_ready")
-                )
-                if complete:
-                    _ai_bridge.done.emit(
-                        True, "基础分析 AI 已完整安装并通过文字与图片推理验证")
+                from app.core import vcam
+                ok_v, msg = vcam.ensure_registered()
+                log(f"内置虚拟摄像头：{msg}")
+            except Exception as exc:
+                log(f"内置虚拟摄像头初始化失败：{exc}")
+
+        def _stage_cache_clean() -> None:
+            def work() -> None:
+                try:
+                    from app.core import cache
+                    res = cache.auto_clean()
+                    if res.get("removed_files"):
+                        log(f"缓存清理：{res['removed_files']} 个文件，释放 {res['removed_mb']} MB")
+                except Exception as exc:
+                    note_swallowed('app/main.py:main._stage_cache_clean.work', exc)
+
+            threading.Thread(target=work, name="cache-clean", daemon=True).start()
+
+        def _stage_artifacts_clean() -> None:
+            def work() -> None:
+                try:
+                    from app.core import cache
+                    res = cache.clean_artifacts(
+                        days=int(settings.get("artifacts_clean_days", 7) or 7),
+                        min_free_gb=float(settings.get("artifacts_min_free_gb", 2.0) or 0.0))
+                    if res.get("removed_files"):
+                        suffix = "（磁盘空间不足，已强制清理）" if res.get("forced_clean") else ""
+                        log(f"中间产物清理：{res['removed_files']} 个文件，"
+                            f"释放 {res['removed_mb']} MB{suffix}")
+                except Exception as exc:
+                    log(f"中间产物清理失败：{exc}")
+
+            threading.Thread(target=work, name="artifacts-clean", daemon=True).start()
+
+        QTimer.singleShot(0, _stage_vendor_assets)
+        QTimer.singleShot(400, _stage_vcam)
+        QTimer.singleShot(5000, _stage_cache_clean)
+        QTimer.singleShot(8000, _stage_artifacts_clean)
+
+        # 基础分析 AI 自动安装：仅授权通过后在后台线程执行。
+        class _AiInstallBridge(QObject):
+            done = Signal(bool, str)
+
+        _ai_bridge = _AiInstallBridge()
+
+        def _on_ai_install_done(ok: bool, msg: str) -> None:
+            log(f"基础分析 AI 自动安装：{msg}")
+            try:
+                win.page_ai.refresh()
+            except Exception as exc:
+                note_swallowed("app/main.py:_on_ai_install_done", exc)
+            try:
+                page_settings = getattr(win, "page_settings", None)
+                if page_settings is not None:
+                    page_settings.refresh()
+            except Exception as exc:
+                note_swallowed("app/main.py:_on_ai_install_done", exc)
+
+        _ai_bridge.done.connect(_on_ai_install_done)
+
+        def _stage_ai_auto_install() -> None:
+            try:
+                if not settings.get("ai_analysis_auto_install", True):
                     return
-                ok, msg = llama_cpp_client.ensure_installed(
-                    progress=lambda text, pct, done, total:
-                        log(f"基础分析 AI 安装 {pct:.0f}%：{text}"))
-                _ai_bridge.done.emit(bool(ok), str(msg))
-            except Exception as exc:
-                log(f"基础分析 AI 自动安装失败：{exc}")
-                _ai_bridge.done.emit(False, f"基础分析 AI 自动安装失败：{exc}")
+            except Exception:
+                return
 
-        threading.Thread(target=work, name="ai-auto-install", daemon=True).start()
+            def work() -> None:
+                try:
+                    from app.ai import llama_cpp_client
+                    status = llama_cpp_client.get_status(
+                        verify_hash=True, check_server=True, probe_inference=True)
+                    complete = bool(
+                        status.get("runtime_installed")
+                        and status.get("model_file_exists") and status.get("model_integrity")
+                        and status.get("mmproj_exists") and status.get("mmproj_integrity")
+                        and status.get("server_running")
+                        and status.get("text_inference_ready")
+                        and status.get("vision_inference_ready")
+                    )
+                    if complete:
+                        _ai_bridge.done.emit(
+                            True, "基础分析 AI 已完整安装并通过文字与图片推理验证")
+                        return
+                    ok_ai, msg = llama_cpp_client.ensure_installed(
+                        progress=lambda text, pct, done, total:
+                            log(f"基础分析 AI 安装 {pct:.0f}%：{text}"))
+                    _ai_bridge.done.emit(bool(ok_ai), str(msg))
+                except Exception as exc:
+                    log(f"基础分析 AI 自动安装失败：{exc}")
+                    _ai_bridge.done.emit(False, f"基础分析 AI 自动安装失败：{exc}")
 
-    QTimer.singleShot(12000, _stage_ai_auto_install)
+            threading.Thread(target=work, name="ai-auto-install", daemon=True).start()
 
-    # 模型预热由主窗口负责（QTimer 6s 后后台执行并在状态栏反馈），
-    # 这里不再重复启动第二个预热线程，避免同一批 Session 被并发加载两遍。
+        QTimer.singleShot(12000, _stage_ai_auto_install)
 
-    if shot:
-        def grab() -> None:
-            win.grab().save(shot)
-            print(f"screenshot saved: {shot}")
-            app.quit()
-        QTimer.singleShot(2200, grab)
+        if shot:
+            def grab() -> None:
+                win.grab().save(shot)
+                print(f"screenshot saved: {shot}")
+                app.quit()
+            QTimer.singleShot(2200, grab)
+
     try:
         return app.exec()
     finally:
         # 退出清理：先释放单实例命名管道
         _release_single_instance()
-        # 回收本地推理服务进程
+        # 回收本地推理服务进程（单次）
         try:
             from app.ai import llama_cpp_client
             llama_cpp_client.shutdown()
         except Exception as exc:
             note_swallowed("app/main.py:main.shutdown_ai_service", exc)
         # 关闭服务容器并释放资源
-        try:
-            container.shutdown()
-        except Exception as exc:
-            note_swallowed("app/main.py:main.container_shutdown", exc)
-        # 清理中间产物
+        if container is not None:
+            try:
+                container.shutdown()
+            except Exception as exc:
+                note_swallowed("app/main.py:main.container_shutdown", exc)
+        # 清理中间产物（单次）
         try:
             if settings.get("artifacts_clean_on_exit", True) and not shot_mode:
                 from app.core import cache
-                # 退出清理用 days=0：立即释放已完成任务的 artifacts，
-                # 仍可续跑的任务与最终 result_*/report_* 不受影响。
                 cache.clean_artifacts(days=0)
         except Exception as exc:
             note_swallowed('app/main.py:main.artifacts_clean', exc)
         try:
-            # 关闭程序后不留下孤立的 llama-server 后台进程
-            from app.ai import llama_cpp_client
-            llama_cpp_client.shutdown()
-        except Exception as exc:
-            note_swallowed("app/main.py:main.shutdown_ai_service", exc)
-        try:
-            if settings.get("artifacts_clean_on_exit", True) and not shot_mode:
-                from app.core import cache
-                # 退出清理用 days=0：立即释放已完成任务的 artifacts，
-                # 仍可续跑的任务与最终 result_*/report_* 不受影响。
-                cache.clean_artifacts(days=0)
-        except Exception as exc:
-            note_swallowed('app/main.py:323 main', exc)
-        try:
             settings.shutdown()
         except Exception as exc:
-            note_swallowed('app/main.py:327 main', exc)
+            note_swallowed('app/main.py:main.settings_shutdown', exc)
 
 
 if __name__ == "__main__":
