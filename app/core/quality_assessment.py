@@ -27,16 +27,24 @@ import numpy as np
 from .error_log import note_swallowed
 
 WEIGHTS: dict[str, float] = {
-    "identity": 0.26, "structure": 0.14, "pose": 0.10, "edge": 0.14,
-    "occlusion": 0.10, "sharpness": 0.12, "color": 0.09, "restore": 0.05,
+    "identity": 0.24, "structure": 0.12, "pose": 0.09, "edge": 0.12,
+    "occlusion": 0.09, "sharpness": 0.11, "color": 0.08, "restore": 0.05,
+    "temporal": 0.08,
 }
 
 _DIM_CN = {
     "identity": "身份一致性", "structure": "五官结构", "pose": "人脸姿态",
     "edge": "边缘融合", "occlusion": "遮挡情况", "sharpness": "图像清晰度",
-    "color": "颜色一致性", "restore": "修复失真",
+    "color": "颜色一致性", "restore": "修复失真", "temporal": "时序稳定性",
 }
 DIMENSION_LABELS = dict(_DIM_CN)
+
+#: 时序稳定性门禁阈值（样帧序列，离线口径，真实视频样本回归后再标定）
+TEMPORAL_THRESHOLDS = {
+    "flicker_max": 28.0,      # 相邻人脸灰度均值差（0~255）超过此值视为闪烁
+    "identity_std_max": 0.10,  # 帧间身份余弦标准差超过此值视为身份漂移
+    "color_jump_max": 12.0,  # 相邻帧人脸区域 LAB ΔE 超过此值视为颜色跳变
+}
 
 
 def clamp01(value: float) -> float:
@@ -172,6 +180,48 @@ def color_consistency(image: np.ndarray, box) -> dict:
     return {"available": True, "delta_e": round(de, 2),
             "delta_l": round(float(a[0] - b[0]), 2),
             "score": round(clamp01(1.0 - de / 26.0), 3)}
+
+
+def temporal_metrics(metrics: dict | None) -> dict:
+    """序列时序稳定性指标（样帧/视频帧间）。
+
+    可入参（缺任一即按未知处理，不默认通过）：
+    - ``flicker``：相邻人脸区域灰度均值差（0~255），越小越稳
+    - ``identity_std``：帧间身份余弦相似度标准差（0~1），越小越稳
+    - ``color_jump``：相邻帧人脸区域 LAB ΔE 均值，越小越稳
+    - ``identity_switch``：bool，帧间身份是否发生切换（强失败信号）
+
+    返回 ``available / score / flicker / identity_std / color_jump /
+    identity_switch / flicker_norm / id_std_norm / color_norm``。
+    """
+    m = metrics or {}
+    flicker = m.get("flicker")
+    identity_std = m.get("identity_std")
+    color_jump = m.get("color_jump")
+    switch = bool(m.get("identity_switch"))
+    has_flicker = flicker is not None
+    has_std = identity_std is not None
+    has_color = color_jump is not None
+    available = has_flicker or has_std or has_color
+
+    thr = TEMPORAL_THRESHOLDS
+    flicker_norm = clamp01(float(flicker) / thr["flicker_max"]) if has_flicker else 0.0
+    id_std_norm = clamp01(float(identity_std) / thr["identity_std_max"]) if has_std else 0.0
+    color_norm = clamp01(float(color_jump) / thr["color_jump_max"]) if has_color else 0.0
+    score = 1.0 - 0.45 * flicker_norm - 0.35 * id_std_norm - 0.20 * color_norm
+    if switch:
+        score = min(score, 0.35)
+    return {
+        "available": available,
+        "score": round(clamp01(score), 3),
+        "flicker": round(float(flicker), 3) if has_flicker else None,
+        "identity_std": round(float(identity_std), 4) if has_std else None,
+        "color_jump": round(float(color_jump), 3) if has_color else None,
+        "identity_switch": switch,
+        "flicker_norm": round(flicker_norm, 3),
+        "id_std_norm": round(id_std_norm, 3),
+        "color_norm": round(color_norm, 3),
+    }
 
 
 def pose_metrics(box, landmark, frame=None) -> dict:
@@ -388,6 +438,13 @@ def assess_final(metrics: dict | None = None) -> dict:
     face_size = m.get("face_size")
     restore_delta = m.get("restore_identity_delta")
     no_face = bool(m.get("no_face")) or int(m.get("faces", 1) or 0) == 0
+    temporal = temporal_metrics(m)
+    output_validity = m.get("output_validity")
+    if output_validity is not None and not isinstance(output_validity, dict):
+        output_validity = None
+    # 上下文适用性：时序门禁仅在序列/视频场景生效；输出文件门禁仅在需要交付成品时生效
+    sequence_context = bool(m.get("is_sequence")) or temporal["available"]
+    output_context = output_validity is not None or bool(m.get("output_expected"))
 
     scores: dict[str, float] = {}
     missing_metrics: list[str] = []
@@ -433,6 +490,11 @@ def assess_final(metrics: dict | None = None) -> dict:
         scores["restore"] = clamp01(1.0 - max(0.0, float(restore_delta)) / 0.25)
     else:
         missing_metrics.append("restore")
+
+    if temporal["available"]:
+        scores["temporal"] = temporal["score"]
+    elif sequence_context:
+        missing_metrics.append("temporal")
 
     available_dims = [k for k in scores if k in WEIGHTS]
     total_w = sum(WEIGHTS[k] for k in available_dims)
@@ -485,6 +547,56 @@ def assess_final(metrics: dict | None = None) -> dict:
         elif gate_cfg["defect"] == "pose":
             _check_gate(gate_name, gate_cfg, pose_score, scores.get("pose"))
 
+    # 时序稳定性门禁（序列/视频）：非序列场景 N/A；序列缺失未知；闪烁/漂移/跳变/切换判返工
+    temporal_gate = {"metric": "temporal", "available": temporal["available"],
+                     "status": "na", "passed": True, "defect": "temporal", "reason": ""}
+    if not sequence_context:
+        temporal_gate["reason"] = "非序列/单帧场景，时序稳定性不适用"
+    elif not temporal["available"]:
+        temporal_gate["status"] = "unknown"
+        temporal_gate["passed"] = False
+        temporal_gate["reason"] = "时序指标缺失，无法验证帧间稳定性"
+        gate_failures.append("temporal")
+    else:
+        thr = TEMPORAL_THRESHOLDS
+        bad: list[str] = []
+        if temporal["flicker"] is not None and temporal["flicker"] > thr["flicker_max"]:
+            bad.append(f"帧间闪烁 {temporal['flicker']:.1f} > {thr['flicker_max']:.0f}")
+        if temporal["identity_std"] is not None and temporal["identity_std"] > thr["identity_std_max"]:
+            bad.append(f"身份漂移标准差 {temporal['identity_std']:.3f} > {thr['identity_std_max']:.2f}")
+        if temporal["color_jump"] is not None and temporal["color_jump"] > thr["color_jump_max"]:
+            bad.append(f"颜色跳变 {temporal['color_jump']:.1f} > {thr['color_jump_max']:.0f}")
+        if temporal["identity_switch"]:
+            bad.append("帧间身份发生切换")
+        if bad:
+            temporal_gate["status"] = "fail"
+            temporal_gate["passed"] = False
+            temporal_gate["reason"] = "；".join(bad)
+            gate_failures.append("temporal")
+        else:
+            temporal_gate["status"] = "pass"
+    gate_results["temporal"] = temporal_gate
+
+    # 输出文件有效性硬门禁：需要交付成品时生效；未要求交付时 N/A，不默认通过也不阻塞
+    output_gate: dict = {"metric": "output_validity", "available": output_context,
+                         "status": "na", "passed": True, "defect": "output_invalid", "reason": ""}
+    if not output_context:
+        output_gate["reason"] = "当前环节不要求交付成品，输出文件校验不适用"
+    elif output_validity is None:
+        output_gate["status"] = "unknown"
+        output_gate["passed"] = False
+        output_gate["reason"] = "未提供输出文件校验结果，无法验证交付有效性"
+        gate_failures.append("output_invalid")
+    elif not bool(output_validity.get("passed", False)):
+        output_gate["status"] = "fail"
+        output_gate["passed"] = False
+        reasons = output_validity.get("reasons") or ["输出文件未通过有效性校验"]
+        output_gate["reason"] = "；".join(str(r) for r in reasons)
+        gate_failures.append("output_invalid")
+    else:
+        output_gate["status"] = "pass"
+    gate_results["output"] = output_gate
+
     defects: list[str] = []
     if no_face:
         defects.append("no_face")
@@ -506,6 +618,10 @@ def assess_final(metrics: dict | None = None) -> dict:
         defects.append("small_face")
     if "color" in scores and scores["color"] < 0.50 and "seam" not in defects:
         defects.append("color")
+    if "temporal" in gate_failures:
+        defects.append("temporal")
+    if "output_invalid" in gate_failures:
+        defects.append("output_invalid")
     for missing in missing_metrics:
         if missing not in defects:
             defects.append(missing)
@@ -514,9 +630,11 @@ def assess_final(metrics: dict | None = None) -> dict:
                        and float(pose_score if pose_score is not None else 0.0) < 0.22
                        and occlusion_ratio < 0.30
                        and float(face_size if face_size is not None else 100.0) >= 56)
-    retry_codes = {"occlusion", "sharpness", "seam", "restore_distortion", "small_face"}
+    retry_codes = {"occlusion", "sharpness", "seam", "restore_distortion", "small_face", "temporal"}
 
     if no_face:
+        verdict = "fail"
+    elif "output_invalid" in gate_failures:
         verdict = "fail"
     elif (overall < 0.30 and "identity" in defects):
         verdict = "fail"
@@ -539,6 +657,8 @@ def assess_final(metrics: dict | None = None) -> dict:
         "restore_distortion": "修复后身份变化偏大：降低修复强度或提高 CodeFormer 保真度",
         "small_face": "人脸偏小、细节不足：建议提高分辨率或靠近镜头",
         "color": "肤色/光照差异仍偏大：确认目标画面光照均匀或提高颜色匹配强度",
+        "temporal": "帧间存在闪烁/颜色跳变或身份漂移：加强时域平滑、稳定跟踪并检查目标身份是否丢失",
+        "output_invalid": "输出文件无效：不存在、不可重读、格式/尺寸错误或为空，需重新生成并校验成品",
     }
     for missing in missing_metrics:
         if missing not in advice:
@@ -564,6 +684,8 @@ def assess_final(metrics: dict | None = None) -> dict:
         "strong_identity_loss": bool(strong_identity),
         "gate_results": gate_results,
         "gate_failures": gate_failures,
+        "temporal": temporal,
+        "output_validity": output_validity,
         "metrics": {k: (round(v, 4) if isinstance(v, float) else v)
                     for k, v in m.items() if k not in ("pose", "occlusion_types")},
         "threshold": threshold,

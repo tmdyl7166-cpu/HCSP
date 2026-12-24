@@ -21,8 +21,8 @@
 | M1 | 模型安装状态、完整性、SHA256 校验 | IMPLEMENTED | VERIFIED | `test_model_install_status` 11 PASS；stage2 台账；`verify_bundled_assets` PASS | — |
 | M2 | 统一加载 / 卸载 / 热切换 | IMPLEMENTED | TESTING | `selftest_model_hotswap`、`selftest_session_lifecycle` PASS | UI 层是否走统一加载未单独验证 |
 | M3a | 下载完整性哈希校验 | IMPLEMENTED | VERIFIED | M1 同 | — |
-| M3b | 下载中断 / 断点续传 | NOT_STARTED | BLOCKED | — | 未见续传实现；需真实网络与下载任务复测 |
-| M3c | 下载前磁盘空间检查 | NOT_STARTED | BLOCKED | — | 未见空间预检实现 |
+| M3b | 下载中断 / 断点续传 | IMPLEMENTED | BLOCKED | `model_download.py` Range 续传 + 206/Content-Range 校验 | 代码已实现；无真实网络下载复测；服务端不支持 Range 时的回退行为待验 |
+| M3c | 下载前磁盘空间检查 | IMPLEMENTED | BLOCKED | `disk_free_gb()` + `hardware_check()` 预检 | 现有为建议性预检；下载前是否对低磁盘做硬拦截、余量不足提示闭环需核对并复测 |
 
 ## 3. AI 分析
 
@@ -55,7 +55,7 @@
 | --- | --- | --- | --- | --- | --- |
 | V1 | 逐帧合成、产物与样本登记 | IMPLEMENTED | VERIFIED | stage5 `case_tiny`；`test_video_task` 22 PASS | 离线小样视频 |
 | V2 | 断点续跑 / 中断恢复 | IMPLEMENTED | TESTING | `selftest_resume` 17 PASS | 长视频续跑未在真实素材上复测 |
-| V3 | 音画同步 | NOT_STARTED | BLOCKED | — | stage5 音频校验有限；未做成片音画同步验收 |
+| V3 | 音画同步 | IMPLEMENTED | BLOCKED | `audio.mux_audio` 已接入 `jobs.py`/`assistant.py`/`workbench.py` | 音轨合并链路在；音画时间对齐、长视频音画漂移未在真实素材上实测 |
 
 ## 7. 实时换脸
 
@@ -104,7 +104,7 @@
 
 | ID | 能力 | 代码状态 | 验证状态 | 证据 / 测试 | 阻塞 · 备注 |
 | --- | --- | --- | --- | --- | --- |
-| O1 | 结果登记、类型分类、媒体探测 | IMPLEMENTED | VERIFIED | stage8 成果台账；artifact_service 适配 | — |
+| O1 | 结果登记、类型分类、媒体探测 | IMPLEMENTED | VERIFIED | stage8 成果台账；artifact_service 适配 | 后端已登记；**UI 尚未接入 ArtifactService**（无 import），页面直连 core |
 | O2 | 预览、视频首帧、打开所在文件夹 | IMPLEMENTED | TESTING | stage8 台账 | GUI 预览与定位未在本机点开验证 |
 | O3 | 删除确认、删除不影响源素材 | IMPLEMENTED | VERIFIED | stage8 删除闸门台账 | — |
 | O4 | 成果重新打开 | NOT_STARTED | BLOCKED | — | 界面重开链路未验证 |
@@ -137,13 +137,58 @@
 
 | ID | 能力 | 代码状态 | 验证状态 | 证据 / 测试 | 阻塞 · 备注 |
 | --- | --- | --- | --- | --- | --- |
-| D1 | 安装 / 修复安装 / 升级 / 卸载脚本 | IMPLEMENTED | NOT VERIFIED | `installer/app_installer.py`、`uninstaller.py`、`packaging/build_release.py` | 未在本机做真实安装与卸载 |
-| D2 | 快捷方式、注册表/虚拟摄像头清理、不误删他软件与用户项目 | IMPLEMENTED | NOT VERIFIED | 同上 | 卸载数据保留/清理策略待实机验证 |
+| D1 | 安装 / 修复安装 / 升级 / 卸载脚本 | IMPLEMENTED | BLOCKED | `installer/app_installer.py`、`uninstaller.py`、`packaging/build_release.py` | 未在本机做真实安装与卸载；待干净 Windows 环境实机验证 |
+| D2 | 快捷方式、注册表/虚拟摄像头清理、不误删他软件与用户项目 | IMPLEMENTED | BLOCKED | 同上 | 卸载数据保留/清理策略待实机验证；注册表与 vcam 清理需复测 |
 
 ## 18. 三项工程整改（跨模块）
 
 | ID | 整改项 | 当前状态 | 证据 / 缺口 | 下一步 |
 | --- | --- | --- | --- | --- |
-| X1 | 统一服务入口：UI 全部经 ServiceContainer（Image/Video/Realtime/Project/Artifact）调用，消除 UI 自有业务、双实现、双状态 | GAP：service 层 IMPLEMENTED，UI 未收敛 | stage6 第三节：`camera_page.py` 自持 VideoCapture/LiveSwapper/VirtualCamera，未引用 `RealtimeService` | 先画 UI→服务调用清单，再把采集/换脸链路收敛到 Application Service |
+| X1 | 统一服务入口：UI 全部经 ServiceContainer（Image/Video/Realtime/Project/Artifact）调用，消除 UI 自有业务、双实现、双状态 | GAP：service 层 IMPLEMENTED，UI 未收敛 | 已盘点：`main_window`、`camera_page`、`ai_page`、`ar_page`、`pages`、`pages_extra`、`model_center`、`inspector` 等直接 import core 的 faces/jobs/project/realtime/swap 等；`camera_page` 自建 VideoCapture+LiveSwapper+VirtualCamera，未用 RealtimeService | 先固化 UI→服务调用清单，再逐页把采集/换脸/项目/成果链路收敛到 Application Service |
 | X2 | 统一模型与任务状态：模型中心、AI 工作台、状态栏共享同一模型记录；视频/AI/普通任务共享同一任务记录与错误信息 | GAP：状态枚举已统一（T1），记录来源待收敛 | stage8 台账 | 建单一状态存储与订阅，去除各端私有状态副本 |
 | X3 | 统一成果交付标准：执行成功 → 文件存在 → 可重读 → 格式尺寸正确 → 质量门禁通过 → 成果登记成功 → 界面可重开 → 项目记录关联 → 交付成功 | IMPLEMENTED（部分）：离线闸门 W3/T3/O1 已验证；端到端未 VERIFIED | stage7/stage8 | 按九步闸门补端到端用例，把每一步落成可断言检查 |
+
+## 19. P1 功能完善清单（2026-12-24 登记）
+
+> 可行性分级：**OFFLINE** = 当前离线环境可补代码/测试；**BLOCKED** = 依赖缺失运行时/硬件/网络/密钥，需外部条件就绪后再验。现状以代码盘点为准，未验证项不得记 VERIFIED。
+
+| ID | 事项 | 代码现状 | 可行性 | 已知缺口 / 前置条件 |
+| --- | --- | --- | --- | --- |
+| P1-01 | AI Workbench 真实执行：规则规划→真实模型推理→工具调用→任务执行闭环 | 规则层 VERIFIED；工具执行器为离线替身契约 | BLOCKED | 真实推理依赖 P1-02 本地运行时 / G2 云端密钥；需把工具执行器从替身切换到真实引擎并端到端复测 |
+| P1-02 | 本地 AI 推理：llama.cpp 安装、启动、加载、多模态输入、响应、异常恢复、真实业务调用 | `llama_cpp_client.py` 在；运行时未安装 | BLOCKED | `Models/llama/runtime`、主模型、mmproj 均缺；需装好 llama-server.exe 与权重后测多模态、结构化输出、崩溃/重启恢复 |
+| P1-03 | 视频合成完整性：长视频、音轨保留、音画同步、中断、断点续跑、临时文件清理、成品完整性验证 | 逐帧合成/续跑/`mux_audio` 已 IMPLEMENTED；小样 VERIFIED | OFFLINE 可补部分 | 离线可补：成品重解码完整性校验、临时分片清理核对；长视频与音画漂移需真实素材 BLOCKED |
+| P1-04 | 实时摄像头：采集、检测、跟踪、换脸、丢失恢复、画面输出、长稳 | 服务层/隔离层 VERIFIED | BLOCKED | 需物理摄像头 + 真人；长稳与资源泄漏在受控机测 |
+| P1-05 | 虚拟摄像头：驱动连接、帧格式、分辨率、帧率、启停、异常恢复 | DLL/共享内存/NV12 VERIFIED；注册表注册 TESTING | BLOCKED | 需 OBS/pyvirtualcam 与消费者端在线；真实帧率/格式/启停恢复待验 |
+| P1-06 | API 配置中心：保存、密钥保护、连接测试、可用状态、实际调用状态、错误反馈 | 配置字段/env 覆盖/加密存储/五级探测在；`api_usage` 记录调用结果 | OFFLINE 可补部分 | 待核：UI 是否统一展示最近实际调用成败与错误反馈；密钥 DPAPI 保护链路全量核对 |
+| P1-07 | 模型管理中心：下载、断点续传、哈希、损坏检测、依赖检查、安装状态、运行状态 | 续传/哈希/损坏备份/安装状态/运行状态 IMPLEMENTED | OFFLINE 可补部分 | 待核：低磁盘硬拦截、依赖项完整性、安装→运行状态迁移；真实下载 BLOCKED |
+| P1-08 | 全局任务状态：统一状态来源，避免 UI/工作台/服务层/成果页显示不一致 | 状态枚举已统一；任务真值基本收敛于 JobScheduler；模型/成果/项目/实时状态未统一（G-01～G-15） | OFFLINE 可补部分 | 状态来源对照清单已落：`P1-08_STATE_SOURCE_INVENTORY.md`（15 项旁路/缺口）；改造待按清单 §五方向分批实施，尚未改码 |
+
+## 20. P2 合成质量提升清单（2026-12-24 登记）
+
+> 现状以代码盘点为准。质量观感与身份保真的真实改善需在多姿态/多人/遮挡真实样本上复测；离线可先补指标口径、门禁维度与退化/回退核对。
+
+| ID | 事项 | 现有实现 | 缺口 / 下一步 | 可行性 |
+| --- | --- | --- | --- | --- |
+| P2-01 | 身份一致性：换脸后身份特征稳定，防五官变形与身份漂移 | ArcFace identity 相似度纳入门禁（assess_final）；输出帧再对齐提 embedding 做疑似身份丢失判定 | 缺跨帧/跨样本身份稳定性统计；身份漂移阈值与退化条件需在真实样本回归 | OFFLINE 可补口径；真机样本 BLOCKED |
+| P2-02 | 几何匹配：关键点对齐、角度适配、脸型比例、姿态融合位置 | `_align` warpAffine 到 112；landmarker 姿态/五点几何；侧脸/俯仰/滚转有 pose 指标 | 非正面姿态的脸型比例与融合位置未做专项优化；角度适配依赖现有对齐模板 | OFFLINE 可核对；真实姿态 BLOCKED |
+| P2-03 | 遮罩与边缘融合：遮罩形状、羽化、发际线、下颌线、遮挡 | face_parsing 解析遮罩保护头发/眼镜；feather 羽化；seam/edge 指标 | 下颌线/发际线遮罩形状与遮挡区域融合为现有启发式，缺多样本观感验证 | OFFLINE 可核对；观感 BLOCKED |
+| P2-04 | 光照与颜色匹配：肤色、亮度、色温、阴影、环境光一致 | illumination_match 在 Lab 做阴影/亮部分区增益；color_consistency ΔE 门禁 | 阴影/环境光一致性为近似统计；真实光影场景需样本回归 | OFFLINE 可核对；真实样本 BLOCKED |
+| P2-05 | 细节恢复：GFPGAN 使用条件，避免过度磨皮/纹理丢失/锐化伪影 | GFPGAN 修复会话可建；restore 身份失真指标入门禁；Real-ESRGAN 可选、缺权重回退 Lanczos | 需核对修复触发条件、强度上限、保真度权重；过度磨皮/伪影缺样本判定 | OFFLINE 可补条件核对；观感 BLOCKED |
+| P2-06 | 多人脸：识别、目标身份绑定、逐脸处理、错误目标防护 | 多脸检测；圈选阈值 0.50 同一人带；逐脸交换；误匹配有防护 | 多人交叉时身份绑定与错脸防护在真实多人样本复测；仅最大脸分支已验 | OFFLINE 可补对照；真实样本 BLOCKED |
+| P2-07 | 视频时序稳定：减少帧间闪烁、颜色跳变、遮罩抖动、身份切换 | FaceSmoother/MultiFaceSmoother 对 box 与关键点 EMA 时域平滑；丢失计数与重置 | 质量门禁**未纳入帧间输出闪烁/颜色跳变/身份切换**指标；缺逐帧时序稳定性度量 | OFFLINE 可补时序指标；真实视频 BLOCKED |
+| P2-08 | 统一自动质量门禁：身份/几何/边缘/光照/清晰度/时序/文件有效性 | assess_final 已覆盖 identity/structure/pose/edge/occlusion/sharpness/color/restore 八维 | 门禁缺**时序稳定性维度**与**输出文件可重读/格式尺寸有效性**的直接断言；需把各维度统一成可验收闸门 | OFFLINE 可补门禁维度 |
+
+## 21. P4 文档与正式交付清单（2026-12-24 登记）
+
+> P4 属第七步正式交付，排在 P0/P1/P2 实现之后。下列为现状盘点；文档改写与交付包整理在对应阶段执行。历史归档、审计快照、OP 记录不按“现行说明”清理。
+
+| ID | 事项 | 现状 | 缺口 / 下一步 | 可行性 |
+| --- | --- | --- | --- | --- |
+| P4-01 | 文档版本统一 | 现行说明文档头部仍标 v6.3.2.1（ACCEPTANCE/API_CONFIGURATION/ARCHITECTURE/WINDOWS_DEPLOYMENT/EXECUTION_FLOW/TROUBLESHOOTING/TOOL_REGISTRY/TEST_PLAN/MODEL_MANAGEMENT/README 等）；当前版本 7.0.0 | 现行文档版本头统一为 7.0.0；archive/operations/audit 历史记录与 OP 日志保留原版本；区分“当前说明”与“历史快照” | OFFLINE |
+| P4-02 | 文档去重 | 架构/部署/测试/操作说明存在重复表述（docs/ 多份说明 + operations Phase 记录） | 合并重复章节，单一权威说明 + 指针；历史 Phase 记录归档不并入现行文档 | OFFLINE 审计；合并分步 |
+| P4-03 | 工具调用文档与代码一致 | TOOL_REGISTRY 列 8 引擎，与 registry.py 实际注册的 detect/embed/swap/restore/blend/background/track/evaluate 对齐 | 逐项标注：真实可调用 / 接口预留 / 未实现；核对 replace_background 等是实装还是预留；文档版本头更新 | OFFLINE |
+| P4-04 | 部署文档（Windows CPU） | 已有 WINDOWS_DEPLOYMENT.md（版本陈旧） | 补齐 CPU 环境完整安装、启动、依赖、模型就位、升级、卸载流程；命令在 Phase 09 干净环境复验 | OFFLINE 可起草；实机复验 BLOCKED |
+| P4-05 | 验收文档 | 现有 ACCEPTANCE/TEST_PLAN（版本陈旧）；TRACKER 已含逐项条件 | 为每个功能写明验收条件、测试环境、输入素材、输出结果、失败判定；与 TRACKER/REPORT 对齐 | OFFLINE 可补；真实结果引用证据 |
+| P4-06 | 最终交付包 | 源码/资源/配置/脚本/测试工具/验收文档待组织；运行日志与临时文件已在 P0-01/02 移出索引 | 正式包排除 Logs/Outputs/Projects/.tmp/Cache 与临时备份；纳入正式源码、资源、配置模板、部署脚本、测试工具、验收文档；在 Phase 09/10 打包核对 | 打包组装 BLOCKED（待前序闭环） |
+
+> 备注：第七步序列中提到的 P3-01～P3-08 清单尚未提供，待补充后再登记。

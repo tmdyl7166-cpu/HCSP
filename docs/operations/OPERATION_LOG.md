@@ -350,3 +350,74 @@
 - 状态: DONE
 - 执行者: ai
 
+## OP-0020 · 2026-12-24 · docs · 按落盘代码校正台账（续传/空间预检/音轨/部署）
+- 目标: 以真实代码为准修正 TRACKER 中高估缺口的条目，避免把“未验证”误记为“未实现”。
+- 变更:
+  - `WINDOWS_VALIDATION_TRACKER.md`｜修改｜M3b 断点续传改 IMPLEMENTED/BLOCKED（`model_download.py` Range 续传 + 206/Content-Range 校验已在）；M3c 磁盘空间检查改 IMPLEMENTED/BLOCKED（`disk_free_gb` 预检为建议性，低盘硬拦截待核对）；V3 音画同步改 IMPLEMENTED/BLOCKED（`mux_audio` 已接入 jobs/assistant/workbench，时间对齐未实测）；D1/D2 验证状态由非规范“NOT VERIFIED”归一为 BLOCKED
+- 验证: 逐条 grep 落盘源码确认实现存在；未改生产代码。
+- 残留风险: M3c 低磁盘是否硬拦截仍需在 download() 路径核对；上述 BLOCKED 项待真实网络/真实素材复测。
+- 回滚: 还原 TRACKER 对应四行。
+- 状态: DONE
+- 执行者: ai
+
+## OP-0021 · 2026-12-24 · fix · P0-01/02/03/04 仓库污染、忽略规则与文档一致性
+- 目标: 清理被 Git 跟踪的临时/运行时文件并完善忽略规则；统一主记录的阶段命名与版本/验收口径；P0-05/06 先出调用清单与断点，不本轮重构。
+- 变更:
+  - `.gitignore`｜修改｜新增 `.tmp/`、`Logs/`、`Outputs/`、`Projects/`、`Backup/` 运行时目录忽略；新增 `*.bak`、`*.new`、`*.old` 源码树临时备份/草稿忽略
+  - Git 索引｜修改｜`git rm --cached` 解除跟踪（磁盘文件保留）：`.tmp/` 38、`Logs/` 385、`Outputs/` 103、`Projects/` 4；解除跟踪生成型报告快照 `reports/static_check.{json,md}`、`reports/current/test_results.json`、`test_summary.md`、`regression_report.md`、`static_check.md`；删除源码树残留草稿 `app/ai/llama_cpp_client.py.new` 与旧备份 `app/core/licensing.py.bak`（`.py` 为含 `runtime_required_dlls` 的超集，`.new` 无独有函数）
+  - `docs/operations/PROJECT_STATUS.md`｜修改｜消除“阶段11/阶段10”旧引用：安装交付归 Phase 09、性能归 Phase 08；补历史批次 `stage1–9` 与路线图 `Phase 01–10` 的命名对应说明，新引用一律用 Phase 编号
+  - `docs/operations/WINDOWS_VALIDATION_TRACKER.md`｜修改｜X1 补充：UI 直接 import core 的页面清单；M3b/M3c/V3/D1/D2 已在 OP-0020 校正
+- 验证: `git ls-files` 确认 `.tmp/Logs/Outputs/Projects/` 下 0 个被跟踪文件；运行时目录在磁盘保留；`verify_versions` PASS、`verify_reports` PASS、`static_check` 错误 0；`.gitignore` 落位 WARN（根目录配置入口，就地修改）。
+- 残留风险: `reports/audit`、`reports/full_audit` 历史审计 markdown 仍入库；`validation/evidence/landing_probe` 含早期探针原始产物，后续可裁剪；KNOWN_LIMITATIONS.md 仍为 v6.3.1 旧快照（230/0/29、296/3/51），未在本轮改写。
+- 回滚: 恢复 `.gitignore`；`git add` 回索引（文件磁盘仍在）；还原 PROJECT_STATUS 对应行。
+- 状态: DONE（P0-01/02/03/04）；P0-05/06 为待设计重构
+- 执行者: ai
+
+## OP-0022 · 2026-12-24 · backlog · P1-01～08 登记与离线可行性分级
+- 目标: 把用户列出的八项 P1 功能完善逐项登记到台账，按当前离线环境判定可离线实现/测试还是外部依赖阻断；不把未验证项记为 VERIFIED。
+- 变更:
+  - `WINDOWS_VALIDATION_TRACKER.md`｜新增｜第 19 节 P1 清单（P1-01～08），含代码现状、可行性（OFFLINE/BLOCKED）、缺口与前置条件
+  - `PROJECT_STATUS.md`｜修改｜后续批次补登 P1 八项，标注 BLOCKED 与可离线补齐项
+- 可行性结论:
+  - BLOCKED：P1-01 真实执行（依赖本地/云端推理）、P1-02 llama 运行时、P1-04 物理摄像头、P1-05 虚拟摄像头消费者端；P1-03 长视频与音画漂移需真实素材
+  - OFFLINE 可补：P1-03 成品重解码完整性校验与临时分片清理核对；P1-06 API 中心最近调用状态/错误反馈在 UI 的统一展示与密钥保护核对；P1-07 低盘硬拦截、依赖完整性、安装→运行状态迁移；P1-08 单一任务状态存储与各端私有副本清理
+- 验证: 门禁 `verify_reports` PASS、`static_check` 错误 0；本轮未改生产代码。
+- 回滚: 删除 TRACKER 第 19 节与 PROJECT_STATUS 对应条目。
+- 状态: DONE（登记与分级）；P1 实现待按离线可补项分批开工
+- 执行者: ai
+
+## OP-0023 · 2026-12-24 · backlog · P2-01～08 合成质量提升登记与现状分级
+- 目标: 把用户列出的八项合成质量改进逐项登记台账，对照现有代码核对已实现部分与缺口，区分离线可补与真实样本 BLOCKED。
+- 变更:
+  - `WINDOWS_VALIDATION_TRACKER.md`｜新增｜第 20 节 P2 清单（P2-01～08）：身份一致性/几何/遮罩边缘/光照颜色/细节恢复/多人脸/时序稳定/统一门禁，含现有实现、缺口、可行性
+  - `PROJECT_STATUS.md`｜修改｜后续批次补登 P2 八项
+- 现状结论: 质量门禁已覆盖 identity/structure/pose/edge/occlusion/sharpness/color/restore 八维；P2-07 时序稳定仅有 box/关键点 EMA 平滑，门禁未纳入帧间闪烁/颜色跳变/身份切换；P2-08 缺时序维度与输出文件可重读/格式尺寸有效性断言；P2-01～06 的真实观感需多姿态/多人/遮挡样本复测。
+- 验证: 门禁 `verify_reports` PASS、`static_check` 错误 0；本轮未改生产代码。
+- 回滚: 删除 TRACKER 第 20 节与 PROJECT_STATUS 对应条目。
+- 状态: DONE（登记与分级）；P2 离线可补项待分批开工
+- 执行者: ai
+
+## OP-0024 · 2026-12-24 · backlog · P4-01～06 文档交付登记与七步顺序
+- 目标: 登记 P4 文档/交付整改项，对齐七步推进顺序；区分现行说明与历史记录，标注离线可起草与实机复验阻断。
+- 变更:
+  - `WINDOWS_VALIDATION_TRACKER.md`｜新增｜第 21 节 P4 清单（P4-01～06）：版本统一/去重/注册表一致/部署文档/验收文档/交付包，含现状、缺口、可行性
+  - `PROJECT_STATUS.md`｜修改｜后续批次补登 P4；记录七步推进序列
+- 现状结论: 现行说明文档头部仍标 v6.3.2.1（当前 7.0.0）；TOOL_REGISTRY 八引擎与 registry.py 实际注册基本对齐，待逐项标注真实可调用/预留/未实现；部署与验收文档可离线起草，实机复验在 Phase 09；交付包组装待前序闭环。
+- 备注: 序列中 P-03-01～08 清单尚未提供，待补充登记。
+- 验证: 门禁 `verify_reports` PASS、`static_check` 错误 0；本轮未改生产代码。
+- 回滚: 删除 TRACKER 第 21 节与 PROJECT_STATUS 对应条目。
+- 状态: DONE（登记与分级）
+- 执行者: ai
+
+## OP-0025 · 2026-12-24 · docs · P1-08 各端状态来源对照清单（只读盘点，未改码）
+- 目标: 动代码前先梳理任务/模型/成果/项目/实时/健康六个状态域各自的真值来源、读写方、持久化与旁路副本，形成 G-01～G-15 缺口清单，作为后续状态收敛改造依据。
+- 变更:
+  - `docs/operations/P1-08_STATE_SOURCE_INVENTORY.md`｜新增｜六状态域对照表 + 15 项旁路/缺口（G-01 UI 直接改调度器列表；G-02 服务层可自造队列；G-03 工作台双对象；G-04 三套结果记录；G-05 页面私有副本；G-06～08 模型状态四源未聚合；G-09～11 成果三源合并、服务索引未接线；G-12/13 两套项目模型；G-14 摄像头双栈；G-15 资源各自采样）+ 收敛方向建议
+  - `WINDOWS_VALIDATION_TRACKER.md`｜修改｜P1-08 条目更新现状与清单指针，标注尚未改码
+  - `docs/README.md`｜修改｜索引登记新清单，避免孤儿文档
+- 验证: `placement_check` PASS（kind=doc）；`doc_impact_check` 后已补 README 索引；门禁 `verify_reports` PASS、`static_check` 错误 0/警告 45（基线）；本轮未改生产代码与测试。
+- 残留风险: 摄像头/GPU/云端/本地生成模型相关结论以代码走读为准，未真机实测；G 项改造与一致性复测待后续批次。
+- 回滚: 删除 `P1-08_STATE_SOURCE_INVENTORY.md` 与 README 索引行，还原 TRACKER P1-08 行。
+- 状态: DONE（清单盘点完成）；收敛改造未开工
+- 执行者: ai
+

@@ -126,6 +126,83 @@ def verify_image_file(path: str | Path) -> tuple[bool, str, str]:
     return True, f"{img.shape[1]}×{img.shape[0]}", "ok"
 
 
+def validate_output_file(path: str | Path, kind: str = "auto",
+                         min_width: int = 0, min_height: int = 0,
+                         min_frames: int = 0) -> dict:
+    """统一输出文件有效性断言（供质量门禁与交付链路共用）。
+
+    校验：文件存在 → 可读 → 非空 → 可重新解码/打开 → 格式可识别 → 尺寸/帧数达标。
+    返回结构：``{kind, passed, exists, readable, format_ok, dimensions_ok,
+    size_ok, size_bytes, width, height, frames, reasons}``。任何一项失败都给出
+    中文原因，不把“文件已写出”当作有效成品。
+
+    ``kind``: ``auto / image / video``；``min_width/min_height`` 为图片最小边长，
+    ``min_frames`` 为视频最小帧数。
+    """
+    p = Path(path)
+    result: dict = {
+        "kind": "unknown", "passed": False, "exists": False, "readable": False,
+        "format_ok": False, "dimensions_ok": False, "size_ok": False,
+        "size_bytes": 0, "width": 0, "height": 0, "frames": 0, "reasons": [],
+    }
+
+    def _fail(msg: str) -> dict:
+        result["reasons"].append(msg)
+        return result
+
+    if not p.exists():
+        return _fail(f"输出文件不存在：{p}")
+    result["exists"] = True
+    if p.is_dir():
+        return _fail(f"输出路径是目录而不是文件：{p}")
+    try:
+        if not os.access(str(p), os.R_OK):
+            return _fail(f"权限错误：无法读取 {p}")
+        result["size_bytes"] = p.stat().st_size
+    except OSError as exc:
+        return _fail(f"无法访问文件 {p}：{exc}")
+    if result["size_bytes"] <= 0:
+        return _fail("输出文件为空（0 字节）")
+    result["size_ok"] = True
+
+    if kind == "auto":
+        kind = "video" if is_video(p) else ("image" if is_image(p) else "unknown")
+    result["kind"] = kind
+
+    if kind == "image":
+        ok, dims, code = verify_image_file(p)
+        if not ok:
+            return _fail(f"图片无法重读：{dims}（{code}）")
+        result["readable"] = True
+        result["format_ok"] = True
+        try:
+            w, h = (int(x) for x in dims.split("×"))
+        except Exception:
+            w, h = 0, 0
+        result["width"], result["height"] = w, h
+        if w < min_width or h < min_height:
+            return _fail(f"图片尺寸 {w}×{h} 低于要求 {min_width}×{min_height}")
+        result["dimensions_ok"] = True
+    elif kind == "video":
+        info = probe(p)
+        if info is None:
+            return _fail("视频无法打开或读不出视频流")
+        result["readable"] = True
+        result["format_ok"] = True
+        result["width"], result["height"] = info.width, info.height
+        result["frames"] = info.frames
+        if info.width <= 0 or info.height <= 0:
+            return _fail("视频缺少有效宽高信息")
+        if min_frames and info.frames < min_frames:
+            return _fail(f"视频帧数 {info.frames} 少于要求 {min_frames}")
+        result["dimensions_ok"] = True
+    else:
+        return _fail(f"无法识别的输出格式：{p.suffix}")
+
+    result["passed"] = True
+    return result
+
+
 @dataclass
 class MediaInfo:
     kind: str                 # image | video

@@ -57,7 +57,19 @@ test_verify_*.py
 
 # 临时文件
 # 注：PROJECT_EXECUTION_TRACKER.md 已于 2026-12-24 迁移为 docs/operations/PROJECT_STATUS.md（受版本控制，不再忽略）
+.tmp/
 .tmp_*
+
+# 运行时产物（本地生成，可重建，不入库）：Logs/ 性能/运行日志、Outputs/ 任务成果、Projects/ 用户项目、Backup/ 备份
+Logs/
+Outputs/
+Projects/
+Backup/
+
+# 源码树内的临时备份与未合并草稿
+*.bak
+*.new
+*.old
 
 # 工作区缓存与工具临时产物
 .cache/

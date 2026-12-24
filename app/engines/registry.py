@@ -833,6 +833,9 @@ def evaluate_sequence(frames: Iterable[np.ndarray], source_path: str, source_box
             [min(float((p.get("focus_box") or [0, 0, 100, 100])[2]),
                  float((p.get("focus_box") or [0, 0, 100, 100])[3]))
              for p in per] or [0.0])),
+        "flicker": flicker,
+        "identity_std": identity_std,
+        "is_sequence": True,
     }
     seq_report = quality_assessment.assess_final(seq_metrics)
     return {"identity_best": round(max(ids), 3), "identity_min": round(min(ids), 3),
