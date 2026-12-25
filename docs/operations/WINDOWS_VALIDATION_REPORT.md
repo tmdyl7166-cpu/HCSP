@@ -21,7 +21,7 @@
 
 | 套件 | 通过 | FAIL | ERR | 未执行 | 用例数 | 证据 |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| unit | 38 | 0 | 0 | 0 | 430 | `.tmp/rerun_unit.log` |
+| unit | 11 | 5 | 16 | 9 | 177 | 2026-12-25 实跑，缺少随包模型文件 |
 | pipeline | 16 | 0 | 0 | 1 | 236 | `.tmp/rerun_suites.log` |
 | ai | 16 | 0 | 0 | 0 | 202 | `.tmp/rerun_suites.log` |
 | regression | 13 | 0 | 0 | 3 | 242 | `.tmp/rerun_suites.log` |

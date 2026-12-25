@@ -49,7 +49,7 @@
 | 工作区 | 仅本台账与 Windows 台账两份文档改动；生产代码无未提交修改 | `git status --porcelain` |
 | Python | `.venv\Scripts\python.exe` 3.12.10 x64；任务书所写 `venv\` 目录不存在 | `python --version` |
 | 环境 | Windows 离线 CPU-only，无 NVIDIA GPU、无外网、无密钥、无摄像头 | 环境清单 |
-| 版本 | `APP_VERSION=7.0.0`（paths.py） | `verify_versions` |
+| 版本 | `APP_VERSION=7.0.0.0`（paths.py） | `verify_versions` |
 | 打包边界 | `packaging/app.spec` 仅 `collect_submodules("app")`，不收集 `installer/`、`tools/`；主程序 EXE 会纳入 `app/` 下全部模块 | `app.spec:24` |
 
 ### 4.2 缺陷清单（按优先级；状态词见 §1）

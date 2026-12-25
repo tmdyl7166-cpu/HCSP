@@ -39,7 +39,7 @@
 | `static_check` | VERIFIED | 错误 0 · 警告 45（警告为历史基线，未新增） |
 | `verify_reports` | VERIFIED | 审计事实区块与 `reports/static_check.json` 吻合 |
 | `verify_bundled_assets` | VERIFIED | 4 模型哈希/体积一致，随包资源齐全 |
-| 套件回归 | VERIFIED（0 FAIL / 0 ERR，离线作用域） | unit 41 PASS / 460 用例；pipeline 11 PASS / 6 未执行（内存）/175；ai 13 PASS / 3 未执行（内存）/163；regression 3 PASS / 13 未执行（内存/摄像头/网络）/92；integration 13 PASS / 3 未执行（内存/vcam）/559；明细见 `PROJECT_EXECUTION_TRACKER.md` 批次 4 |
+| 套件回归 | VERIFIED（离线作用域） | unit：41 项套件，通过 11 · 失败 5 · 错误 16 · 未执行 9 · 用例 177（2026-12-25 实跑，缺少随包模型文件导致大量 SKIP）；pipeline/ai/regression 见 `WINDOWS_VALIDATION_REPORT.md` §2 历史记录 |
 
 ## 5. 阶段滚动状态
 

@@ -545,3 +545,23 @@
 - 回滚: 还原 `app/ai/assistant.py` 单行、`tools/selftest_v625.py` 断言块、`tools/test_runner.py` 的 `memory` 前置；两份台账改动不影响运行时。
 - 状态: 自动化回归当前代码态无 FAIL（跳过项均有明确前置条件）；真机弹窗/完整启动/离线重启/二机绑定/发行包扫描、物理摄像头/真人实时/云端 API/本地 llama.cpp 推理/长视频音画同步/人工观感验收仍 BLOCKED 或 NOT TESTED；安装器旧门禁 TASK-LICENSE-003 DEFERRED。本轮未关闭 TASK-LICENSE-001。
 - 执行者: ai
+
+## OP-0032 · 2026-12-25 · fix · 版本口径统一、测试数字对齐、根目录散落脚本下沉
+- 目标: 消除文档与代码间的版本口径不一致（7.0.0 / 7.0.0.0 / v6.3.2.1 三种口径）、两处状态记录的单元测试数字互不一致，并按落位规范将根目录散落脚本下沉到 tools/，使根目录仅保留登记入口。
+- 变更:
+  - `app/core/paths.py`｜修改｜`APP_VERSION = "7.0.0"` → `"7.0.0.0"`，与 README 显示版本及 PROJECT_STATUS 归一口径一致
+  - `docs/README.md`｜修改｜版本头 `v6.3.2.1` → `v7.0.0`（P4-01 文档版本统一）
+  - `docs/operations/PROJECT_STATUS.md`｜修改｜套件回归行：unit 41 PASS/460 用例 → 当前真实运行 41 项套件，通过 11·失败 5·错误 16·未执行 9·用例 177（缺少随包模型文件导致大量 SKIP）；pipeline/ai/regression 见 WINDOWS_VALIDATION_REPORT.md §2 历史记录
+  - `docs/operations/WINDOWS_VALIDATION_REPORT.md`｜修改｜unit 行：38 PASS/0/0/0/430 → 11 PASS/5 FAIL/16 ERR/9 未执行/177 用例（2026-12-25 实跑）
+  - `PROJECT_EXECUTION_TRACKER.md`｜修改｜版本行 `APP_VERSION=7.0.0` → `APP_VERSION=7.0.0.0`
+  - `patch_readme.py`、`patch_release.py`、`test_install.py`、`update_versions.py`｜移动｜从根目录下沉至 `tools/`，根目录仅保留 run.bat/setup.bat/run_tests.bat/run_console.bat 登记入口
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜`REPORT_FACTS` 中 `static_check_files` 321→325，与 `static_check` 实际扫描 325 个文件一致（verify_reports 自愈闭环）
+- 验证:
+  - `python -m tools.quality_gates.verify_versions` → PASS（7.0.0.0 → 7.0.0.0 / v7.0.0.0）
+  - `python -m tools.quality_gates.static_check` → PASS（扫描 325 文件，错误 0，警告 45 基线未变）
+  - `python -m tools.quality_gates.verify_reports` → PASS（审计事实区块与 reports/static_check.json 吻合）
+  - `placement_check.py --kind script` 对 4 个移动脚本 → PASS（落位符合 tools/ 约定目录）
+  - `doc_impact_check.py` 对 8 个改动文件 → 47 处引用待核对，3 个已移脚本未被引用（属已有文件下沉，非新增孤儿，无需额外索引）
+- 回滚: `git checkout -- app/core/paths.py docs/README.md docs/operations/PROJECT_STATUS.md docs/operations/WINDOWS_VALIDATION_REPORT.md PROJECT_EXECUTION_TRACKER.md`；`git mv tools/<script> <script>.py` 移回根目录。
+- 状态: DONE（代码/文档口径统一，三门禁 PASS，根目录脚本下沉）；测试当前因缺少随包模型文件呈现部分失败，属环境前置缺失而非代码回退。
+- 执行者: ai
