@@ -8,7 +8,7 @@
 | --- | --- |
 | 主框架 | `main_window.py` `hubs.py` `pages.py` `pages_extra.py` `studio.py` |
 | 业务页 | `ai_page.py` `ar_page.py` `camera_page.py` `model_center.py` `workbench_panel.py` `timeline.py` `inspector.py` `media_view.py` |
-| 授权与模型 | `activation_dialog.py` `api_activation.py` `model_download_dialog.py` |
+| 授权与模型 | `login_dialog.py`（内嵌门禁面板 `GatePanel`）`activation_dialog.py`（旧许可证弹窗，不可达遗留）`api_activation.py` `model_download_dialog.py` |
 | 样式与布局 | `theme.py` `layout_tokens.py` `common.py` |
 
 ## 2. 约定

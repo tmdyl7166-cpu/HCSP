@@ -240,6 +240,32 @@ class MainWindowStartupTest(unittest.TestCase):
             window.close()
             container.shutdown()
 
+    def test_locked_window_shows_inline_gate_panel(self) -> None:
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # 没有 Qt 时如实跳过
+            self.skipTest(f"PySide6 不可用：{exc}")
+
+        from app.application.service_container import ServiceContainer
+        from app.ui.theme import apply_theme
+
+        app = QApplication.instance() or QApplication([])
+        apply_theme(app)
+        container = ServiceContainer()
+        from app.ui.main_window import MainWindow
+
+        window = MainWindow(container=container, authorized=False)
+        try:
+            self.assertFalse(window._authorized)
+            self.assertIsNotNone(window._gate_panel)
+            # 取消未授权门禁：直接关闭，不进入业务界面。
+            window._on_gate_rejected()
+            self.assertFalse(window.isVisible())
+            self.assertFalse(window._authorized)
+        finally:
+            window.close()
+            container.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

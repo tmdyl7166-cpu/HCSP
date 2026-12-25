@@ -150,7 +150,7 @@ python -m app.main
 | 功能 | 状态 | 理由 |
 |------|------|------|
 | **单实例运行** | ✅ | `app/main.py` 中通过 `QLocalSocket` 实现，多开被阻塞 |
-| **License/TOTP** | ✅ | `app/core/licensing.py` RFC 6238 实现，支持 30 秒窗口 |
+| **本地登录门禁** | ✅ | `app/core/login_auth.py` RFC 6238 TOTP + 10 条固定激活码；固定码本机留存，动态码会话级；面板内嵌主窗口 |
 | **人脸检测** | ✅ | 随包 ONNX 模型，已校验 SHA256 |
 | **人脸换脸** | ✅ | inswapper 流程，需模型文件齐全 |
 | **GFPGAN 增强** | ⚠️ | 模型已随包，但需 `ffmpeg` 且 `model_block_reason` 可能阻塞 |
@@ -205,7 +205,7 @@ python -m app.main
 | `tools/test_runner.py --suite integration` | 集成测试（端到端） | 进行中 |
 | `tools/test_runner.py --suite pipeline` | 视频任务流水线测试 | ✅ 全 PASS |
 | `tools/test_runner.py --suite ai` | AI 模型与推理测试 | ⚠️ 部分需模型文件 |
-| `tools/test_runner.py --suite security` | 安全与授权测试 | ✅ TOTP、License 通过 |
+| `tools/test_runner.py --suite security` | 安全与本地门禁测试 | ✅ TOTP、固定码、secret_store 等通过 |
 | `tools/static_check.py` | 静态代码检查 | ⚠️ 已知警告（见第 11 节） |
 
 > **注**：CI 存在预先错误（构建/测试脚本在某些环境失败），本文档将其标记为“预先存在问题”，不宣称 CI 已通过。
@@ -214,7 +214,7 @@ python -m app.main
 
 - `test_pipeline.py`：视频任务管理全 PASS，包括断点续跑、段编码、质量报告
 - `test_model_service.py`：模型服务 9/9 PASS，含 SHA256 校验、版本管理、卸载安全边界
-- `test_security.py`：TOTP、license_status、activation_code 全通过
+- `test_security.py`：secret_store、subprocess_win、error_log、support、模型服务边界等安全项通过；本地门禁见 `test_login_auth.py`
 - `test_vendor_assets.py`：obs-virtualcam DLL SHA256 校验 PASS
 
 ### 9.3 验收标准
@@ -452,7 +452,7 @@ python -m app.main
 | **生成式能力** | ⚠️ 外部依赖 | 生成式图片/视频由 `app/ai/generative.py` 界定，未配置外部 API 或本地模型时返回“不可用 + 原因” |
 | **虚拟摄像头** | ✅ 已实现 | `obs-virtualcam` DLL + `pyobs-virtualcam`，需 SHA256 校验通过 |
 | **API 服务** | ⚠️ 可选配置 | YL1/2/3/4 API 密钥配置在 `app/ui/api_activation.py`，未配置时功能受限 |
-| **TOTP 验证** | ✅ 已实现 | licensing.py 中 RFC 6238 实现，支持 30 秒动态码窗口 |
+| **本地登录门禁** | ✅ 已实现 | `app/core/login_auth.py` RFC 6238 TOTP + 固定激活码；固定码本机留存、动态码会话级 |
 
 > **状态说明**：✅ = 代码已实现并通过单元测试；⚠️ = 需要外部条件（模型文件、API 密钥）方可使用；❌ = 未实现或已知阻塞。
 
@@ -532,7 +532,7 @@ Version: **7.0.0.0** (2026-12-21)
 | **生成式能力** | ⚠️ 外部依赖 | 生成式图片/视频由 `app/ai/generative.py` 界定，未配置外部 API 或本地模型时返回“不可用 + 原因” |
 | **虚拟摄像头** | ✅ 已实现 | `obs-virtualcam` DLL + `pyobs-virtualcam`，需 SHA256 校验通过 |
 | **API 服务** | ⚠️ 可选配置 | YL1/2/3/4 API 密钥配置在 `app/ui/api_activation.py`，未配置时功能受限 |
-| **TOTP 验证** | ✅ 已实现 | licensing.py 中 RFC 6238 实现，支持 30 秒动态码窗口 |
+| **本地登录门禁** | ✅ 已实现 | `app/core/login_auth.py` RFC 6238 TOTP + 固定激活码；固定码本机留存、动态码会话级 |
 
 > **状态说明**：✅ = 代码已实现并通过单元测试；⚠️ = 需要外部条件（模型文件、API 密钥）方可使用；❌ = 未实现或已知阻塞。
 

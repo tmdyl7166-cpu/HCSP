@@ -119,6 +119,11 @@ ENTRIES: list[Entry] = [
        objective="验证签发产物符合 9 字段协议、可被客户端导入；篡改机器/features/签名、错误信任锚、缺字段、类型错误、旧 5 字段、未知 key_id、空特征/空机器均拒绝；重复导入不产生重复记录",
        inputs="临时生成 Ed25519 密钥对 + 临时许可证目录（HCSP_LICENSE_FILE）",
        expected="所有断言通过（13 用例）"),
+    _e("test_login_auth", "tests.unit.test_login_auth", "unittest",
+       ["unit"], note="本地登录 TOTP + 固定激活码校验",
+       objective="验证固定时间 TOTP 计算与 ±1 时段容错、错误码/空码拒绝、固定码规范化与 10 条内置码全部通过",
+       inputs="monkeypatch time.time 得到确定性 TOTP",
+       expected="所有断言通过（6 用例）"),
     _e("test_model_service", "tests.model.test_model_service", "unittest",
        ["unit"], note="统一模型服务"),
     

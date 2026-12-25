@@ -1,4 +1,6 @@
-"""夜灵 AI Face Studio Windows 安装器（Tkinter，完全离线 TOTP 门禁）。
+"""夜灵 AI Face Studio Windows 安装器（Tkinter，离线安装）。
+
+安装阶段不校验验证码；启动校验在主程序内嵌登录面板完成（动态码 / 固定激活码）。
 
 构建为单文件 EXE 后，载荷位于 ``_MEIPASS/payload``：
 - 夜灵 AI Face Studio.exe
@@ -515,7 +517,7 @@ class InstallerUI:
         self._install_error = ""
         self.progress = None
         self._style()
-        self._gate_page()
+        self._install_page()
         # 授权页绘制完再进入 mainloop 前强制刷一帧：确认界面已可见
         self.root.update_idletasks()
 
@@ -954,8 +956,7 @@ class InstallerUI:
         outer.pack(side="left", fill="both", expand=True, padx=34, pady=28)
         self.tk.Label(outer, text="正在安装", bg=BG, fg=TEXT,
                       font=("Microsoft YaHei UI", 18, "bold")).pack(anchor="w", pady=(10, 4))
-        self.tk.Label(outer, text="验证通过，正在写入程序并完成授权，请稍候。",
-                      bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(anchor="w", pady=(0, 12))
+        self.tk.Label(outer, text="正在写入程序文件…", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(anchor="w", pady=(0, 12))
         self._progress_value = 0
         self._progress_message = self.tk.Label(
             outer, text="正在准备安装目录…", bg=BG, fg=TEXT,
@@ -977,9 +978,9 @@ class InstallerUI:
 
     def _install_worker(self, target: Path) -> None:
         try:
-            gate = (self.gate_mode, self.gate_code) if self.gate_mode else None
+            # 安装阶段不校验验证码；启动校验在主程序内嵌登录面板完成。
             result = install(
-                target, shortcuts=True, registry=True, gate=gate,
+                target, shortcuts=True, registry=True, gate=None,
                 progress=lambda value, message: self._events.put(
                     ("progress", (value, message))))
             self._events.put(("progress", (100, "安装完成，正在启动程序…")))
@@ -1073,7 +1074,6 @@ class InstallerUI:
 
     def _success_page(self, result: dict) -> None:
         self._clear()
-        activated = self.gate_mode == "permanent"
         shell = self.tk.Frame(self.root, bg=BG)
         shell.pack(fill="both", expand=True)
         self._brand_panel(shell, step=3)
@@ -1088,11 +1088,9 @@ class InstallerUI:
         self.status.pack(anchor="w", pady=(0, 12))
         self.tk.Label(
             outer,
-            text=("本机已永久激活，启动后直接进入软件。" if activated else
-                  "安装验证已完成，首次启动会直接进入软件。\n"
-                  "关闭软件后再次启动，需要重新输入验证码。\n"
-                  "人脸合成模型已随安装包写入本机，无需联网下载；\n"
-                  "基础分析 AI（Qwen3-VL-2B）与本地生成型大模型按需下载，不随包。"),
+            text="首次启动需在登录窗输入动态码或固定激活码；关闭软件后再次启动需要重新验证。\n"
+                 "人脸合成模型已随安装包写入本机，无需联网下载；\n"
+                 "基础分析 AI（Qwen3-VL-2B）与本地生成型大模型按需下载，不随包。",
             bg=BG, fg=TEXT, justify="left", font=("Microsoft YaHei UI", 10)
         ).pack(anchor="w", pady=(0, 16))
         button_row = self.tk.Frame(outer, bg=BG)
@@ -1118,32 +1116,19 @@ class InstallerUI:
 
 def cli(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=f"{APP_NAME} 安装器")
-    parser.add_argument("--code", help="TOTP 6 位验证码（自动化安装；仍需校验）")
     parser.add_argument("--target", help="安装目录")
     parser.add_argument("--no-shortcuts", action="store_true")
     parser.add_argument("--no-registry", action="store_true")
     parser.add_argument("--launch", action="store_true")
     parser.add_argument("--ui", action="store_true")
     args = parser.parse_args(argv)
-    if not args.code:
-        if not _acquire_single_instance():
-            return 0
+    if not _acquire_single_instance():
+        return 0
+    if args.ui:
         return InstallerUI().run()
-    mode = ""
-    if licensing.normalize_activation_code(args.code) and licensing.verify_activation_code(args.code):
-        mode = "permanent"
-    elif licensing.verify_totp(args.code):
-        mode = "totp"
-    if not mode:
-        locked, note = licensing.record_failure()
-        print("GATE_LOCKED" if locked else "GATE_INVALID")
-        print(note)
-        return 2
-    licensing.clear_failures()
     target = Path(args.target) if args.target else default_target()
     result = install(target, shortcuts=not args.no_shortcuts,
-                     registry=not args.no_registry, gate=(mode, args.code))
-    result["gate_mode"] = mode
+                     registry=not args.no_registry, gate=None)
     print(json.dumps(result, ensure_ascii=False))
     if args.launch:
         launch(Path(result["target"]))

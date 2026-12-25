@@ -132,7 +132,7 @@
       </div>
     </div>
     <div class="hero-side">
-      <div class="fact"><b>版本</b><span>v7.0.0 · 2026-12-22：AI 工作台稳定性修复与系统完善（版本号一致性修复、CI 队列阻断修复、Workbench 任务执行与交付状态修复、异常处理和日志安全治理、测试体系完善、审计报告一致性修复）</span></div>
+      <div class="fact"><b>版本</b><span>v7.0.0.0 · 2026-12-22：AI 工作台稳定性修复与系统完善（版本号一致性修复、CI 队列阻断修复、Workbench 任务执行与交付状态修复、异常处理和日志安全治理、测试体系完善、审计报告一致性修复）</span></div>
       <div class="fact"><b>运行方式</b><span>Windows 10/11 x64，单文件安装程序，不需要预装 Python、OBS 或 ffmpeg。</span></div>
       <div class="fact"><b>网络</b><span>授权完全离线；人脸模型、ffmpeg、虚拟摄像头随包，安装后断网也能换脸；基础分析 AI（Qwen3-VL-2B）首次启动自动下载，作图 AI 的 API 类型与本地大模型按需联网。</span></div>
     </div>
@@ -387,19 +387,19 @@
   </section>
 
   <section id="start">
-    <div class="section-head"><h2>启动与授权</h2><span>安装一次，永久激活</span></div>
+    <div class="section-head"><h2>启动与授权</h2><span>主程序内嵌门禁 · 固定码本机留存</span></div>
     <div class="grid">
       <div class="card">
         <h3>安装阶段</h3>
-        <p>双击安装程序，输入开发者本人 Google Authenticator 当前的 6 位动态码，或输入固定 20 位激活码；两者任选其一，安装全程只验证一次。连续失败 5 次会退出安装。</p>
+        <p>双击安装程序即可选择目录并安装，安装过程不出现验证码或激活码输入框，也没有失败锁定；授权校验只在主程序启动时进行。</p>
       </div>
       <div class="card">
         <h3>首次启动</h3>
-        <p>安装时用 Google 动态码验证的，首次启动直接进入主界面，不会再弹第二个授权窗口。关闭软件后再次启动，会且只会出现一个授权窗口：输入 Google 动态码可临时进入本次运行；输入固定 20 位激活码可永久激活本机，之后正常启动不再弹出授权页。</p>
+        <p>主程序启动后，业务界面之上铺一层内嵌登录面板（不另开独立弹窗）：同一输入框输入 Google 动态码或内置固定激活码。固定激活码通过后在本机留存记录，后续启动自动进入、不再要求输入；Google 动态码仅本次会话有效，关闭后不落盘，下次启动需重新输入。</p>
       </div>
     </div>
     <div class="note">
-      授权文件绑定当前电脑，复制到另一台电脑无效；卸载会删除授权，重装需要重新验证。
+      固定码激活记录保存在本机 `Settings/activation.json`，不绑定设备指纹；记录被删除或内置码表升级后旧记录失效，需重新验证。动态码不产生任何本机记录。
       安装包目前没有代码签名，全新电脑首次运行可能提示“未知发布者”，这是 Windows SmartScreen 提示，不是安装失败。
     </div>
   </section>
@@ -417,7 +417,7 @@
   </section>
 
   <div class="footer">
-    <span>夜灵 AI Face Studio · 功能说明书 · v7.0.0（2026-12-22）</span>
+    <span>夜灵 AI Face Studio · 功能说明书 · v7.0.0.0（2026-12-22）</span>
     <span>本页面为本地离线说明，随安装包一起提供。</span>
   </div>
 </main>

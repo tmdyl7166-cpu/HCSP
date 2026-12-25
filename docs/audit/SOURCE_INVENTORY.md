@@ -109,7 +109,7 @@
 | `app/pipeline/shot_plan.py` | 372 | 流水线层 | Shot、ShotPlan | _now | 多镜头任务管理（v6.3.0 §5.3）：把视频拆成镜头并逐镜头追踪状态。 |
 | `app/pipeline/video_task.py` | 529 | 流水线层 | SegmentState、VideoTaskState | _now、cleanup、cleanup_segments | 视频任务状态模型（v6.3.0）：分段、断点续跑、输出校验与返工记录。 |
 | `app/ui/__init__.py` | 2 | UI 层 | — | — | — |
-| `app/ui/activation_dialog.py` | 331 | UI 层 | ActivationDialog | format_lock、ensure_licensed | 主程序启动授权窗口：永久激活码或 TOTP 临时进入。 |
+| `app/ui/activation_dialog.py` | 331 | UI 层（不可达遗留） | ActivationDialog | format_lock、ensure_licensed | 旧 Ed25519 许可证 / 永久码弹窗，主流程已摘除、不再被调用；现行启动门禁见 `app/ui/login_dialog.py` 的 `GatePanel` 内嵌面板。 |
 | `app/ui/ai_page.py` | 2302 | UI 层 | _DiagWorker、_Worker、_PreviewWorker、_OptWorker、_ResumeWorker、_AiJobAdapter… | apply_restore_constraint | AI 一键处理页：用户只做两件事——上传素材、写一句话。 |
 | `app/ui/api_activation.py` | 279 | UI 层 | ApiActivateWorker、ApiActivateDialog、ApiEndpointDialog | run_api_activation、open_endpoint_dialog | API 密钥验证 / 激活 / 端点设置（v6.0.1）。 |
 | `app/ui/ar_page.py` | 961 | UI 层 | _AnalyzeWorker、_RunWorker、_OptimizeWorker、ArPage | — | AR 手动合成：左上是来源、左下是目标，右上是预览、右下是输出进度。 |

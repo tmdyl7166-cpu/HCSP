@@ -12,14 +12,13 @@ from pathlib import Path
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QAction, QDesktopServices, QGuiApplication, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QProgressDialog, QPushButton,
     QSizePolicy, QStackedWidget, QTabWidget, QTableWidget, QTableWidgetItem, QToolButton,
     QVBoxLayout, QWidget, QScrollArea, QMenu,
 )
 
 from ..core import gpu, health, branding, result_log
-from ..core.license import get_manager
 from ..core.faces import FaceDetector, analyze_source, analyze_target, best_face
 from ..core.jobs import JobOptions, write_sidecar
 from ..core.media import imread_unicode, imwrite_unicode, make_thumbnail, probe
@@ -132,12 +131,16 @@ def compute_default_geometry(avail: QRect) -> QRect:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, container=None) -> None:
+    def __init__(self, container=None, authorized: bool = True, on_unlock=None) -> None:
         super().__init__()
         ensure_dirs()
         # 使用传入的 container，否则回退到模块级 service_container
         from ..application.service_container import service_container as _sc
         self._container = container or _sc
+        self._authorized = bool(authorized)
+        self._on_unlock = on_unlock
+        self._gate_panel = None
+        self._gate_rejected = False
         self.settings = settings
         self.project: Project | None = None
         self.scene_id: str = ""
@@ -165,35 +168,16 @@ class MainWindow(QMainWindow):
         self._inspector_hidden = bool(self.settings.get("ui_inspector_hidden", True))
         self._inspector_manual = bool(self.settings.get("ui_inspector_manual", False))
         self._dock_expanded = bool(self.settings.get("ui_dock_expanded", False))
-        self._license_collapsed = bool(self.settings.get("ui_license_hidden", False))
         self._density = ""
         self._geo_restored = False
         self._screen_wired = False
         self._build()
         self._wire()
         self._restore_or_center_geometry()
-        self._refresh_license_bar()
 
         self.undo_timer = QTimer(self)
         self.undo_timer.setSingleShot(True)
         self.undo_timer.timeout.connect(self._push_snapshot)
-
-        self._health_timer = QTimer(self)
-        self._health_timer.setInterval(int(self.settings.get("health_interval_s", 8)) * 1000)
-        self._health_timer.timeout.connect(self._health_tick)
-        self._health_timer.start()
-        QTimer.singleShot(1200, self._health_tick)
-
-        # 启动 6s 后在后台预热模型 Session：把首次任务的冷加载挪到空闲期，
-        # 同时用状态栏反馈进度；--shot 自动化截图跳过，避免拖慢出图。
-        self._prewarm_worker: _PrewarmWorker | None = None
-        headless = os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen"
-        if "--shot" not in sys.argv and not headless:
-            self._prewarm_timer = QTimer(self)
-            self._prewarm_timer.setSingleShot(True)
-            self._prewarm_timer.timeout.connect(self._prewarm_models)
-            self._prewarm_timer.start(6000)
-            self.status_engine.setText("运算 就绪中···")
 
         # 低频轮询 Qt Critical 消息：不在 Qt 消息处理器内部弹窗（会重入事件循环），
         # 统一由主窗口在事件循环空闲时展示，避免嵌套模态框导致卡死。
@@ -202,10 +186,77 @@ class MainWindow(QMainWindow):
         self._qt_critical_timer.timeout.connect(self._check_qt_critical)
         self._qt_critical_timer.start()
 
+        self._prewarm_worker: _PrewarmWorker | None = None
+        self._prewarm_timer = None
+
+        if self._authorized:
+            self._start_runtime()
+        else:
+            self._attach_gate_overlay()
+
+    # ---------------- 启动门禁（内嵌面板，非独立弹窗） ----------------
+    def _attach_gate_overlay(self) -> None:
+        """在主窗口内铺一层门禁面板，遮挡业务界面；解锁后移除。"""
+        from .login_dialog import GatePanel
+
+        self._gate_panel = GatePanel(self)
+        self._gate_panel.setObjectName("GateOverlay")
+        self._gate_panel.setAutoFillBackground(True)
+        self._gate_panel.accepted.connect(self._on_gate_accepted)
+        self._gate_panel.rejected.connect(self._on_gate_rejected)
+        self._gate_panel.resize(self.size())
+        self._gate_panel.raise_()
+        self._gate_panel.show()
+        QTimer.singleShot(100, self._gate_panel.focus_input)
+
+    def _start_runtime(self) -> None:
+        """授权通过后启动后台巡检、预热、恢复上次项目与界面刷新。"""
+        self._health_timer = QTimer(self)
+        self._health_timer.setInterval(int(self.settings.get("health_interval_s", 8)) * 1000)
+        self._health_timer.timeout.connect(self._health_tick)
+        self._health_timer.start()
+        QTimer.singleShot(1200, self._health_tick)
+
+        # 启动 6s 后在后台预热模型 Session：把首次任务的冷加载挪到空闲期，
+        # 同时用状态栏反馈进度；--shot 自动化截图跳过，避免拖慢出图。
+        headless = os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen"
+        if "--shot" not in sys.argv and not headless:
+            self._prewarm_timer = QTimer(self)
+            self._prewarm_timer.setSingleShot(True)
+            self._prewarm_timer.timeout.connect(self._prewarm_models)
+            self._prewarm_timer.start(6000)
+            self.status_engine.setText("运算 就绪中···")
+
         last = self.settings.get("last_project", "")
         if last and Path(last).exists():
             self.open_project(last, silent=True)
         self.refresh_all()
+
+    def _on_gate_accepted(self, code: str, method: str) -> None:
+        # 仅固定激活码写入本机激活记录；TOTP 不落盘。
+        if method == "fixed":
+            from ..core import login_auth
+            login_auth.persist_activation(code)
+        self._authorized = True
+        if self._gate_panel is not None:
+            self._gate_panel.close()
+            self._gate_panel.deleteLater()
+            self._gate_panel = None
+        self._start_runtime()
+        try:
+            if self._on_unlock is not None:
+                self._on_unlock()
+        except Exception as exc:
+            note_swallowed("app/ui/main_window.py:MainWindow._on_gate_accepted", exc)
+
+    def _on_gate_rejected(self) -> None:
+        self._gate_rejected = True
+        self.close()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self._gate_panel is not None:
+            self._gate_panel.resize(self.size())
 
     # ------------------------------------------------------------------
     @property
@@ -509,14 +560,6 @@ class MainWindow(QMainWindow):
         h.addWidget(self.save_pill)
         h.addStretch(1)
 
-        # 未激活提示：胶囊代替整行激活条，点击打开授权对话框
-        self.license_chip = Pill("未激活 · 点击激活", "warn")
-        self.license_chip.setObjectName("LicenseChip")
-        self.license_chip.setToolTip("本机未永久激活：点击输入 20 位固定激活码")
-        self.license_chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.license_chip.mousePressEvent = self._on_license_chip_click
-        h.addWidget(self.license_chip)
-
         # 唯一主操作：保存
         self.btn_save = QPushButton("保存")
         self.btn_save.setObjectName("Primary")
@@ -548,41 +591,6 @@ class MainWindow(QMainWindow):
         self.btn_more.setMenu(menu)
         h.addWidget(self.btn_more)
         return bar
-
-    def _on_license_chip_click(self, event) -> None:
-        if event is not None and event.button() == Qt.MouseButton.LeftButton:
-            self._open_activation_dialog()
-            event.accept()
-
-    def _open_activation_dialog(self) -> None:
-        from .activation_dialog import ActivationDialog
-        dlg = ActivationDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            self._refresh_license_bar()
-            self.status_message("本机已验证/激活，授权提示已关闭")
-        else:
-            self._refresh_license_bar()
-
-    def _collapse_license_bar(self) -> None:
-        self._license_collapsed = True
-        self.settings.set("ui_license_hidden", True)
-        if hasattr(self, "license_chip"):
-            self.license_chip.hide()
-        self.status_message("已收起激活提示；需要时可在「设置」或下次启动再次显示")
-
-    def _refresh_license_bar(self) -> None:
-        chip = getattr(self, "license_chip", None)
-        if chip is None:
-            return
-        ok, _msg, _info = get_manager().status()
-        if ok:
-            chip.hide()
-            return
-        if getattr(self, "_license_collapsed", False):
-            chip.hide()
-            return
-        chip.show()
-
 
     def _side_bar(self) -> QWidget:
         side = QFrame()
@@ -2013,6 +2021,10 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------
     def closeEvent(self, event) -> None:  # noqa: N802
+        # 门禁未通过（取消/关闭）：未进入业务界面，直接退出，不走项目保存与业务清理。
+        if not self._authorized:
+            event.accept()
+            return
         if self.project and self.project.dirty:
             ans = QMessageBox.question(
                 self, "退出", "项目有未保存的改动，是否保存后退出？",

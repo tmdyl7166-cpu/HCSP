@@ -14,7 +14,7 @@
 | 质量与结果 | `quality_assessment` `quality_expression` `result_log` |
 | 数据与状态 | `project` `task_state` `task_status` `atomic` |
 | AI 与 API | `image_ai` `api_providers` `api_usage` `ai_presets` `material_analyzer` `estimate` |
-| 配置与安全 | `settings` `secret_store` `auth_config` `licensing` `net_ssl` `envcheck` `health` |
+| 配置与安全 | `settings` `secret_store` `auth_config` `licensing` `login_auth` `net_ssl` `envcheck` `health` |
 | 运行支撑 | `paths` `error_log` `performance_monitor` `subprocess_win` `support` `branding` `help_doc` |
 
 ## 2. 硬约束

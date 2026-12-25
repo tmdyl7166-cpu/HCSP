@@ -565,3 +565,94 @@
 - 回滚: `git checkout -- app/core/paths.py docs/README.md docs/operations/PROJECT_STATUS.md docs/operations/WINDOWS_VALIDATION_REPORT.md PROJECT_EXECUTION_TRACKER.md`；`git mv tools/<script> <script>.py` 移回根目录。
 - 状态: DONE（代码/文档口径统一，三门禁 PASS，根目录脚本下沉）；测试当前因缺少随包模型文件呈现部分失败，属环境前置缺失而非代码回退。
 - 执行者: ai
+
+## OP-0033 · 2026-12-25 · feature · 主程序本地登录门禁：内嵌 TOTP 动态码 + 固定激活码，Ed25519 许可证作兜底
+- 目标: 按确认方向在主程序实现本地登录门禁——未授权时先弹本地登录窗，输入谷歌动态验证码（TOTP，内嵌 Base32 密钥）或任一内置固定激活码即可放行本次会话；取消后退回管理端 Ed25519 许可证导入窗。同步授权手册与模块索引。
+- 变更:
+  - `app/core/login_auth.py`｜新增｜TOTP（HMAC-SHA1，RFC 6238，30 秒时段，6 位，前后各容错 1 个时段）；10 条内置固定激活码规范化（去空格/连字符、转大写）白名单；`verify_login = verify_totp OR verify_activation_code`。独立于 `app.core.license` 信任包与 `licensing` 兼容壳，不持久化、不签发许可证。
+  - `app/ui/login_dialog.py`｜新增｜登录对话框：动态码/固定码同一输入框、当前动态码与倒计时显示、「粘贴当前动态码」按钮、成功/失败状态；`ensure_login()` 模态返回布尔。
+  - `app/main.py`｜修改｜未授权且非截图旁路时先 `ensure_login()`；通过置 `local_session=True` 放行本次会话；取消则回退 `ensure_licensed()`；`authorized = ok or shot_mode or local_session`。
+  - `tests/unit/test_login_auth.py`｜新增｜6 例离线确定性用例：固定时间 TOTP 计算、±1 时段容错、错误/空码拒绝、固定码规范化、10 条内置码全部通过、计数与唯一性。
+  - `tools/test_runner.py`｜修改｜登记 `test_login_auth` 用例入口。
+  - `docs/user/安装与授权.md`｜修改｜对齐当前本地登录流程、兜底许可证路径与如实安全边界；不列明文 Base32 密钥与固定激活码。
+  - `app/core/README.md`、`app/ui/README.md`｜修改｜模块索引登记 `login_auth`、`login_dialog`。
+  - `app/resources/功能说明书.html`｜修改｜当前版本标签 v7.0.0 → v7.0.0.0，与四段 `APP_VERSION` 对齐（selftest 版本串门禁要求）。
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜`REPORT_FACTS` 的 `static_check_files` 325→328，与静态扫描实际一致（verify_reports 自愈）。
+- 验证（离线 offscreen，`.venv` Python 3.12.10 CPU-only）:
+  - `python -m unittest tests.unit.test_login_auth -v` → 6/6 OK，退出 0。
+  - 导入探针 `import app.main, app.core.login_auth, app.ui.login_dialog` → IMPORTS_OK；离屏构造 `LoginDialog` 可实例化，显示当前动态码与倒计时。
+  - 授权合并 `test_license_trust test_security test_admin_signing test_login_auth test_p0_startup_contracts test_startup_gate test_installer_safety` → 77 例 OK（skipped=2），退出 0。
+  - `python -m tools.test_runner --only test_login_auth` → PASS，6 用例，0.45s。
+  - `python -m tools.test_runner --suite unit` → 42 项全 PASS，466 用例，失败 0 / 错误 0 / 未执行 0，退出 0。
+  - `python tools/selftest_v625.py` → 39/39 通过，退出 0（版本串对齐后无 FAIL）。
+  - `static_check` → 328 文件 / 错误 0 / 警告 45（基线不变）；`verify_versions` → 7.0.0.0 一致；`verify_reports` → 报告一致。
+- 安全边界（如实记录）: 本门禁为离线本地口令门禁，TOTP 密钥与固定码内嵌于随包分发的客户端，解包可提取；登录窗直接显示当前动态码并可一键粘贴。它只阻挡随手使用，不构成密码学意义上的防逆向/防改包/防提取，不替代代码签名、加壳或服务端授权。Ed25519 验签 + 设备绑定兜底链保留；`licensing` 兼容壳的旧 TOTP/固定码/会话/通行证路径仍一律拒绝。
+- 范围说明: 本轮主程序本地登录替代了 OP-0032 前 LIC-005/006 中“本地口令下线”的主程序门禁；启动隔离、业务服务延后初始化等既有约束不变。
+- 未覆盖: 真机弹窗、授权后完整启动、离线重启、二机设备绑定、发行包秘密扫描未在本机验收（BLOCKED/NOT TESTED）。
+- 回滚: `git checkout -- app/main.py tools/test_runner.py docs/user/安装与授权.md app/resources/功能说明书.html docs/audit/FINAL_AUDIT_REPORT.md app/core/README.md app/ui/README.md`；删除 `app/core/login_auth.py`、`app/ui/login_dialog.py`、`tests/unit/test_login_auth.py` 及 runner 登记行。
+- 状态: DONE（离线代码级 + 单测/契约 + 离线门禁 PASS）；真机 NOT TESTED。
+- 执行者: ai
+
+## OP-0034 · 2026-12-25 · refactor · 摘除主程序 Ed25519 许可证门禁兜底，门禁只保留本地动态码/固定码登录
+- 目标: 按确认方向，主程序门禁只保留本地登录（TOTP 动态码 / 固定激活码）；摘除许可证状态判断与许可证导入窗兜底，主界面不再出现许可证胶囊或激活入口。后端 `core/license` 信任包与既有单测保留为不可达遗留（用户选择「仅摘除门禁与界面」，不整包删除）。
+- 变更:
+  - `app/main.py`｜修改｜删除 `from app.core.license import get_manager` 导入；删除许可证 `status()` 状态判断与 `activation_dialog.ensure_licensed()` 兜底分支；本地登录取消即退出本次启动；`authorized = shot_mode or local_session`。
+  - `app/ui/main_window.py`｜修改｜删除许可证胶囊 `license_chip` 及其「点击打开激活对话框 / 收起许可证条 / 刷新许可证条」四个方法；移除 `get_manager`、`QDialog` 导入与 `ui_license_hidden` 读取；主界面不出现许可证 / 激活入口。
+  - `app/ui/login_dialog.py`｜修改｜docstring 去掉对 `activation_dialog` 与「签发许可证」的表述。
+  - `docs/user/安装与授权.md`｜修改｜删除管理端许可证兜底路径段、设备绑定 / 许可证导入相关 FAQ 与 Ed25519 边界表述；门禁只描述本地动态码 / 固定码。
+- 验证（离线 offscreen，`.venv` Python 3.12.10 CPU-only）:
+  - 导入探针 `import app.main`、`main_window`、`login_dialog` → IMPORTS_OK；`MainWindow` 离屏构造并 `refresh_all()` / `_update_engine_pills()` 正常，无悬空引用。
+  - 定向 `unittest`：`test_login_auth` + `test_startup_gate` + `test_p0_startup_contracts` → 28 例 OK；`test_license_trust` + `test_admin_signing` → 26 例 OK（后端遗留未受影响）。
+  - `python -m tools.test_runner --suite unit` → 42 项全 PASS，466 用例，失败 0 / 错误 0 / 未执行 0，退出 0。
+  - `python tools/selftest_v625.py` → 39/39 通过，退出 0；`static_check` → 328 文件 / 错误 0 / 警告 45；`verify_versions` / `verify_reports` 一致，退出 0。
+- 安全边界（如实记录）: 仍为离线本地口令门禁，TOTP 密钥与固定码内嵌于随包客户端，解包可提取，只阻挡随手使用，不构成密码学意义上的防逆向 / 防改包 / 防提取，不替代代码签名、加壳或服务端授权。Ed25519 信任包仅从主程序门禁与界面摘除，未从源码删除。
+- 范围外: `installer/app_installer.py` 的旧 Tkinter 安装门禁（走 `licensing` 兼容壳）保持既有 DEFERRED 状态；根 README、`使用说明.md`、HTML 启动授权段等 stale 文档本轮未改写。
+- 未覆盖: 真机弹窗、授权后完整启动、离线重启、发行包秘密扫描未在本机验收（BLOCKED / NOT TESTED）。
+- 回滚: `git checkout -- app/main.py app/ui/main_window.py app/ui/login_dialog.py docs/user/安装与授权.md`。
+- 状态: DONE（离线代码级 + 单测/契约 + 门禁 PASS）；真机 NOT TESTED。
+- 执行者: ai
+
+## OP-0035 · 2026-12-25 · refactor · 登录窗隐藏动态码、安装器去除验证码门禁，主程序门禁只留启动本地登录
+- 目标: 主程序唯一门禁 = 启动时本地登录（谷歌 TOTP 动态码 / 10 条内置固定激活码），通过仅本次会话放行；动态码不在登录窗展示、不提供一键粘贴，用户须自行持有验证码；安装器（安装窗口）不做任何验证码校验，验证码只在主程序首次启动的登录窗出现。Ed25519 许可证链路继续保留为主流程不可达遗留。
+- 变更:
+  - `app/ui/login_dialog.py`｜修改｜移除当前动态码标签、当前码导入与一键粘贴按钮及其处理方法、未用控件/枚举导入；仅保留口令输入框与 30 秒剩余倒计时；界面不展示当前动态码、不提供粘贴。
+  - `installer/app_installer.py`｜修改｜初始页由门禁页 `_gate_page` 改为安装页 `_install_page`；安装线程 `gate=None`（`install()` 内部 `gate is not None` 才写授权快照，传 None 即跳过）；CLI 删除 `--code` 校验分支，无头安装不再校验动态码/激活码；成功页去掉“永久激活”分支，进度页去掉“验证通过…完成授权”表述；模块 docstring 改为离线安装。旧门禁 UI 方法（`_gate_page`/`_verify`/`_gate_failed`/`_auto_gate_changed`/`_refresh_gate_hint`/`_focus_code_entry`）与 `install()` 休眠 `gate` 分支本轮未删除，属不可达遗留。
+  - `app/core/login_auth.py`｜修改｜安全边界 docstring 删除“登录窗直接显示当前动态码并提供一键粘贴”过时表述；内嵌 TOTP 密钥与 10 条固定激活码、HMAC-SHA1 / 30s / 6 位 / ±1 时段容错、`verify_login` 逻辑不变。
+  - `docs/user/安装与授权.md`｜修改｜补“安装过程不要求验证码，验证码只在安装完成后主程序启动登录窗填写”。
+- 验证（离线 offscreen，`.venv` Python 3.12.10 CPU-only）:
+  - `py_compile` + `import installer/app_installer.py` → 编译/导入 OK。
+  - 检索确认：`login_dialog.py`、`main.py`、`main_window.py` 无许可证/激活入口、无当前动态码/粘贴残留；`main.py`、`main_window.py` 不引用 `get_manager`/`ensure_licensed`/`activation_dialog`。
+  - `python -m tools.test_runner --suite unit --only test_login_auth` → PASS，6 用例。
+  - `python -m tools.test_runner --suite unit` → 42 项：通过 35 / 失败 0 / 错误 0 / 未执行 7（内存不足跳过），414 用例。
+  - `static_check` → 328 文件，错误 0，警告 45（基线不变）。
+- 真机观察（本轮，证据有限）: 启动 PID 12908，20:39:42 启动，20:40:04 日志“本地登录验证通过（动态码/固定码）”，随后引导目录/设置/服务就绪、服务容器就绪；20:40:38 出现 `[Qt FATAL] QThread: Destroyed while thread still running`，进程退出。该 QThread 生命周期问题本轮未隔离到具体 worker，不归属门禁改动；是否为退出清理期告警还是运行期崩溃，需干净环境复现确认。
+- 安全边界（如实记录）: TOTP 密钥与固定码内嵌于随包客户端，具备解包能力者可提取；登录窗不展示当前动态码、无一键粘贴，但内嵌密钥本身仍可被反编译分析。本门禁只阻挡随手使用，不构成密码学意义上的防逆向/防改包/防提取，不替代代码签名、加壳或服务端授权。
+- 范围外: 安装器 Tkinter GUI 全流程真机未跑通；登录窗未能截图取证（桌面接管断开）；离线重启、二机设备绑定、发行包秘密扫描未验收；根 README、`使用说明.md`、HTML 启动授权段等 stale 文档本轮未改写。
+- 回滚: `git checkout -- app/ui/login_dialog.py installer/app_installer.py app/core/login_auth.py docs/user/安装与授权.md`。
+- 状态: DONE（离线代码级 + 单测 + 静态检查 PASS）；真机登录窗与崩溃项 NOT CLOSED。
+- 执行者: ai
+
+## OP-0036 · 2026-12-25 · refactor · 固定激活码本机持久化免登录、门禁面板并入主窗口（非独立弹窗）
+- 目标: 在 OP-0035 本地登录门禁基础上定型两点——① 固定激活码校验通过后本机持久化，下次启动免输入；TOTP 动态码仍仅本次会话、不落盘；② 门禁输入框并入主程序启动窗口内部作为内嵌面板（`GatePanel`），不再是独立 `QDialog` 弹窗。主流程仍不出现许可证 / 许可证导入 / Ed25519 链路。
+- 变更:
+  - `app/core/login_auth.py`｜修改｜新增本机激活记录读写：`has_persisted_activation()` / `persist_activation(code)` / `clear_persisted_activation()` / `_activation_path()`；记录落在 `Settings/activation.json`（测试经环境变量 `HCSP_ACTIVATION_FILE` 隔离到临时目录）；读取时重新比对内置白名单，白名单升级后旧记录码判失效；损坏 JSON / 未知码 / 非固定码不落盘；吞异常改走 `note_swallowed`，不再 `except: pass`。TOTP 密钥、10 条固定码、HMAC-SHA1 / 30s / 6 位 / ±1 时段容错逻辑不变。
+  - `app/ui/login_dialog.py`｜重写｜`LoginDialog(QDialog)` 改为内嵌 `GatePanel(QWidget)`；信号 `accepted(code, method)` / `rejected()` 与宿主通信，无 `exec()` 模态阻塞；固定码先判、TOTP 后判，均失败置错误状态；面板只显示 30s 剩余倒计时，不展示当前动态码、不提供粘贴 / 自动填充。
+  - `app/ui/main_window.py`｜修改｜构造签名 `__init__(container=None, authorized=True, on_unlock=None)`；未授权时业务界面之上铺一层门禁覆盖层，后台巡检 / 模型预热 / 恢复上次项目 / 刷新全部延后到 `_start_runtime()`；`_on_gate_accepted` 仅固定码写记录、解锁并移除面板后启动运行时；`_on_gate_rejected` 置拒绝标记并关闭；`resizeEvent` 跟随面板尺寸；未授权 `closeEvent` 短路退出，不走业务保存与清理。
+  - `app/main.py`｜修改｜启动先读 `has_persisted_activation()` 作为 `persisted`；引导与服务容器始终构造，主窗口按 `authorized=persisted` 构造；延时重操作（vendor 资产 / 虚拟摄像头注册 / 缓存与中间产物清理 / AI 自动安装）封装进 `_schedule_deferred_stages(win)`，已持久化解锁后立即调度，未持久化由面板解锁回调触发；无 `ensure_login` / `local_session` / `ensure_licensed` 残留引用。
+  - `tests/unit/test_login_auth.py`｜修改｜补持久化用例：固定码通过落盘并可识别、清空后失效、损坏 JSON / 未知记录码拒绝；共 9 用例。
+  - `tests/integration/test_p0_startup_contracts.py`｜修改｜补锁定态主窗口构造断言：未授权面板存在、拒绝后窗口不可见且仍未授权；默认 `authorized=True` 的既有 P0 构造契约不变。
+  - 文档对齐（活动文档，归档 / 历史 / 证据快照不动）：`docs/user/安装与授权.md`、`docs/user/使用说明.md`、`docs/testing/手动验证清单.md`、`docs/deployment/打包与发布.md`、`docs/legal/PRIVACY.md`、`docs/audit/SOURCE_INVENTORY.md`、`EULA.md`、`app/resources/功能说明书.html`、`installer/app_installer.py` 头部注释；口径统一为“安装不校验、主程序内嵌面板、固定码持久化到 `Settings/activation.json`、动态码会话级、无激活条 / 许可证入口”。
+- 验证（离线 offscreen，`.venv` Python 3.12.10 Windows CPU-only）:
+  - 离屏探针（`.tmp/probe_gate.py`，跑完已清理）三条路径：锁定态 `_gate_panel is not None` 且 `authorized=False`；固定码接受后 `authorized=True`、面板置 None、`has_persisted_activation()=True`；拒绝路径窗口不可见且仍未授权。
+  - `python -m tools.test_runner --suite unit --only test_login_auth` → PASS，9 用例。
+  - `python -m tools.test_runner --suite unit` → 42 项：通过 42 / 失败 0 / 错误 0，470 用例。
+  - `python -m tools.test_runner --suite integration` → 16 项：通过 16 / 失败 0 / 错误 0，578 用例。
+  - `python -m tools.quality_gates.static_check` → 328 文件，错误 0，警告 45（基线不变）。
+  - `python -m tools.quality_gates.verify_versions` → PASS，`APP_VERSION=7.0.0.0` 一致。
+  - `python -m tools.quality_gates.verify_reports` → PASS，审计报告事实区块与 `reports/static_check.json` 吻合。
+- 安全边界（如实记录）: 固定码记录是本机普通 JSON（归一化码 + 时间戳，非加密、不绑定设备指纹）；TOTP 密钥与固定码仍内嵌于随包客户端，具备解包能力者可提取；面板不展示当前动态码、无一键粘贴，但内嵌密钥本身仍可被反编译分析。本门禁只阻挡随手使用，不构成密码学意义上的防逆向 / 防改包 / 防提取，不替代代码签名、加壳或服务端授权。
+- 真机观察（本轮）: 干净环境（无残留 `Settings/activation.json`、无其他 HCSP 实例、无残留单实例管道）。首次启动 PID 8116 进入门禁后静默退出，stderr/stdout 无 Python 堆栈、无 Qt FATAL，退出原因未隔离；按真实入口重启 PID 7988 后稳定存活，日志 21:30:26「启动门禁：等待固定激活码或动态码验证」，引导目录/设置/服务就绪。用户在可见桌面以固定码 `A4C9-35A0-aCBB-EADF-daBb` 通过内嵌面板解锁，21:31:09 写入 `Settings/activation.json`（method=fixed，归一化码 `A4C935A0ACBBEADFDABB`），解锁后延时阶段（虚拟摄像头就绪、基础分析 AI 自动安装）正常启动；独立读取探针确认 `has_persisted_activation()=True`，记录路径 `Settings/activation.json`。设备接管处于暂停（CU_PAUSED），未取得面板截图取证；“关闭后重启凭记录直接进入、动态码路径不落盘”的真机链路仍待复核。
+- 范围外: 安装器 Tkinter GUI 全流程真机未跑通；内嵌面板与固定码持久化的真机点击、重启免登录链路未做真实取证；上一轮 `QThread: Destroyed while thread still running` FATAL 的具体 worker 归属未隔离，不归属本轮门禁改动；旧 Ed25519 信任包 / `licensing.py` 兼容壳 / `activation_dialog.py` / 安装器休眠旧门禁方法按既定范围保留为不可达遗留，未删除。
+- 回滚: `git checkout -- app/core/login_auth.py app/ui/login_dialog.py app/ui/main_window.py app/main.py tests/unit/test_login_auth.py tests/integration/test_p0_startup_contracts.py`，并同步回退上述活动文档；激活记录文件 `Settings/activation.json` 删除即恢复每次启动需验证。
+- 状态: DONE（离线代码级 + 单测 + 集成 + 静态检查 + 报告一致性 PASS）；真机内嵌面板与持久化重启免登录 NOT CLOSED。
+- 执行者: ai

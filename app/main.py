@@ -1,11 +1,10 @@
 """程序入口：夜灵 AI Face Studio。
 
-启动门禁顺序（未授权不得创建业务服务 / 模型 / 摄像头 / 调度）：
+启动门禁顺序（内嵌主窗口的本地登录面板，未解锁不进入业务界面）：
 1. 初始化目录与 QApplication、单实例、主题与异常钩子；
-2. 最小授权组件（新信任包）校验本机许可证；
-3. 未授权且非开发旁路：弹出许可证导入窗口，拒绝则退出；
-4. 授权通过后才初始化 GPU 预热、引导、服务容器与主窗口；
-5. 后台 vcam 注册 / AI 自动安装等阶段同样以授权通过为前提。
+2. 读取本机固定码激活记录：已有有效记录则免登录，否则在主窗口内嵌门禁面板等待输入；
+3. 固定激活码通过后写入本机激活记录（下次免输入）；TOTP 动态码仅本次会话有效；
+4. 解锁后才启动后台巡检、模型预热、vcam 注册与 AI 自动安装等重操作。
 """
 from __future__ import annotations
 
@@ -25,7 +24,6 @@ from PySide6.QtWidgets import QApplication
 from app.core.paths import APP_NAME, APP_VERSION, ensure_dirs, ensure_vendor_assets, resource_path
 from app.core.settings import settings
 from app.core.support import install_excepthook, log
-from app.core.license import get_manager
 from app.core.error_log import note_swallowed
 from app.ui.theme import apply_theme
 
@@ -171,71 +169,39 @@ def main() -> int:
     install_excepthook(app)
     log(f"启动 {APP_NAME} v{APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform}")
 
-    # --- 授权门禁：在任何业务服务初始化之前完成授权验证 ---
+    # --- 启动门禁（唯一）：内嵌主窗口的本地动态码 / 固定激活码 ---
     shot_mode = shot_mode_enabled()
-    ok, reason, _info = get_manager().status()
-    log(f"授权状态：{reason}")
-
-    if not ok and not shot_mode:
-        from app.ui.activation_dialog import ensure_licensed
-        if not ensure_licensed():
-            log("授权验证未通过，退出本次启动。")
-            _release_single_instance()
-            return 0
-        ok, reason, _info = get_manager().status()
-        log(f"授权状态：{reason}")
-
-    # 开发截图旁路在正式发行版已隔离（见 shot_mode_enabled）；
-    # 业务初始化是否放行以授权为准。
-    authorized = ok or shot_mode
-
-    container = None
-    win = None
-
-    if authorized:
-        # 显卡探测放后台线程预热，界面用 gpu.snapshot() 非阻塞读取。
-        try:
-            from app.core import gpu
-            gpu.warm_async()
-        except Exception as exc:
-            log(f"显卡信息预热失败：{exc}")
-
-        # 引导与服务容器：仅在授权通过后初始化。
-        from app.application.bootstrap import bootstrap
-        from app.application.service_container import ServiceContainer
-        bootstrap_result = bootstrap()
-        log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
-        for err in bootstrap_result["errors"]:
-            log(f"  - {err}")
-        container = ServiceContainer()
-        log("服务容器就绪。")
+    from app.core import login_auth
+    persisted = shot_mode or login_auth.has_persisted_activation()
+    if persisted:
+        log("本机已有有效固定激活记录，跳过启动门禁。")
     else:
-        log("未授权：跳过服务容器与业务服务初始化。")
+        log("启动门禁：等待固定激活码或动态码验证。")
+
+    # 显卡探测放后台线程预热，界面用 gpu.snapshot() 非阻塞读取。
+    try:
+        from app.core import gpu
+        gpu.warm_async()
+    except Exception as exc:
+        log(f"显卡信息预热失败：{exc}")
+
+    # 引导与服务容器：主窗口内嵌门禁解锁后才进入业务界面。
+    from app.application.bootstrap import bootstrap
+    from app.application.service_container import ServiceContainer
+    bootstrap_result = bootstrap()
+    log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
+    for err in bootstrap_result["errors"]:
+        log(f"  - {err}")
+    container = ServiceContainer()
+    log("服务容器就绪。")
 
     if "--shot" in sys.argv and not shot_mode:
         log(f"忽略 --shot：打包版需设置 {SHOT_ENV}=1 才允许未授权截图旁路。")
 
-    if authorized:
-        from app.ui.main_window import MainWindow
-        win = MainWindow(container=container)
+    from app.ui.main_window import MainWindow
 
-        shot = None
-        for i, a in enumerate(sys.argv):
-            if a == "--shot" and i + 1 < len(sys.argv):
-                shot = sys.argv[i + 1]
-            if a == "--nav" and i + 1 < len(sys.argv):
-                QTimer.singleShot(600, lambda key=sys.argv[i + 1]: win.navigate(key))
-        if "--size" in sys.argv:
-            try:
-                idx = sys.argv.index("--size")
-                w, h = sys.argv[idx + 1].lower().split("x")
-                QTimer.singleShot(0, lambda w=int(w), h=int(h): win.resize(w, h))
-            except Exception as exc:
-                note_swallowed('app/main.py:206 main', exc)
-
-        win.show()
-
-        # ---- 启动后分阶段执行重操作（窗口已可见，首屏不再假死） ----
+    def _schedule_deferred_stages(win) -> None:
+        # 解锁后分阶段执行重操作（窗口已可见，首屏不再假死）
         def _stage_vendor_assets() -> None:
             try:
                 ensure_vendor_assets()
@@ -283,11 +249,11 @@ def main() -> int:
         QTimer.singleShot(5000, _stage_cache_clean)
         QTimer.singleShot(8000, _stage_artifacts_clean)
 
-        # 基础分析 AI 自动安装：仅授权通过后在后台线程执行。
+        # 基础分析 AI 自动安装：解锁后在后台线程执行。
         class _AiInstallBridge(QObject):
             done = Signal(bool, str)
 
-        _ai_bridge = _AiInstallBridge()
+        ai_bridge = _AiInstallBridge()
 
         def _on_ai_install_done(ok: bool, msg: str) -> None:
             log(f"基础分析 AI 自动安装：{msg}")
@@ -302,7 +268,7 @@ def main() -> int:
             except Exception as exc:
                 note_swallowed("app/main.py:_on_ai_install_done", exc)
 
-        _ai_bridge.done.connect(_on_ai_install_done)
+        ai_bridge.done.connect(_on_ai_install_done)
 
         def _stage_ai_auto_install() -> None:
             try:
@@ -325,27 +291,48 @@ def main() -> int:
                         and status.get("vision_inference_ready")
                     )
                     if complete:
-                        _ai_bridge.done.emit(
+                        ai_bridge.done.emit(
                             True, "基础分析 AI 已完整安装并通过文字与图片推理验证")
                         return
                     ok_ai, msg = llama_cpp_client.ensure_installed(
                         progress=lambda text, pct, done, total:
                             log(f"基础分析 AI 安装 {pct:.0f}%：{text}"))
-                    _ai_bridge.done.emit(bool(ok_ai), str(msg))
+                    ai_bridge.done.emit(bool(ok_ai), str(msg))
                 except Exception as exc:
                     log(f"基础分析 AI 自动安装失败：{exc}")
-                    _ai_bridge.done.emit(False, f"基础分析 AI 自动安装失败：{exc}")
+                    ai_bridge.done.emit(False, f"基础分析 AI 自动安装失败：{exc}")
 
             threading.Thread(target=work, name="ai-auto-install", daemon=True).start()
 
         QTimer.singleShot(12000, _stage_ai_auto_install)
 
-        if shot:
-            def grab() -> None:
-                win.grab().save(shot)
-                print(f"screenshot saved: {shot}")
-                app.quit()
-            QTimer.singleShot(2200, grab)
+    win = MainWindow(container=container, authorized=persisted,
+                     on_unlock=lambda: _schedule_deferred_stages(win))
+
+    shot = None
+    for i, a in enumerate(sys.argv):
+        if a == "--shot" and i + 1 < len(sys.argv):
+            shot = sys.argv[i + 1]
+        if a == "--nav" and i + 1 < len(sys.argv):
+            QTimer.singleShot(600, lambda key=sys.argv[i + 1]: win.navigate(key))
+    if "--size" in sys.argv:
+        try:
+            idx = sys.argv.index("--size")
+            w, h = sys.argv[idx + 1].lower().split("x")
+            QTimer.singleShot(0, lambda w=int(w), h=int(h): win.resize(w, h))
+        except Exception as exc:
+            note_swallowed('app/main.py:206 main', exc)
+
+    win.show()
+    if persisted:
+        _schedule_deferred_stages(win)
+
+    if shot:
+        def grab() -> None:
+            win.grab().save(shot)
+            print(f"screenshot saved: {shot}")
+            app.quit()
+        QTimer.singleShot(2200, grab)
 
     try:
         return app.exec()
