@@ -151,12 +151,10 @@ class ActivationDialog(QDialog):
             else:
                 self._set_status("✗ 激活记录保存失败，请重试。", "err")
         elif verify_totp(code):
-            if persist_activation(code) and has_persisted_activation():
-                self._info = {"method": "totp"}
-                self._set_status("✓ 动态码验证通过，激活记录已保存。", "ok")
-                self.accept()
-            else:
-                self._set_status("✗ 动态码验证通过，但激活记录保存失败，请重试。", "err")
+            # 动态码仅本次会话有效，不落盘激活记录。
+            self._info = {"method": "totp"}
+            self._set_status("✓ 动态码验证通过，进入主界面。", "ok")
+            self.accept()
         else:
             self._set_status("✗ 验证码无效或已过期，请重新输入。", "err")
 

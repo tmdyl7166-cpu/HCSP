@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..ai import llama_cpp_client
-from ..core import ai_presets, hardware, image_ai, model_download, models
+from ..core import ai_presets, hardware, image_ai, model_download, model_install, models
 from ..core.settings import settings
 from .common import Pill, label
 from .model_download_dialog import start_local_model_download
@@ -308,17 +308,43 @@ class ModelCenterDialog(QDialog):
         self.image_list.setSpacing(6)
         lay.addLayout(self.image_list)
         row = QHBoxLayout()
+        btn_check = QPushButton("检查随包模型")
+        btn_check.setObjectName("Primary")
+        btn_check.clicked.connect(self._check_bundled_models)
+        row.addWidget(btn_check)
         btn_refresh = QPushButton("刷新状态")
         btn_refresh.setObjectName("Ghost")
         btn_refresh.clicked.connect(self._load)
         row.addWidget(btn_refresh)
         row.addStretch(1)
         lay.addLayout(row)
-        lay.addWidget(label(
-            "人脸模型随安装包内置，缺失时请重新运行安装程序修复；"
-            "仅限非商业研究的模型会显示许可限制。", "Muted2", wrap=True))
+        self.image_hint = label(
+            "人脸模型随安装包内置。点击「检查随包模型」可探测缺失项，"
+            "缺失时可一键补齐下载；仅限非商业研究的模型会显示许可限制。",
+            "Muted2", wrap=True)
+        lay.addWidget(self.image_hint)
         lay.addStretch(1)
         return w
+
+    # ------------------------------------------------------------------
+    # 随包模型检查与一键补齐
+    # ------------------------------------------------------------------
+    def _check_bundled_models(self) -> None:
+        """探测随包人脸模型缺失情况；缺失时弹出对话框提供一键补齐。"""
+        missing = models.missing_required()
+        if not missing:
+            self.image_hint.setText(
+                "随包人脸模型齐全（人脸定位、人脸特征、换脸推理），换脸功能可用。")
+            QMessageBox.information(self, "随包模型检查",
+                                    "随包人脸模型齐全：人脸定位、人脸特征、换脸推理均已安装。")
+            self._load_images()
+            return
+        dlg = _MissingModelDialog(missing, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self._load_images()
+            self.image_hint.setText(
+                "已尝试补齐随包模型，若下载成功则换脸功能可用；"
+                "如仍显示缺失，请检查网络后重试。")
 
     # ------------------------------------------------------------------
     # 基础分析 AI 状态：全部来自 llama_cpp_client 公开状态接口（后台线程检测）
@@ -663,3 +689,122 @@ class ModelCenterDialog(QDialog):
                 pass
             worker.wait(2000)
         super().reject()
+
+
+class _MissingModelDialog(QDialog):
+    """随包模型缺失提示对话框：列出缺失模型并提供一键补齐下载。"""
+
+    def __init__(self, missing: list[models.ModelItem], parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("随包模型缺失")
+        self.setMinimumSize(560, 400)
+        self.missing = missing
+        self._worker = None
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 18, 22, 18)
+        lay.setSpacing(12)
+
+        lay.addWidget(label(
+            f"检测到 {len(self.missing)} 个随包模型缺失或不完整，"
+            "人脸换脸功能将不可用。", "PageSub", wrap=True))
+
+        list_box = QGroupBox("缺失的随包模型")
+        lv = QVBoxLayout(list_box)
+        lv.setSpacing(6)
+        for item in self.missing:
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            row.addWidget(label(item.name, "Muted"))
+            row.addWidget(label(item.desc, "Muted2"), 1)
+            row.addWidget(Pill(f"{item.expect / 1048576:.0f} MB", "muted"))
+            lv.addLayout(row)
+        lay.addWidget(list_box)
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setVisible(False)
+        lay.addWidget(self.progress)
+
+        self.hint = label("", "Muted2", wrap=True)
+        lay.addWidget(self.hint)
+
+        btns = QHBoxLayout()
+        self.btn_repair = QPushButton("一键补齐")
+        self.btn_repair.setObjectName("Primary")
+        self.btn_repair.clicked.connect(self._start_repair)
+        self.btn_close = QPushButton("稍后再说")
+        self.btn_close.setObjectName("Ghost")
+        self.btn_close.clicked.connect(self.reject)
+        btns.addWidget(self.btn_repair)
+        btns.addStretch(1)
+        btns.addWidget(self.btn_close)
+        lay.addLayout(btns)
+
+    def _start_repair(self) -> None:
+        self.btn_repair.setEnabled(False)
+        self.btn_close.setEnabled(False)
+        self.progress.setVisible(True)
+        self.progress.setRange(0, 0)
+        self.hint.setText("正在准备下载缺失模型…")
+
+        self._worker = _ModelDownloadWorker(self.missing, parent=self)
+        self._worker.progress.connect(self._on_progress)
+        self._worker.done.connect(self._on_done)
+        self._worker.start()
+
+    def _on_progress(self, label_text: str, pct: float, done: float, total: float) -> None:
+        self.progress.setRange(0, 100)
+        self.progress.setValue(int(max(0, min(100, pct))))
+        self.hint.setText(f"{label_text} · {done:.0f} / {total:.0f} MB")
+
+    def _on_done(self, ok: bool, msg: str) -> None:
+        self.progress.setVisible(False)
+        self.btn_repair.setEnabled(True)
+        self.btn_close.setEnabled(True)
+        if ok:
+            self.hint.setText("补齐完成")
+            QMessageBox.information(self, "补齐完成", msg)
+            self.accept()
+        else:
+            self.hint.setText(msg)
+            QMessageBox.warning(self, "补齐未完成", msg)
+
+
+class _ModelDownloadWorker(QThread):
+    """后台下载缺失的随包人脸模型，完成后生成 emap 映射矩阵。"""
+
+    progress = Signal(str, float, float, float)
+    done = Signal(bool, str)
+
+    def __init__(self, items: list[models.ModelItem], parent=None):
+        super().__init__(parent)
+        self.items = items
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    def run(self) -> None:
+        try:
+            for item in self.items:
+                if models.is_installed(item):
+                    continue
+                ok = model_install.download(
+                    item.url, item.path, item.expect, item.name,
+                    progress=lambda text, pct, d, t, name=item.name:
+                        self.progress.emit(name, pct, d, t),
+                    cancel=self._cancel.is_set)
+                if self._cancel.is_set():
+                    self.done.emit(False, "已取消下载")
+                    return
+                if not ok:
+                    self.done.emit(False, f"{item.name} 下载失败，请检查网络后重试")
+                    return
+            model_install.extract_emap(verbose=True)
+            self.done.emit(True, f"已补齐 {len(self.items)} 个随包模型，换脸功能现已就绪。")
+        except Exception as exc:
+            self.done.emit(False, f"补齐失败：{exc}")

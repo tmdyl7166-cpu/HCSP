@@ -19,7 +19,7 @@ os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication
 
 from app.core.paths import APP_NAME, APP_VERSION, ensure_dirs, ensure_vendor_assets, resource_path
 from app.core.settings import settings
@@ -272,55 +272,38 @@ def main() -> int:
         QTimer.singleShot(12000, _stage_ai_auto_install)
 
     container = None
+    win = None
 
-    def _run_business_init() -> None:
-        nonlocal container
-        """授权通过后执行业务初始化：GPU 预热、引导、服务容器、分阶段重操作。
-
-        仅在启动门禁通过（持久化激活或本次 TOTP/固定码验证通过）后调用，
-        确保未授权时不会创建 ServiceContainer、MainWindow 业务组件、
-        GPU warmup 或 AI 模型安装。
-        """
+    def _unlock_heavy_stages() -> None:
+        """门禁解锁后执行：显卡预热 + 分阶段重操作（一律延时到解锁之后）。"""
         # 显卡探测放后台线程预热，界面用 gpu.snapshot() 非阻塞读取。
         try:
             from app.core import gpu
             gpu.warm_async()
         except Exception as exc:
             log(f"显卡信息预热失败：{exc}")
-
-        # 引导与服务容器：仅在授权通过后初始化业务服务。
-        from app.application.bootstrap import bootstrap
-        from app.application.service_container import ServiceContainer
-        bootstrap_result = bootstrap()
-        log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
-        for err in bootstrap_result["errors"]:
-            log(f"  - {err}")
-        container = ServiceContainer()
-        log("服务容器就绪。")
-
-        from app.ui.main_window import MainWindow
-        win = MainWindow(container=container, authorized=True)
-        win.show()
-
-        # 解锁后分阶段执行重操作
         _schedule_deferred_stages(win, container)
 
-    # 授权通过后进入业务初始化；未授权时不创建 MainWindow、ServiceContainer、
-    # bootstrap、GPU warmup 或任何后台业务服务。
+    # 引导与服务容器：惰性构造，未解锁时不加载模型、不预热、不启动后台安装。
+    from app.application.bootstrap import bootstrap
+    from app.application.service_container import ServiceContainer
+    bootstrap_result = bootstrap()
+    log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
+    for err in bootstrap_result["errors"]:
+        log(f"  - {err}")
+    container = ServiceContainer()
+    log("服务容器就绪。")
+
+    from app.ui.main_window import MainWindow
+    win = MainWindow(container=container, authorized=persisted,
+                     on_unlock=_unlock_heavy_stages)
+    win.show()
+
     if persisted:
-        _run_business_init()
+        # 本机已有有效固定激活记录：直接解锁，进入业务阶段。
+        _unlock_heavy_stages()
     else:
-        from app.ui.activation_dialog import ActivationDialog
-        dlg = ActivationDialog()
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            log("用户取消启动门禁，退出程序。")
-            return 0
-        # 验证通过后重新读取激活记录，确认有效后再进入业务初始化
-        if not login_auth.has_persisted_activation():
-            log("授权验证通过但激活记录未生效，拒绝启动。")
-            return 0
-        log("启动门禁通过，进入业务初始化。")
-        _run_business_init()
+        log("启动门禁：主窗口内嵌面板等待固定激活码或动态码验证。")
 
     try:
         return app.exec()

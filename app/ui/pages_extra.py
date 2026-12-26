@@ -2060,7 +2060,21 @@ class SettingsPage(BasePage):
             if ok:
                 QMessageBox.information(self, "校验完成", msg)
             else:
-                QMessageBox.warning(self, "校验未通过", display_text(msg))
+                box = QMessageBox(self)
+                box.setWindowTitle("校验未通过")
+                box.setIcon(QMessageBox.Icon.Warning)
+                box.setText(display_text(msg))
+                btn_repair = box.addButton("一键补齐", QMessageBox.ButtonRole.AcceptRole)
+                box.addButton("关闭", QMessageBox.ButtonRole.RejectRole)
+                box.exec()
+                if box.clickedButton() is btn_repair:
+                    try:
+                        from .model_center import ModelCenterDialog
+                        center_dlg = ModelCenterDialog(self.mw, self)
+                        center_dlg._check_bundled_models()
+                        center_dlg.exec()
+                    except Exception as exc:
+                        note_swallowed('app/ui/pages_extra.py:on_done', exc)
 
         w.progress.connect(on_progress)
         w.done.connect(on_done)

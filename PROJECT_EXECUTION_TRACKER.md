@@ -185,7 +185,7 @@
 ### 5.3 修改文件清单
 | 文件 | 操作 | 说明 |
 |------|------|------|
-| `app/main.py` | 修改 | 启动门禁后不再执行 `gpu.warm_async()`/`bootstrap()`/`ServiceContainer()`；业务初始化移至 `_run_business_init(win)`，仅在 `login_auth.has_persisted_activation()` 为真或 GatePanel 验证通过后调用；`MainWindow(container=None, ...)` 未授权时不传容器 |
+| `app/main.py` | 修改 | 引导与服务容器惰性构造；`MainWindow(container=..., authorized=persisted, on_unlock=_unlock_heavy_stages)`；已持久化直接解锁并调度延时阶段，未持久化由内嵌 GatePanel 解锁回调触发；旧独立 `ActivationDialog` 弹窗分支与 `ensure_licensed` 兜底已移除；GPU 预热与后台安装一律延后到解锁之后 |
 | `app/core/licensing.py` | 重写 | 委托 `login_auth` 的兼容层，不再涉及 Ed25519；`verify_totp/verify_activation_code/activate_at/persist_activation/clear_persisted_activation` 等全部映射到 `login_auth` |
 | `app/core/auth_config.py` | 重写 | 移除 Ed25519 公钥，`LICENSE_ED25519_PUBKEY_HEX = ""`，不再提供任何 Ed25519 秘密 |
 | `app/ui/activation_dialog.py` | 重写 | 基于 `login_auth` 的本地 TOTP + 固定激活码对话框，移除 `get_manager().import_file/inspect_file` Ed25519 逻辑 |
@@ -226,11 +226,11 @@
     ↓
 读取本地激活记录（login_auth.has_persisted_activation()）
     ↓
-有效 → _run_business_init() → gpu.warm_async() → bootstrap() → ServiceContainer() → MainWindow(container=..., authorized=True) → 分阶段重操作（vcam/缓存/产物/AI 安装）
+有效 → 惰性构造 bootstrap() / ServiceContainer() → MainWindow(container=..., authorized=True) → 解锁回调 `_unlock_heavy_stages()`（GPU 预热 + 分阶段重操作：vcam/缓存/产物/AI 安装）
     ↓
-无效 → MainWindow(container=None, authorized=False) 显示 GatePanel
+无效 → MainWindow(container=..., authorized=False) 内嵌 GatePanel 覆盖层
     ↓ 用户输入 TOTP 或 固定码 → login_auth.verify_totp / verify_activation_code
-    ↓ 成功 → persist_activation() → 重新读取 has_persisted_activation() → 全部成功 → _run_business_init()
+    ↓ 成功 → 固定码 `persist_activation()` 落盘（TOTP 不落盘）→ `_start_runtime()` → 解锁回调调度延时阶段
     ↓ 失败 → 拒绝，允许重新输入；关闭窗口 → 退出
 ```
 

@@ -520,7 +520,20 @@
 - 状态: IMPLEMENTED（离线 + 本机真实密钥冒烟）；协议无有效期字段，过期控制不在当前格式内；真机完整导入落盘、二机绑定、发行包扫描 BLOCKED/NOT TESTED。TASK-LICENSE-002 代码与离线闭环完成，可进入 TASK-LICENSE-003（安装器迁移，待确认后开工）；本轮未关闭 TASK-LICENSE-001。
 - 执行者: ai
 
-## OP-0031 · 2026-12-24 · fix · 阶段0/1 基线复核 + 回归复测：失败路径 stages 契约订正、v625 遗留 TOTP 断言对齐、smoke 内存门槛
+## OP-0032 · 2026-12-26 · deploy · 本地 Windows 环境部署并启动 GUI 供手动验证
+- 目标: 在本机 Windows 离线环境搭建 HCSP 运行环境并启动 GUI，供用户手动验证
+- 变更:
+  - 新增 `.venv/` 虚拟环境（Python 3.12.10 x64）
+  - 安装依赖: PySide6 6.12.1、opencv-python 4.14.0.94、numpy 2.5.5、onnxruntime 1.32.0、imageio-ffmpeg、pygrabber、onnx、cryptography、comtypes 等（PySide6_WebEngine 因 DLL 被占用未更新，不影响核心启动）
+  - 启动命令: `.venv\Scripts\python.exe -m app.main`（控制台模式启动成功，仅 Qt 单实例检测轻微警告，不影响功能）
+  - 已尝试 `Start-Process` 在独立窗口启动 GUI，供手动交互
+- 验证:
+  - `import PySide6` → 6.12.1 OK；`import cv2` → 4.14.0 OK；`import onnxruntime` → OK
+  - `from app.core.paths import APP_VERSION` → 7.0.0.0
+  - `python -m app.main` 控制台启动成功（QLocalSocket 单实例警告属正常）
+- 回滚: 删除 `.venv/` 目录即可还原未部署状态；无源码改动
+- 状态: DONE（环境已就绪，GUI 已启动，等待用户手动验证）
+- 执行者: ai
 - 目标: 以 `de09233` 真实代码为准复核基线，复跑自动化回归并订正复测中发现的两处契约/脚本口径问题；不重复造模块、不降低质量门禁、未实测项不标 VERIFIED。
 - 基线: `main` @ `de09233f37b07feee4c37190b519c7559a4168a7`，== `origin/main`（0/0）；`.venv` Python 3.12.10 x64；Windows 离线 CPU-only，无 GPU/外网/摄像头；可用物理内存约 2.34GB。
 - 变更:

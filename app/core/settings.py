@@ -432,7 +432,13 @@ class AppSettings:
                 self._save_timer.cancel()
             self._save_timer = threading.Timer(delay, self._debounced_save)
             self._save_timer.daemon = True
+        try:
             self._save_timer.start()
+        except RuntimeError as exc:
+            # 线程 / 句柄耗尽（内存压力）时退化为同步落盘，避免 UI 回调被线程启动失败打断。
+            note_swallowed('app/core/settings.py:_schedule_save', exc)
+            self.save()
+            self._save_timer = None
 
     def _flush_on_exit(self) -> None:
         with self._write_lock:
