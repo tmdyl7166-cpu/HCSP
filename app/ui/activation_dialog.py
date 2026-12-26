@@ -35,7 +35,6 @@ class ActivationDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._info: Optional[dict] = None
-        self._method: str = ""
         self.setWindowTitle(f"本地授权 · {APP_NAME}")
         self.setMinimumSize(620, 420)
         self.resize(700, 500)
@@ -147,23 +146,19 @@ class ActivationDialog(QDialog):
             ok = persist_activation(normalized)
             if ok and has_persisted_activation():
                 self._info = {"code": normalized, "method": "fixed"}
-                self._method = "fixed"
                 self._set_status("✓ 固定激活码验证通过，进入主界面。", "ok")
                 self.accept()
             else:
                 self._set_status("✗ 激活记录保存失败，请重试。", "err")
         elif verify_totp(code):
-            self._info = {"code": code, "method": "totp"}
-            self._method = "totp"
-            self._set_status("✓ 动态码验证通过，进入主界面。", "ok")
-            self.accept()
+            if persist_activation(code) and has_persisted_activation():
+                self._info = {"method": "totp"}
+                self._set_status("✓ 动态码验证通过，激活记录已保存。", "ok")
+                self.accept()
+            else:
+                self._set_status("✗ 动态码验证通过，但激活记录保存失败，请重试。", "err")
         else:
             self._set_status("✗ 验证码无效或已过期，请重新输入。", "err")
-
-    @property
-    def method(self) -> str:
-        """本次验证方式：'fixed' / 'totp' / ''。"""
-        return self._method
 
     def _open_manual(self) -> None:
         if help_doc.open_manual():

@@ -88,7 +88,7 @@ def verify_activation_code(*_args, **_kwargs) -> bool:
 
 
 def activate_at(*_args, **_kwargs) -> Tuple[bool, str]:
-    """固定激活码激活：校验通过后写入本地激活记录。"""
+    """固定激活码或有效 TOTP 激活：校验通过后写入本地激活记录。"""
     code = _args[1] if len(_args) > 1 else ""
     ok = login_auth.persist_activation(code)
     return ok, "激活成功" if ok else "激活码无效"

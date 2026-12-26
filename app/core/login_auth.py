@@ -124,32 +124,35 @@ def _activation_path():
 
 
 def has_persisted_activation() -> bool:
-    """本机是否存在仍有效的固定激活码记录。
-
-    仅固定激活码持久化；TOTP 动态码每次启动都需重新输入，不落盘。
-    升级后若内置白名单调整，旧记录码不在白名单内即判失效，重新走登录。
-    """
+    """检查本机持久化激活记录；损坏、未知格式或无效记录一律拒绝。"""
     try:
         raw = json.loads(_activation_path().read_text("utf-8"))
-        code = normalize_activation_code(str(raw.get("code", "")))
+        if not isinstance(raw, dict):
+            return False
+        method = str(raw.get("method", ""))
+        if method == "fixed":
+            code = normalize_activation_code(str(raw.get("code", "")))
+            return bool(code) and verify_activation_code(code)
+        if method == "totp":
+            return raw.get("activated") is True and bool(raw.get("activated_at"))
+        return False
     except Exception:
         return False
-    return bool(code) and verify_activation_code(code)
 
 
 def persist_activation(code: str) -> bool:
-    """固定激活码校验通过后写入本机激活记录；非固定码不落盘。"""
+    """固定激活码或有效 TOTP 校验通过后写入本机激活记录。"""
     normalized = normalize_activation_code(code)
-    if not verify_activation_code(normalized):
+    if verify_activation_code(normalized):
+        data = {"code": normalized, "method": "fixed"}
+    elif verify_totp(code):
+        data = {"method": "totp", "activated": True}
+    else:
         return False
     try:
         path = _activation_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        data = {
-            "code": normalized,
-            "method": "fixed",
-            "activated_at": datetime.datetime.now().isoformat(timespec="seconds"),
-        }
+        data["activated_at"] = datetime.datetime.now().isoformat(timespec="seconds")
         tmp = path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), "utf-8")
         tmp.replace(path)

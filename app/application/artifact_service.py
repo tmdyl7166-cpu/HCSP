@@ -161,16 +161,24 @@ class ArtifactService:
         index: list[dict[str, Any]] = []
         if index_file.exists():
             import json
-
             try:
-                index = json.loads(index_file.read_text("utf-8"))
-            except Exception:
-                index = []
+                loaded = json.loads(index_file.read_text("utf-8"))
+                if not isinstance(loaded, list):
+                    return {"registered": False, "reason": "成果索引格式无效，未覆盖原索引"}
+                index = loaded
+            except Exception as exc:
+                return {"registered": False, "reason": f"成果索引读取失败：{exc}"}
         index.append(record)
         try:
             import json
-
-            index_file.write_text(json.dumps(index, ensure_ascii=False, indent=2), "utf-8")
-        except Exception:
-            pass
+            index_file.parent.mkdir(parents=True, exist_ok=True)
+            temp_file = index_file.with_suffix(index_file.suffix + ".tmp")
+            temp_file.write_text(json.dumps(index, ensure_ascii=False, indent=2), "utf-8")
+            temp_file.replace(index_file)
+        except Exception as exc:
+            try:
+                temp_file.unlink(missing_ok=True)
+            except Exception:
+                pass
+            return {"registered": False, "reason": f"成果索引写入失败：{exc}", "record": record}
         return {"registered": True, "record": record}

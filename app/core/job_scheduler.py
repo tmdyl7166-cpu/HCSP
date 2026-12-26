@@ -717,6 +717,6 @@ class JobScheduler(QObject):
                 note_swallowed('app/core/job_scheduler.py:670 JobScheduler.shutdown', exc)
         for w in workers:
             try:
-                w.wait(15000)
+                w.wait(3000)
             except Exception as exc:
                 note_swallowed('app/core/job_scheduler.py:675 JobScheduler.shutdown', exc)

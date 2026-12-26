@@ -86,7 +86,7 @@ class LoginAuthTest(unittest.TestCase):
 
 
 class PersistedActivationTest(unittest.TestCase):
-    """固定激活码本机持久化：下次启动免输入；TOTP 不落盘。"""
+    """固定激活码与 TOTP 本机激活记录持久化。"""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -108,6 +108,17 @@ class PersistedActivationTest(unittest.TestCase):
         data = json.loads(Path(os.environ["HCSP_ACTIVATION_FILE"]).read_text("utf-8"))
         self.assertEqual(data["code"], login_auth.normalize_activation_code(FIXED_CODE))
         self.assertEqual(data["method"], "fixed")
+
+    def test_totp_activation_persists_after_successful_verification(self) -> None:
+        at = 1735084800.0
+        with patch.object(time, "time", return_value=at):
+            code = login_auth.current_totp()
+            self.assertTrue(login_auth.verify_totp(code))
+            self.assertTrue(login_auth.persist_activation(code))
+        self.assertTrue(login_auth.has_persisted_activation())
+        data = json.loads(Path(os.environ["HCSP_ACTIVATION_FILE"]).read_text("utf-8"))
+        self.assertEqual(data["method"], "totp")
+        self.assertTrue(data["activated"])
 
     def test_clear_activation_resets(self) -> None:
         login_auth.persist_activation(FIXED_CODE)
