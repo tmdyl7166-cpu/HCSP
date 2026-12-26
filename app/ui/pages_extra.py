@@ -2025,6 +2025,11 @@ class SettingsPage(BasePage):
                                     else "还有模型文件不完整，请重新运行安装程序修复（无需联网下载）。")
             return
         if task == "restore":
+            from ..core import model_install, models as m
+            item = m.item_by_key("gfpgan")
+            if item is not None and not m.is_installed(item):
+                self._start_worker("restore_download", item)
+                return
             self._start_worker("restore")
         else:
             self._start_worker("swap")
@@ -2490,7 +2495,7 @@ class _CacheScanWorker(QThread):
 
 
 class _ModelWorker(QThread):
-    """后台校验随包模型，避免界面卡住；该线程不会发起任何网络请求。"""
+    """后台校验/下载随包模型，避免界面卡住。"""
     progress = Signal(str, float, float, float)
     done = Signal(bool, str)
 
@@ -2505,6 +2510,23 @@ class _ModelWorker(QThread):
     def run(self) -> None:
         from ..core import model_install, models
         try:
+            if self.task == "restore_download":
+                item = models.item_by_key("gfpgan")
+                if item is None:
+                    self.done.emit(False, "缺少人脸修复模型定义。")
+                    return
+                ok = model_install.download(
+                    item.url, item.path, item.expect, item.name,
+                    progress=self.progress.emit)
+                if not ok:
+                    self.done.emit(False, "人脸修复模型下载失败，请重新运行安装程序修复。")
+                    return
+                model_install.extract_emap()
+                ok2 = model_install.verify_bundled_restore(self.progress.emit)
+                self.done.emit(bool(ok2),
+                                "人脸修复模型已就绪。" if ok2 else
+                                "人脸修复模型仍不完整，请重新运行安装程序修复。")
+                return
             if self.task == "restore":
                 ok = model_install.verify_bundled_restore(self.progress.emit)
                 msg = ("人脸修复模型已就绪。" if ok else
