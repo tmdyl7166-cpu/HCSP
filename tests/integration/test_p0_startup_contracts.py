@@ -40,78 +40,76 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.core.license import get_manager  # noqa: E402
+from app.core import login_auth  # noqa: E402
 
 
 class LicensingContractTest(unittest.TestCase):
-    """P0-01：授权门禁在任何文件状态下都不得崩溃，且走新信任包。"""
+    """P0-01：本地授权门禁在任何状态下都不得崩溃，走 login_auth（TOTP + 固定码 + 持久化记录）。"""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
-        self._prev = os.environ.get("HCSP_LICENSE_FILE")
-        os.environ["HCSP_LICENSE_FILE"] = str(self.tmp / "license.json")
-        self.mgr = get_manager()
+        self._prev = os.environ.get("HCSP_ACTIVATION_FILE")
+        os.environ["HCSP_ACTIVATION_FILE"] = str(self.tmp / "activation.json")
 
     def tearDown(self) -> None:
         if self._prev is None:
-            os.environ.pop("HCSP_LICENSE_FILE", None)
+            os.environ.pop("HCSP_ACTIVATION_FILE", None)
         else:
-            os.environ["HCSP_LICENSE_FILE"] = self._prev
+            os.environ["HCSP_ACTIVATION_FILE"] = self._prev
         self._tmp.cleanup()
 
-    def test_no_license_file(self) -> None:
-        ok, msg, info = self.mgr.status()
-        self.assertFalse(ok)
-        self.assertIsInstance(msg, str)
-        self.assertIn("许可证", msg)
-        self.assertIsNone(info)
+    def test_no_activation_record(self) -> None:
+        self.assertFalse(login_auth.has_persisted_activation())
 
-    def test_corrupted_license_file(self) -> None:
-        (self.tmp / "license.json").write_text("{not-json", encoding="utf-8")
-        ok, msg, _ = self.mgr.status()
-        self.assertFalse(ok)
-        self.assertTrue("损坏" in msg or "拒绝" in msg or "读取" in msg, msg)
+    def test_corrupted_activation_record_rejected(self) -> None:
+        self.tmp.joinpath("activation.json").write_text("{not-json", encoding="utf-8")
+        self.assertFalse(login_auth.has_persisted_activation())
 
-    def test_missing_required_fields(self) -> None:
-        (self.tmp / "license.json").write_text(
-            json.dumps({"format_version": "1.0"}), encoding="utf-8")
-        ok, msg, _ = self.mgr.status()
-        self.assertFalse(ok)
-        self.assertIn("缺少", msg)
+    def test_unknown_stored_code_rejected(self) -> None:
+        import json
+        self.tmp.joinpath("activation.json").write_text(
+            json.dumps({"code": "UNKNOWN-CODE"}), encoding="utf-8")
+        self.assertFalse(login_auth.has_persisted_activation())
 
-    def test_hmac_legacy_payload_rejected(self) -> None:
-        """历史 HMAC/固定码/裸签格式不得绕过新的 Ed25519 授权链路。"""
-        payload = {
-            "format_version": "1.0",
-            "product_id": "HCSP-FACE-STUDIO",
-            "license_id": "legacy",
-            "key_id": "HCSP-ED25519-001",
-            "machine_id": "TEST-MACHINE",
-            "issued_at": "2026-12-24T00:00:00",
-            "license_type": "perpetual",
-            "features": ["swap"],
-            "sig_algo": "hmac",
-            "signature": "00",
-        }
-        (self.tmp / "license.json").write_text(
-            json.dumps(payload), encoding="utf-8")
-        ok, msg, _ = self.mgr.status()
-        self.assertFalse(ok, msg)
-        self.assertIn("算法", msg)
+    def test_totp_wrong_code_rejected(self) -> None:
+        self.assertFalse(login_auth.verify_totp("000000"))
+        self.assertFalse(login_auth.verify_login("000000"))
+        self.assertFalse(login_auth.verify_login(""))
 
-    def test_inspect_any_path(self) -> None:
-        path = self.tmp / "custom.json"
-        path.write_text("{}", encoding="utf-8")
-        ok, msg, _ = self.mgr.inspect_file(path)
-        self.assertFalse(ok)
-        self.assertIsInstance(msg, str)
+    def test_activation_code_invalid_rejected(self) -> None:
+        self.assertFalse(login_auth.verify_activation_code("INVALID-CODE"))
+        self.assertFalse(login_auth.verify_login("INVALID-CODE"))
+
+    def test_normalize_activation_code(self) -> None:
+        self.assertEqual(
+            login_auth.normalize_activation_code("80AC-69c1-22AA-3990-C4B2"),
+            "80AC69C122AA3990C4B2",
+        )
+        self.assertEqual(login_auth.normalize_activation_code(""), "")
+
+    def test_persist_activation_only_valid_code(self) -> None:
+        self.assertFalse(login_auth.persist_activation("INVALID-CODE"))
+        self.assertFalse(login_auth.has_persisted_activation())
+        ok = login_auth.persist_activation("80AC-69c1-22AA-3990-C4B2")
+        self.assertTrue(ok)
+        self.assertTrue(login_auth.has_persisted_activation())
+
+    def test_clear_activation_resets(self) -> None:
+        login_auth.persist_activation("80AC-69c1-22AA-3990-C4B2")
+        self.assertTrue(login_auth.has_persisted_activation())
+        login_auth.clear_persisted_activation()
+        self.assertFalse(login_auth.has_persisted_activation())
 
     def test_public_api_exists(self) -> None:
-        from app.core import license as lic
-        for name in ("get_manager", "LicenseManager"):
-            self.assertTrue(hasattr(lic, name), f"缺少公共接口 {name}")
-        self.assertTrue(callable(lic.get_manager))
+        for name in ("verify_totp", "verify_activation_code", "verify_login",
+                     "has_persisted_activation", "persist_activation",
+                     "clear_persisted_activation", "current_totp",
+                     "totp_seconds_left", "normalize_activation_code"):
+            self.assertTrue(hasattr(login_auth, name),
+                            f"缺少公共接口 {name}")
+            self.assertTrue(callable(getattr(login_auth, name)),
+                            f"接口 {name} 不可调用")
 
 
 class ImageServiceContractTest(unittest.TestCase):

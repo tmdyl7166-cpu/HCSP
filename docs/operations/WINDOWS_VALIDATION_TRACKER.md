@@ -8,11 +8,11 @@
 
 | ID | 能力 | 代码状态 | 验证状态 | 证据 / 测试 | 阻塞 · 备注 |
 | --- | --- | --- | --- | --- | --- |
-| A1 | 旧 TOTP 6 位动态码 + 固定激活码本地校验 | DEPRECATED | DEPRECATED | 批次2 已下线 | 客户端不再内嵌 TOTP 种子/激活码哈希，本地比对一律拒绝；旧证据（stage3 探针）属历史快照 |
-| A2 | 旧失败次数限制与锁定（5 次 / 300s） | DEPRECATED | DEPRECATED | 批次2 外壳 `record_failure/clear_failures/locked_seconds` 空操作 | 旧锁定阈值随本地校验一并下线；新协议无失败锁定概念 |
-| A3 | 许可证生命周期、导入与本地存储（新包） | IMPLEMENTED | TESTING | `test_license_trust` 13 例；`test_admin_signing` 13 例；原子写/备份/重启读取离线通过 | 正式路径 `%APPDATA%\HCSP\license\license.json`；真机落盘与重启读取未验 |
-| A4 | 完整签名验证链 / 权威签名验签门禁 | IMPLEMENTED | TESTING | `signature_verifier` Ed25519；篡改/错公钥/未知 key_id/缺签名/坏格式拒绝离线通过 | 真机导入有效许可证闭环未复测；信任锚为公钥，无私钥 |
-| A5 | 联网授权激活（服务端校验） | NOT IMPLEMENTED | BLOCKED | — | 本产品为离线 Ed25519 许可证模式；无服务端即时激活/远程撤销能力，不宣称该能力 |
+| A1 | 本地 TOTP 6 位动态码 + 固定激活码本地校验（正式授权） | IMPLEMENTED | VERIFIED | `tests/unit/test_login_auth.py` 9 PASS（TOTP 当前/相邻时段/错误码、固定码白名单 10 条全部通过/拒绝、规范化） | 客户端内嵌 TOTP Base32 密钥与固定激活码白名单；动态码会话级不落盘、固定码本机留存 |
+| A2 | 本地激活记录保存 / 读取 / 清除 | IMPLEMENTED | VERIFIED | `tests/unit/test_login_auth.py` PersistedActivationTest 4 PASS | 仅验证成功后写入；损坏/空/未知码记录拒绝；`clear_persisted_activation()` 可重置 |
+| A3 | 本地激活记录生命周期（首次激活/重复启动/记录损坏/权限不足） | IMPLEMENTED | VERIFIED | `tests/unit/test_login_auth.py`；`tests/integration/test_startup_gate.py` 门禁契约 | 激活记录为本地授权状态唯一来源；不存在 license.json 导入路径 |
+| A4 | 本地 TOTP / 固定激活码验证门禁（启动前唯一授权依据） | IMPLEMENTED | VERIFIED | `tests/unit/test_login_auth.py`；`tests/integration/test_p0_startup_contracts.py` LicensingContractTest | 未授权时不执行 bootstrap / ServiceContainer / MainWindow 业务组件；验证失败不放行 |
+| A5 | 联网授权激活（服务端校验） | NOT IMPLEMENTED | BLOCKED | — | 本产品为纯离线本地授权模式；无服务端即时激活/远程撤销能力，不宣称该能力 |
 
 ## 2. 模型中心
 

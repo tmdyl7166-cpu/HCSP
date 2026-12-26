@@ -30,10 +30,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.core.error_log import note_swallowed
-from app.core import branding, help_doc, licensing  # noqa: E402
+from app.core import branding, help_doc  # noqa: E402
 from app.core.paths import APP_NAME, APP_VERSION  # noqa: E402
 
-MAX_FAILURES = licensing.MAX_FAILURES
 APP_EXE = "夜灵 AI Face Studio.exe"
 UNINSTALL_EXE = "卸载.exe"
 MODELS_DIR_NAME = "Models"
@@ -419,49 +418,9 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
         report(98, "正在写入卸载信息…")
         _write_registry(target)
 
-    # 授权文件只在本次安装携带新门禁（gate）时才重置；纯升级/重装不带门禁时
-    # 保留既有机器绑定授权，避免升级后授权丢失。门禁失败由下方快照回滚恢复。
-    try:
-        if gate is not None:
-            mode, code = gate
-            if mode == "permanent":
-                licensing.delete_license_at(target)
-                ok, msg = licensing.activate_at(target, code)
-                if not ok:
-                    raise RuntimeError(msg)
-                ok, msg = licensing.license_status_at(target)
-                if not ok:
-                    raise RuntimeError(f"永久授权写入后校验失败：{msg}")
-                report(99, "永久授权已写入并校验通过。")
-            elif mode == "totp":
-                licensing.delete_license_at(target)
-                ok, msg = licensing.create_first_run_pass(target)
-                if not ok:
-                    raise RuntimeError(msg)
-                report(99, "首次启动通行证已写入。")
-            else:
-                raise RuntimeError(f"未知授权方式：{mode}")
-        else:
-            report(99, "安装文件写入完成。")
-    except Exception:
-        for name in auth_names:
-            auth_path = auth_dir / name
-            previous = auth_snapshot.get(name)
-            try:
-                if previous is None:
-                    auth_path.unlink(missing_ok=True)
-                else:
-                    temp = auth_path.with_name(auth_path.name + ".restore.tmp")
-                    try:
-                        temp.write_bytes(previous)
-                        temp.replace(auth_path)
-                    finally:
-                        temp.unlink(missing_ok=True)
-            except OSError as exc:
-                note_swallowed('installer/app_installer.py:install.restore_auth', exc)
-        raise
-    return {"ok": True, "target": str(target), "version": APP_VERSION,
-            "models_bundled": models_bundled, "layout": layout}
+    # 授权由主程序第一次启动时的本地 TOTP / 固定激活码界面完成，
+    # 安装器不修改本地激活记录，不另行建立授权状态。
+    report(99, "安装文件写入完成。")
 
 
 def launch(target: Path) -> bool:
@@ -505,8 +464,6 @@ class InstallerUI:
         self.root.deiconify()
         self.root.update()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
-        self.gate_code = ""
-        self.gate_mode = ""
         self.target_var = tk.StringVar(value=str(auto_target or default_target()))
         self.auto_target = auto_target
         self._installing = False

@@ -1,8 +1,11 @@
-"""启动授权窗口：导入管理端签发的 Ed25519 许可证。
+"""启动授权窗口：本地 TOTP 动态验证码 或 固定激活码白名单验证。
 
-本窗口不做本地激活码 / TOTP 校验，也不在客户端签发或升级许可证；
-所有放行判断都来自 :mod:`app.core.license` 信任包（固定公钥验签 + 设备绑定）。
+本窗口不再涉及 Ed25519 许可证。所有放行判断都来自
+:mod:`app.core.login_auth`（本地 TOTP + 固定激活码白名单 + 本地激活记录）。
+
+可作为独立 QDialog 使用，也可被工具脚本导入。
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -16,165 +19,112 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import branding, help_doc
-from ..core.license import get_manager
+from ..core import login_auth
 from ..core.paths import APP_NAME, APP_VERSION, resource_path
 
 _PROMPTED = False
 
 
-def _format_info(info: Optional[dict]) -> str:
-    if not info:
-        return ""
-    match = "本机" if info.get("machine_match") else "非本机"
-    return (
-        f"产品：{info.get('product_id', '—')}　类型：{info.get('license_type', '—')}\n"
-        f"许可证号：{info.get('license_id', '—')}　信任锚：{info.get('key_id', '—')}\n"
-        f"设备绑定：{match}　签发时间：{info.get('issued_at', '—')}"
-    )
+def _format_status(text: str) -> str:
+    return text
 
 
 class ActivationDialog(QDialog):
+    """本地授权对话框：TOTP 动态码 或 固定激活码，二选一验证。"""
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.mode = ""
         self._info: Optional[dict] = None
-        self.setWindowTitle(f"授权激活 · {APP_NAME}")
-        self.setMinimumSize(820, 520)
-        self.resize(860, 560)
+        self.setWindowTitle(f"本地授权 · {APP_NAME}")
+        self.setMinimumSize(620, 420)
+        self.resize(700, 500)
         self._build()
         icon = resource_path("icon.png")
         if icon.exists():
             self.setWindowIcon(QIcon(str(icon)))
 
     def _build(self) -> None:
-        root = QHBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(30, 24, 30, 24)
+        root.setSpacing(16)
 
-        brand = QFrame()
-        brand.setObjectName("AuthBrand")
-        brand.setFixedWidth(330)
-        left = QVBoxLayout(brand)
-        left.setContentsMargins(28, 28, 28, 24)
-        left.setSpacing(10)
-
-        logo_path = resource_path("icon.png")
-        logo = QLabel()
-        logo.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        if logo_path.exists():
-            pix = QPixmap(str(logo_path)).scaled(
-                112, 112, Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation)
-            logo.setPixmap(pix)
-        left.addWidget(logo)
-
-        title = QLabel(APP_NAME)
-        title.setObjectName("AuthTitle")
-        title.setWordWrap(True)
-        left.addWidget(title)
-
-        version = QLabel(f"v{APP_VERSION} · Windows 离线授权版")
-        version.setObjectName("AuthMuted")
-        left.addWidget(version)
-
-        left.addSpacing(18)
-        dev = QLabel("开发人员：<b>夜灵</b>")
-        dev.setObjectName("AuthDev")
-        left.addWidget(dev)
-
-        biz = QLabel("业务包含")
-        biz.setObjectName("AuthSection")
-        left.addWidget(biz)
-        for item in branding.SERVICES:
-            line = QLabel(f"·  {item}")
-            line.setObjectName("AuthService")
-            line.setWordWrap(True)
-            left.addWidget(line)
-
-        left.addStretch(1)
-        tg = QLabel(
-            f'联系方式 TG：<a href="{branding.TELEGRAM_URL}">{branding.TELEGRAM_LABEL}</a>')
-        tg.setObjectName("AuthLink")
-        tg.setTextFormat(Qt.TextFormat.RichText)
-        tg.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-        tg.setOpenExternalLinks(True)
-        tg.setWordWrap(True)
-        left.addWidget(tg)
-        root.addWidget(brand)
-
-        body = QWidget()
-        body.setObjectName("AuthBody")
-        right = QVBoxLayout(body)
-        right.setContentsMargins(36, 30, 36, 26)
-        right.setSpacing(12)
-
-        heading = QLabel("许可证验证")
+        heading = QLabel("本地授权验证")
         heading.setObjectName("AuthHeading")
-        right.addWidget(heading)
-        sub = QLabel("导入管理端签发的 license.json 许可证文件进行验签与设备绑定校验，通过后即可进入主界面。")
+        root.addWidget(heading)
+
+        sub = QLabel(
+            "请输入谷歌动态验证码（TOTP，6 位数字）或固定激活码，"
+            "验证通过后即可进入主界面。"
+        )
         sub.setObjectName("AuthSub")
         sub.setWordWrap(True)
-        right.addWidget(sub)
+        root.addWidget(sub)
 
         card = QFrame()
         card.setObjectName("AuthCard")
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(22, 18, 22, 18)
-        card_layout.setSpacing(8)
-        card_layout.addWidget(QLabel("许可证导入"))
-        self.license_path_edit = QLineEdit()
-        self.license_path_edit.setObjectName("AuthCode")
-        self.license_path_edit.setPlaceholderText("选择 license.json 文件")
-        self.license_path_edit.setMaxLength(200)
-        self.license_path_edit.setClearButtonEnabled(True)
-        self.license_path_edit.setMinimumHeight(48)
-        browse_btn = QPushButton("浏览")
-        browse_btn.setObjectName("GhostButton")
-        browse_btn.setMinimumHeight(40)
-        browse_btn.setFixedWidth(80)
-        browse_btn.clicked.connect(self._browse_license)
-        license_row = QHBoxLayout()
-        license_row.setSpacing(8)
-        license_row.addWidget(self.license_path_edit, 1)
-        license_row.addWidget(browse_btn)
-        card_layout.addLayout(license_row)
-        hint = QLabel("选择管理端签发的 license.json 文件；验签失败或设备不匹配将被拒绝。")
-        hint.setObjectName("AuthMuted")
-        card_layout.addWidget(hint)
-        self.import_btn = QPushButton("验证并导入")
-        self.import_btn.setObjectName("PrimaryButton")
-        self.import_btn.setMinimumHeight(42)
-        self.import_btn.clicked.connect(self._import_license)
-        card_layout.addWidget(self.import_btn)
-        right.addWidget(card)
+        card_layout.setSpacing(10)
 
-        self.info_label = QLabel("")
-        self.info_label.setObjectName("AuthMuted")
-        self.info_label.setWordWrap(True)
-        self.info_label.setMinimumHeight(48)
-        right.addWidget(self.info_label)
+        card_layout.addWidget(QLabel("验证码"))
+        self.code_edit = QLineEdit()
+        self.code_edit.setObjectName("AuthCode")
+        self.code_edit.setPlaceholderText("输入 6 位动态码或固定激活码")
+        self.code_edit.setMaxLength(64)
+        self.code_edit.setMinimumHeight(44)
+        self.code_edit.setClearButtonEnabled(True)
+        card_layout.addWidget(self.code_edit)
+
+        self.countdown_label = QLabel("剩余 30s")
+        self.countdown_label.setObjectName("AuthMuted")
+        card_layout.addWidget(self.countdown_label)
+
+        self.hint = QLabel(
+            "固定激活码不区分大小写，空格与连字符可省略；"
+            "动态码与固定码二选一。"
+        )
+        self.hint.setObjectName("AuthMuted")
+        self.hint.setWordWrap(True)
+        card_layout.addWidget(self.hint)
+        root.addWidget(card)
 
         self.status = QLabel("")
         self.status.setObjectName("AuthStatus")
         self.status.setWordWrap(True)
         self.status.setMinimumHeight(40)
-        right.addWidget(self.status)
-        right.addStretch(1)
+        root.addWidget(self.status)
 
-        bottom = QHBoxLayout()
-        self.help_btn = QPushButton("功能说明书")
-        self.help_btn.setObjectName("GhostButton")
-        self.help_btn.setToolTip("打开本机离线 HTML 功能说明书")
-        self.help_btn.clicked.connect(self._open_manual)
-        bottom.addWidget(self.help_btn)
-        bottom.addStretch(1)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.ok_btn = QPushButton("确认验证")
+        self.ok_btn.setObjectName("PrimaryButton")
+        self.ok_btn.setMinimumHeight(42)
+        self.ok_btn.clicked.connect(self._on_confirm)
+        buttons.addWidget(self.ok_btn)
+
         quit_btn = QPushButton("退出")
         quit_btn.setObjectName("GhostButton")
         quit_btn.clicked.connect(self.reject)
-        bottom.addWidget(quit_btn)
-        right.addLayout(bottom)
+        buttons.addWidget(quit_btn)
+        root.addLayout(buttons)
 
-        root.addWidget(body, 1)
+        self.code_edit.returnPressed.connect(self._on_confirm)
+        self.code_edit.textChanged.connect(lambda _text: self._set_status(""))
+
+        version = QLabel(f"{APP_NAME} · v{APP_VERSION}")
+        version.setObjectName("AuthMuted")
+        root.addWidget(version)
+
+        # TOTP 倒计时
+        from PySide6.QtCore import QTimer
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start(1000)
+        self._tick()
+
+    def _tick(self) -> None:
+        from ..core.login_auth import totp_seconds_left
+        self.countdown_label.setText(f"剩余 {max(0, totp_seconds_left())}s")
 
     def _set_status(self, text: str, kind: str = "info") -> None:
         self.status.setText(text)
@@ -182,34 +132,30 @@ class ActivationDialog(QDialog):
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
 
-    def _browse_license(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-        file_path, _ = QFileDialog.getOpenFileName(
-            self, "选择许可证文件", "", "License Files (*.json);;All Files (*)")
-        if file_path:
-            self.license_path_edit.setText(file_path)
-
-    def _import_license(self) -> None:
-        """校验并导入所选许可证；通过后由新包原子落盘到正式路径。"""
-        license_file = self.license_path_edit.text().strip()
-        if not license_file:
-            self._set_status("请先选择 license.json 文件。", "err")
+    def _on_confirm(self) -> None:
+        code = self.code_edit.text().strip()
+        if not code:
+            self._set_status("请输入验证码。", "err")
             return
-        path = Path(license_file)
-        if not path.exists():
-            self._set_status("选择的文件不存在。", "err")
-            return
-        ok, msg, info = get_manager().import_file(path)
-        if not ok:
-            self._info = None
-            self.info_label.setText("")
-            self._set_status(f"✗ {msg}", "err")
-            return
-        self._info = info
-        self.mode = "permanent"
-        self.info_label.setText(_format_info(info))
-        self._set_status("✓ 许可证验证成功，进入主界面。", "ok")
-        self.accept()
+        from ..core.login_auth import (
+            verify_activation_code, verify_totp, normalize_activation_code,
+            persist_activation, has_persisted_activation,
+        )
+        if verify_activation_code(code):
+            normalized = normalize_activation_code(code)
+            ok = persist_activation(normalized)
+            if ok and has_persisted_activation():
+                self._info = {"code": normalized, "method": "fixed"}
+                self._set_status("✓ 固定激活码验证通过，进入主界面。", "ok")
+                self.accept()
+            else:
+                self._set_status("✗ 激活记录保存失败，请重试。", "err")
+        elif verify_totp(code):
+            self._info = {"code": code, "method": "totp"}
+            self._set_status("✓ 动态码验证通过，进入主界面。", "ok")
+            self.accept()
+        else:
+            self._set_status("✗ 验证码无效或已过期，请重新输入。", "err")
 
     def _open_manual(self) -> None:
         if help_doc.open_manual():
@@ -219,10 +165,10 @@ class ActivationDialog(QDialog):
 
 
 def ensure_licensed(parent: QWidget | None = None) -> bool:
-    """启动门禁：已持有有效许可证直接进入；否则只弹一次授权窗口。"""
+    """启动门禁：已持有有效本地激活记录直接进入；否则弹出本地授权窗口。"""
     global _PROMPTED
-    ok, _reason, _info = get_manager().status()
-    if ok:
+    from ..core.login_auth import has_persisted_activation
+    if has_persisted_activation():
         return True
     if _PROMPTED:
         return False

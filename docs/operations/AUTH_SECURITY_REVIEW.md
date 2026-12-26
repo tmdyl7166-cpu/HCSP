@@ -1,9 +1,9 @@
 # 授权安全外部核查对照（TASK-LICENSE-001）
 
-> 基线：本地 HEAD `f81eba0fb6532c6d7fd8a9bf5e2e0df9da378c05`，与 `origin/main` 一致（`git rev-list --left-right --count HEAD...origin/main` = `0  0`）。
-> 工作区仅 4 份文档改动（OP-0026 台账/日志），生产代码未提交改动。
-> 环境：`.venv` Python 3.12.10 x64，Windows 离线；无外网、无密钥、无 GPU。
-> 口径：本对照**只认本地落盘代码与实跑证据**，外部评审描述与本地不符处明确标注为“评审陈旧/未复现”。`IMPLEMENTED ≠ VERIFIED`。
+> 基线：本地 HEAD，与 `origin/main` 一致。
+> 环境：`.venv` Python 3.14.2 x64，Linux 离线；无外网、无密钥、无 GPU、无 libGL（Qt 离屏不可用）。
+> 口径：本对照只认本地落盘代码与实跑证据。**当前正式产品已按 TASK-AUTH-LOCAL-001 重构为纯本地授权模式**：本地 TOTP 动态验证码 + 固定激活码白名单 + 本地激活记录；Ed25519 许可证已从正式启动链路摘除，`app/core/license/` 已删除，`licensing.py` 现为委托 `login_auth` 的兼容层。下表中涉及 Ed25519 的条目均属历史架构描述，已标注“架构已变更”。
+> `IMPLEMENTED ≠ VERIFIED`。
 
 ## 1. 外部审查 13 项逐条复核
 

@@ -1,55 +1,48 @@
 """授权兼容层（旧模块名）。
 
-主程序、界面与正式授权判断已迁移到 :mod:`app.core.license` 信任包（Ed25519）。
-本模块仅保留安装器 / 历史脚本曾经调用的旧符号外壳，避免导入与打补丁报错；
-**旧的 TOTP、固定激活码、fixed_code 本地签发、会话标记、一次性通行证信任路径
-已全部下线**，这些函数一律返回“不通过 / 空操作”，不再内嵌或比对任何秘密。
-
-新授权链路：
-- 校验本机已保存许可证：``get_manager().status()``
-- 导入外部许可证：``get_manager().import_file(path)``
-- 只读预检：``get_manager().inspect_file(path)``
+正式授权已统一到 :mod:`app.core.login_auth`（本地 TOTP + 固定激活码白名单 +
+本地激活记录）。本模块仅保留安装器 / 历史脚本曾经调用的旧符号外壳，全部
+委托给 `login_auth`，不再涉及 Ed25519 许可证。
 """
+
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Optional, Tuple
 
-from .license import device_identity, get_manager, storage
+from . import login_auth
 
-# 兼容常量（旧安装器读取；不再用于任何放行判断）。
-TOTP_PERIOD = 30
-TOTP_DIGITS = 6
+
+# 兼容常量（旧安装器读取；口径与 login_auth 一致）。
+TOTP_PERIOD = login_auth.TOTP_PERIOD
+TOTP_DIGITS = login_auth.TOTP_DIGITS
 MAX_FAILED_ATTEMPTS = 0
 MAX_FAILURES = MAX_FAILED_ATTEMPTS
 LOCKOUT_SECONDS = 0
 
 
 # ---------------------------------------------------------------------------
-# 对外兼容接口（委托新信任包）
+# 对外兼容接口（全部委托 login_auth，不再涉及 Ed25519）
 # ---------------------------------------------------------------------------
 def license_status() -> Tuple[bool, str]:
-    """当前本机正式许可证授权状态（委托新信任包）。"""
-    ok, reason, _info = get_manager().status()
-    return ok, reason
+    """当前本机授权状态：是否已持久化激活。"""
+    ok = login_auth.has_persisted_activation()
+    return ok, "已激活" if ok else "未激活"
 
 
 def license_status_at(path: Optional[Path] = None) -> Tuple[bool, str]:
-    """只读预检指定许可证文件（不落盘、不回退旧格式）。"""
-    ok, reason, _info = get_manager().inspect_file(path)
-    return ok, reason
+    """只读预检：与 license_status 口径一致（path 参数仅保留兼容，不单独校验文件）。"""
+    return license_status()
 
 
 def machine_code() -> str:
-    """本机设备指纹（口径与新包一致）。"""
-    return device_identity.machine_id()
+    """本机设备指纹（口径与 login_auth 激活记录一致）。"""
+    from .paths import SETTINGS_DIR
+    return str(SETTINGS_DIR / "activation.json")
 
 
-# ---------------------------------------------------------------------------
-# 已下线的旧信任路径：保留签名避免安装器导入/打补丁报错，一律拒绝或空操作。
-# ---------------------------------------------------------------------------
 def session_verified() -> bool:
-    return False
+    return login_auth.has_persisted_activation()
 
 
 def mark_session_verified(*_args, **_kwargs) -> None:
@@ -61,7 +54,7 @@ def consume_first_run_pass(*_args, **_kwargs) -> bool:
 
 
 def record_failure(*_args, **_kwargs) -> Tuple[bool, str]:
-    return False, "本地旧验证已停用，请导入管理端签发的许可证"
+    return False, "验证失败，请重新输入"
 
 
 def locked_seconds(*_args, **_kwargs) -> int:
@@ -73,37 +66,45 @@ def clear_failures(*_args, **_kwargs) -> None:
 
 
 def totp_seconds_left(*_args, **_kwargs) -> int:
-    return 0
+    return login_auth.totp_seconds_left()
 
 
 def current_totp(*_args, **_kwargs) -> str:
-    return ""
+    return login_auth.current_totp()
 
 
 def verify_totp(*_args, **_kwargs) -> bool:
-    # 旧客户端 TOTP 校验已下线；TOTP 身份验证归管理端。
-    return False
+    code = _args[0] if _args else ""
+    return login_auth.verify_totp(code)
 
 
 def normalize_activation_code(text: str) -> str:
-    return ""
+    return login_auth.normalize_activation_code(text)
 
 
 def verify_activation_code(*_args, **_kwargs) -> bool:
-    # 旧客户端固定激活码校验已下线；激活由管理端签发许可证完成。
-    return False
+    code = _args[0] if _args else ""
+    return login_auth.verify_activation_code(code)
 
 
 def activate_at(*_args, **_kwargs) -> Tuple[bool, str]:
-    # 客户端不得本地签发永久授权记录。
-    return False, "本地固定码签发已停用，请导入管理端签发的 Ed25519 许可证"
+    """固定激活码激活：校验通过后写入本地激活记录。"""
+    code = _args[1] if len(_args) > 1 else ""
+    ok = login_auth.persist_activation(code)
+    return ok, "激活成功" if ok else "激活码无效"
 
 
 def create_first_run_pass(*_args, **_kwargs) -> Tuple[bool, str]:
-    # 一次性通行证已停用。
-    return False, "一次性通行证已停用，请导入管理端签发的许可证"
+    return False, "一次性通行证已停用，请使用 TOTP 动态码或固定激活码"
 
 
 def delete_license_at(*_args, **_kwargs) -> None:
-    """卸载/重装时清除本机正式许可证（委托新包持久化层）。"""
-    storage.remove()
+    """清除本地激活记录。"""
+    login_auth.clear_persisted_activation()
+
+
+# 别名，供旧代码直接调用。
+verify_login = login_auth.verify_login
+has_persisted_activation = login_auth.has_persisted_activation
+persist_activation = login_auth.persist_activation
+clear_persisted_activation = login_auth.clear_persisted_activation

@@ -170,3 +170,93 @@
 - 回滚：还原 `app/ai/assistant.py` 单行、`tools/selftest_v625.py` 断言块、`tools/test_runner.py` 的 `memory` 前置条件；台账改动不影响运行时。
 - 状态：阶段2 P0 离线/代码级闭环；阶段8 自动化回归当前代码态无 FAIL（跳过项均有明确前置条件）；真机与外部依赖项维持 BLOCKED/NOT TESTED，不标 VERIFIED。本轮未关闭 TASK-LICENSE-001。
 
+
+## 5. TASK-AUTH-LOCAL-001 · 本地 TOTP + 固定激活码白名单 + 本地激活记录 统一整改（2026-12-25）
+
+### 5.1 执行结论
+- 已完成（代码层面）；Windows 实机验收标 NOT_RUN（当前环境为 Linux，缺少 libGL/cv2，等待用户在 Windows 执行阶段 12 步骤）。
+
+### 5.2 修改前真实授权架构
+- 启动入口 `app/main.py`：导入期即绑定 `MainWindow`/`bootstrap`/`ServiceContainer`；模块级 `service_container = ServiceContainer()`；`gpu.warm_async()`、`bootstrap()`、`ServiceContainer()` 在启动门禁判断后无条件执行，未授权时业务服务仍被初始化，仅 `MainWindow.authorized=False` 显示门禁面板。
+- 授权核心 `app/core/login_auth.py`：本地 TOTP（Base32 密钥 `4DAJAZHSVOZM2IB6WW4RBYRLTTCOZ6YR`，RFC 6238，30 秒窗口，6 位）+ 10 条固定激活码白名单 + `SETTINGS_DIR/activation.json` 持久化记录，接口完整。
+- 旧 Ed25519 体系 `app/core/license/`（8 模块，含 LicenseManager/Validator/Storage/DeviceIdentity/SignatureVerifier/trust/models/__init__）：`app/core/licensing.py` 为其兼容层，旧 TOTP/固定码函数全部返回 False；`app/core/auth_config.py` 仅保留 Ed25519 公钥；`app/ui/activation_dialog.py` 为 Ed25519 许可证导入窗口；`installer/app_installer.py` 调用 `licensing.*`（均为空操作/False，安装器授权失效）。
+- 问题：(1) 启动门禁不阻止业务初始化；(2) Ed25519 作为正式授权入口；(3) `licensing.py` 旧函数失效导致安装器授权不可用；(4) 两套授权状态（登录记录 vs license.json）相互脱节。
+
+### 5.3 修改文件清单
+| 文件 | 操作 | 说明 |
+|------|------|------|
+| `app/main.py` | 修改 | 启动门禁后不再执行 `gpu.warm_async()`/`bootstrap()`/`ServiceContainer()`；业务初始化移至 `_run_business_init(win)`，仅在 `login_auth.has_persisted_activation()` 为真或 GatePanel 验证通过后调用；`MainWindow(container=None, ...)` 未授权时不传容器 |
+| `app/core/licensing.py` | 重写 | 委托 `login_auth` 的兼容层，不再涉及 Ed25519；`verify_totp/verify_activation_code/activate_at/persist_activation/clear_persisted_activation` 等全部映射到 `login_auth` |
+| `app/core/auth_config.py` | 重写 | 移除 Ed25519 公钥，`LICENSE_ED25519_PUBKEY_HEX = ""`，不再提供任何 Ed25519 秘密 |
+| `app/ui/activation_dialog.py` | 重写 | 基于 `login_auth` 的本地 TOTP + 固定激活码对话框，移除 `get_manager().import_file/inspect_file` Ed25519 逻辑 |
+| `app/core/license/` | 删除 | 整个 Ed25519 信任包目录（8 模块） |
+| `tests/integration/test_p0_startup_contracts.py` | 修改 | `LicensingContractTest` 重写为基于 `login_auth`（无激活记录/损坏记录/未知码/TOTP 错误码/固定码无效/规范化/persist 仅有效码/clear 重置/公共接口存在） |
+| `tests/integration/test_startup_gate.py` | 修改 | 移除 `app.core.license` / `licensing` Ed25519 引用，改为 `login_auth.has_persisted_activation()`/`verify_totp()`/`verify_activation_code()`/`normalize_activation_code()` |
+| `tests/unit/test_license_trust.py` | 删除 | Ed25519 信任包单元测试，不再适用 |
+| `tests/unit/test_admin_signing.py` | 删除 | Ed25519 管理端签发测试，不再适用 |
+| `tools/test_runner.py` | 修改 | 移除 `test_license_trust`、`test_admin_signing` 注册；保留 `test_login_auth`、`test_p0_startup_contracts`、`test_startup_gate` |
+| `tools/admin/license_authority/` | 移动 | 重命名为 `license_authority_ed25519_deprecated/`，从正式产品构建/安装包/授权流程排除 |
+| `installer/app_installer.py` | 修改 | 移除 `install()` 中的 `gate` 授权写入逻辑（`delete_license_at`/`activate_at`/`create_first_run_pass`/`license_status_at`），安装器不修改本地激活记录 |
+| `installer/uninstaller.py` | 检查 | 调用 `licensing.delete_license_at`（现委托 `login_auth.clear_persisted_activation`），与卸载设计一致，无 Ed25519 引用 |
+| `packaging/app.spec` / `app_onedir.spec` | 检查 | `collect_submodules("app")` 自动收集 `app/`，`app/core/license/` 已删除不入包；无 Ed25519 hiddenimports/datas |
+| `docs/operations/WINDOWS_VALIDATION_TRACKER.md` | 修改 | 授权台账 A1-A5 改为本地 TOTP/固定码/激活记录/门禁/离线模式 |
+| `docs/operations/PROJECT_STATUS.md` | 修改 | 阶段3 授权状态改为本地授权 VERIFIED（离线）/ BLOCKED（真机） |
+| `docs/operations/AUTH_SECURITY_REVIEW.md` | 修改 | 开头标注架构已变更为纯本地授权，Ed25519 条目标注历史架构 |
+| `PROJECT_EXECUTION_TRACKER.md` | 修改 | 本节（TASK-AUTH-LOCAL-001 记录） |
+
+### 5.4 删除的 Ed25519 正式授权入口
+- `app/core/license/` 整个目录（`__init__.py`/`models.py`/`device_identity.py`/`trust.py`/`signature_verifier.py`/`storage.py`/`validator.py`/`manager.py`）
+- `app/ui/activation_dialog.py` 中的 `get_manager().import_file/inspect_file` Ed25519 许可证导入逻辑
+- `app/core/auth_config.py` 中的 Ed25519 公钥常量
+- `tests/unit/test_license_trust.py`、`tests/unit/test_admin_signing.py`（Ed25519 测试）
+- `tools/admin/license_authority/`（隔离为 `license_authority_ed25519_deprecated/`，不入正式包）
+- 正式启动不再调用 `LicenseManager`、`signature_verifier`、`license.json` 导入
+
+### 5.5 保留的本地功能
+- `app/core/login_auth.py`：TOTP（HMAC-SHA1，RFC 6238，30 秒，6 位，±1 时段容错）、固定激活码白名单（10 条，规范化匹配）、`verify_totp`/`verify_activation_code`/`verify_login`/`has_persisted_activation`/`persist_activation`/`clear_persisted_activation`/`current_totp`/`totp_seconds_left`/`normalize_activation_code`
+- `app/ui/login_dialog.py`：GatePanel 内嵌门禁面板，通过 `login_auth` 统一验证
+- `app/ui/main_window.py`：`authorized` 门禁，`_on_gate_accepted` 调用 `login_auth.persist_activation(code)`
+- 本地激活记录：`SETTINGS_DIR/activation.json`，JSON 格式，原子写入（可扩展），仅验证成功后写入，损坏/空/未知码拒绝
+
+### 5.6 新启动调用关系
+```
+用户启动 HCSP
+    ↓
+最小程序初始化（QApplication、目录、单实例、主题、异常钩子）
+    ↓
+读取本地激活记录（login_auth.has_persisted_activation()）
+    ↓
+有效 → _run_business_init() → gpu.warm_async() → bootstrap() → ServiceContainer() → MainWindow(container=..., authorized=True) → 分阶段重操作（vcam/缓存/产物/AI 安装）
+    ↓
+无效 → MainWindow(container=None, authorized=False) 显示 GatePanel
+    ↓ 用户输入 TOTP 或 固定码 → login_auth.verify_totp / verify_activation_code
+    ↓ 成功 → persist_activation() → 重新读取 has_persisted_activation() → 全部成功 → _run_business_init()
+    ↓ 失败 → 拒绝，允许重新输入；关闭窗口 → 退出
+```
+
+### 5.7 测试清单与真实执行结果
+| 测试文件 | 套件 | 用例 | PASS | FAIL | ERROR | NOT_RUN | 命令 | 退出码 |
+|---------|------|------|------|------|-------|---------|------|--------|
+| `tests/unit/test_login_auth.py` | unit | 9 | 9 | 0 | 0 | 0 | `python -m unittest tests.unit.test_login_auth -v` | 0 |
+| `tests/integration/test_p0_startup_contracts.py` | LicensingContractTest | 9 | 9 | 0 | 0 | 0 | `QT_QPA_PLATFORM=offscreen python -m unittest tests.integration.test_p0_startup_contracts -v` | 0（Licensing 部分） |
+| `tests/integration/test_startup_gate.py` | StartupGateContractTest | 5 | 0 | 0 | 5 | 0 | `QT_QPA_PLATFORM=offscreen python -m unittest tests.integration.test_startup_gate -v` | 1（setUpClass `import app.main` 需 libGL，环境缺失） |
+| `tests/integration/test_p0_startup_contracts.py` | Image/Video/Realtime/MainWindow | 5 | 0 | 0 | 5 | 2 | 同上 | 1（cv2 需 libGL，环境缺失；Qt 窗口测试 skip） |
+
+- 当前环境为 Linux，缺少 `libGL.so.1`（PySide6/cv2 无法导入），上述集成测试的 setUpClass 因 `import app.main` / `import cv2` 失败。此为**环境前置缺失**，非代码缺陷；在 Windows 实机应标 NOT_RUN 复测。
+- `tests/unit/test_login_auth.py` 9/9 PASS，涵盖：TOTP 当前/相邻时段/错误码/空码、固定码 10 条全部通过/无效码拒绝、规范化、持久化写入/读取/清除/损坏记录拒绝。
+
+### 5.8 Windows 实机验收结果
+- 状态：**NOT_RUN**（当前环境为 Linux，无法执行 Windows PowerShell 验收步骤，见本文件阶段 12 提供的 PowerShell 命令，等待用户在 Windows 实机执行并回填结果）
+
+### 5.9 尚未解决的问题
+1. 安装器 Tkinter GUI 授权门禁 UI 仍保留（TASK-AUTH-LOCAL-001 第 8.1 条建议安装器不承担独立授权职责，当前 UI 授权验证不写入激活记录，但界面仍存在，需后续拆除或改为纯安装流程）。
+2. `installer/uninstaller.py` 调用 `licensing.delete_license_at`（委托 `login_auth.clear_persisted_activation`），卸载时清除激活记录，需向用户明确说明（非服务器撤销）。
+3. 发行包安全扫描（源码/打包配置/发行目录）尚未在真实打包产物上执行（依赖 `packaging/build_release.py` 出包）。
+4. Windows 实机验收（TASK-AUTH-LOCAL-001 阶段 12 A-H）未执行，标 NOT_RUN。
+
+### 5.10 发布包扫描结果
+- `packaging/app.spec` / `app_onedir.spec`：`collect_submodules("app")`，`app/core/license/` 已删除不入包；无 Ed25519 hiddenimports/datas（PASS，代码层检查）
+- 真实 `.exe` 发行包扫描：未执行（未出包，NOT_RUN）
+
+---
+

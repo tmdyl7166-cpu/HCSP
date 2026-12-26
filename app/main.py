@@ -35,18 +35,6 @@ except Exception as exc:
 
 _SINGLE_INSTANCE_KEY = "NightSpiritAIFaceStudio.App.1"
 _single_instance_server: QLocalServer | None = None
-# `--shot` 是自动化截图旁路。源码运行始终允许；打包发布版必须显式设置
-# 该环境变量才生效，避免普通用户仅凭一个参数就绕过授权窗口。
-SHOT_ENV = "HCSP_ALLOW_UNLICENSED_SHOT"
-
-
-def shot_mode_enabled(argv: list[str] | None = None) -> bool:
-    args = sys.argv if argv is None else argv
-    if "--shot" not in args:
-        return False
-    if not getattr(sys, "frozen", False):
-        return True
-    return os.environ.get(SHOT_ENV, "").strip() == "1"
 
 
 def _activate_main_window() -> bool:
@@ -159,7 +147,7 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("NightSpirit Studio")
     # 主程序单实例：重复启动只唤醒已运行窗口，避免安装器/快捷方式重复点开多个程序。
-    if "--shot" not in sys.argv and not _acquire_single_instance():
+    if not _acquire_single_instance():
         log("检测到主程序已运行，已聚焦现有窗口并退出本次启动。")
         return 0
     icon_path = resource_path("icon.png")
@@ -169,38 +157,15 @@ def main() -> int:
     install_excepthook(app)
     log(f"启动 {APP_NAME} v{APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform}")
 
-    # --- 启动门禁（唯一）：内嵌主窗口的本地动态码 / 固定激活码 ---
-    shot_mode = shot_mode_enabled()
+    # --- 启动门禁（唯一）：独立本地授权对话框，未授权不创建业务窗口 ---
     from app.core import login_auth
-    persisted = shot_mode or login_auth.has_persisted_activation()
+    persisted = login_auth.has_persisted_activation()
     if persisted:
         log("本机已有有效固定激活记录，跳过启动门禁。")
     else:
         log("启动门禁：等待固定激活码或动态码验证。")
 
-    # 显卡探测放后台线程预热，界面用 gpu.snapshot() 非阻塞读取。
-    try:
-        from app.core import gpu
-        gpu.warm_async()
-    except Exception as exc:
-        log(f"显卡信息预热失败：{exc}")
-
-    # 引导与服务容器：主窗口内嵌门禁解锁后才进入业务界面。
-    from app.application.bootstrap import bootstrap
-    from app.application.service_container import ServiceContainer
-    bootstrap_result = bootstrap()
-    log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
-    for err in bootstrap_result["errors"]:
-        log(f"  - {err}")
-    container = ServiceContainer()
-    log("服务容器就绪。")
-
-    if "--shot" in sys.argv and not shot_mode:
-        log(f"忽略 --shot：打包版需设置 {SHOT_ENV}=1 才允许未授权截图旁路。")
-
-    from app.ui.main_window import MainWindow
-
-    def _schedule_deferred_stages(win) -> None:
+    def _schedule_deferred_stages(win, container) -> None:
         # 解锁后分阶段执行重操作（窗口已可见，首屏不再假死）
         def _stage_vendor_assets() -> None:
             try:
@@ -306,33 +271,53 @@ def main() -> int:
 
         QTimer.singleShot(12000, _stage_ai_auto_install)
 
-    win = MainWindow(container=container, authorized=persisted,
-                     on_unlock=lambda: _schedule_deferred_stages(win))
+    def _run_business_init(win) -> None:
+        """授权通过后执行业务初始化：GPU 预热、引导、服务容器、分阶段重操作。
 
-    shot = None
-    for i, a in enumerate(sys.argv):
-        if a == "--shot" and i + 1 < len(sys.argv):
-            shot = sys.argv[i + 1]
-        if a == "--nav" and i + 1 < len(sys.argv):
-            QTimer.singleShot(600, lambda key=sys.argv[i + 1]: win.navigate(key))
-    if "--size" in sys.argv:
+        仅在启动门禁通过（持久化激活或本次 TOTP/固定码验证通过）后调用，
+        确保未授权时不会创建 ServiceContainer、MainWindow 业务组件、
+        GPU warmup 或 AI 模型安装。
+        """
+        # 显卡探测放后台线程预热，界面用 gpu.snapshot() 非阻塞读取。
         try:
-            idx = sys.argv.index("--size")
-            w, h = sys.argv[idx + 1].lower().split("x")
-            QTimer.singleShot(0, lambda w=int(w), h=int(h): win.resize(w, h))
+            from app.core import gpu
+            gpu.warm_async()
         except Exception as exc:
-            note_swallowed('app/main.py:206 main', exc)
+            log(f"显卡信息预热失败：{exc}")
 
-    win.show()
+        # 引导与服务容器：仅在授权通过后初始化业务服务。
+        from app.application.bootstrap import bootstrap
+        from app.application.service_container import ServiceContainer
+        bootstrap_result = bootstrap()
+        log(f"启动引导结果：目录={bootstrap_result['dirs_ok']}, 设置={bootstrap_result['settings_ok']}, 服务={bootstrap_result['services_ok']}")
+        for err in bootstrap_result["errors"]:
+            log(f"  - {err}")
+        container = ServiceContainer()
+        log("服务容器就绪。")
+
+        from app.ui.main_window import MainWindow
+        win = MainWindow(container=container, authorized=True)
+        win.show()
+
+        # 解锁后分阶段执行重操作
+        _schedule_deferred_stages(win, container)
+
+    # 授权通过后进入业务初始化；未授权时不创建 MainWindow、ServiceContainer、
+    # bootstrap、GPU warmup 或任何后台业务服务。
     if persisted:
-        _schedule_deferred_stages(win)
-
-    if shot:
-        def grab() -> None:
-            win.grab().save(shot)
-            print(f"screenshot saved: {shot}")
-            app.quit()
-        QTimer.singleShot(2200, grab)
+        _run_business_init()
+    else:
+        from app.ui.activation_dialog import ActivationDialog
+        dlg = ActivationDialog()
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            log("用户取消启动门禁，退出程序。")
+            return 0
+        # 验证通过后重新读取激活记录，确认有效后再进入业务初始化
+        if not login_auth.has_persisted_activation():
+            log("授权验证通过但激活记录未生效，拒绝启动。")
+            return 0
+        log("启动门禁通过，进入业务初始化。")
+        _run_business_init()
 
     try:
         return app.exec()
@@ -345,15 +330,15 @@ def main() -> int:
             llama_cpp_client.shutdown()
         except Exception as exc:
             note_swallowed("app/main.py:main.shutdown_ai_service", exc)
-        # 关闭服务容器并释放资源
-        if container is not None:
+        # 关闭服务容器并释放资源（若已创建）
+        if 'container' in locals() and container is not None:
             try:
                 container.shutdown()
             except Exception as exc:
                 note_swallowed("app/main.py:main.container_shutdown", exc)
         # 清理中间产物（单次）
         try:
-            if settings.get("artifacts_clean_on_exit", True) and not shot_mode:
+            if settings.get("artifacts_clean_on_exit", True):
                 from app.core import cache
                 cache.clean_artifacts(days=0)
         except Exception as exc:

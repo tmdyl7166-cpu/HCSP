@@ -1,12 +1,16 @@
-"""启动授权隔离契约测试（TASK-LICENSE-001 / LIC-007）。
+"""启动授权隔离契约测试（TASK-AUTH-LOCAL-001 / TASK-AUTH-LOCAL-002）。
 
 约束：
-- 导入 ``app.main`` 时不得在模块顶层绑定 MainWindow / bootstrap / ServiceContainer，
-  业务类与服务必须延后到授权通过后的 ``main()`` 内部导入；
-- 未授权（空许可证目录）时新信任包必须返回 False，且 HMAC/固定码/裸签被拒绝；
+- 未授权（无本地激活记录）时 login_auth.has_persisted_activation() 必须返回 False，
+  且 TOTP / 固定激活码错误码均被拒绝；
+- 导入 app.main 时不得在模块顶层绑定 MainWindow / bootstrap / ServiceContainer，
+  业务类与服务必须延后到授权通过后的 main() 内部导入；
+- 正式版不得存在 --shot / HCSP_ALLOW_UNLICENSED_SHOT 授权旁路；
 - 这些断言防止“授权前就实例化业务容器 / 主窗口”的回退。
 
 说明：本用例不启动 Qt 事件循环、不弹模态窗口；只校验导入期副作用与门禁契约。
+当 Qt/PySide6 或 OpenCV 缺失（如 Linux 无 libGL）时，与图形相关的导入期检查会
+如实标记为 SKIP，不伪造通过；pure-Python 的授权逻辑断言始终执行。
 """
 from __future__ import annotations
 
@@ -27,12 +31,21 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 class StartupGateContractTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        import app.main as main_module
-        cls.main_module = main_module
-        cls.source = inspect.getsource(main_module)
+        cls.main_module = None
+        cls.source = ""
+        cls._import_error = ""
+        try:
+            import app.main as main_module
+            cls.main_module = main_module
+            cls.source = inspect.getsource(main_module)
+        except ImportError as exc:
+            # Qt/cv2 等图形依赖缺失，导入期检查无法执行，如实标记
+            cls._import_error = str(exc)
 
     def test_business_classes_not_bound_at_import(self) -> None:
         """导入期不得把业务主窗口 / 引导 / 容器绑定为模块属性。"""
+        if self.main_module is None:
+            self.skipTest(f"app.main 导入失败（图形依赖缺失）：{self._import_error}")
         for name in ("MainWindow", "ServiceContainer", "bootstrap"):
             self.assertFalse(
                 hasattr(self.main_module, name),
@@ -40,6 +53,8 @@ class StartupGateContractTest(unittest.TestCase):
 
     def test_no_top_level_business_imports(self) -> None:
         """源码顶层不得直接导入主窗口、引导与服务容器（必须在 main() 内延迟导入）。"""
+        if self.main_module is None:
+            self.skipTest(f"app.main 导入失败（图形依赖缺失）：{self._import_error}")
         top_level = [
             line for line in self.source.splitlines()
             if line and not line[0].isspace() and not line.startswith("#")
@@ -50,35 +65,37 @@ class StartupGateContractTest(unittest.TestCase):
         self.assertNotIn("from app.application.service_container import ServiceContainer",
                          joined)
 
-    def test_unauthorized_manager_status_false(self) -> None:
-        from app.core.license import get_manager
-
+    def test_unauthorized_has_persisted_activation_false(self) -> None:
+        """无本地激活记录时，has_persisted_activation() 必须返回 False。"""
+        from app.core import login_auth
         with tempfile.TemporaryDirectory() as tmp:
-            os.environ["HCSP_LICENSE_FILE"] = str(Path(tmp) / "license.json")
+            os.environ["HCSP_ACTIVATION_FILE"] = str(Path(tmp) / "activation.json")
             try:
-                ok, reason, info = get_manager().status()
+                self.assertFalse(login_auth.has_persisted_activation())
             finally:
-                os.environ.pop("HCSP_LICENSE_FILE", None)
-        self.assertFalse(ok)
-        self.assertIsInstance(reason, str)
-        self.assertIsNone(info)
+                os.environ.pop("HCSP_ACTIVATION_FILE", None)
 
-    def test_legacy_shell_refuses_old_trust_paths(self) -> None:
-        """兼容外壳不再内嵌旧秘密：TOTP/固定码/会话/通行证一律不通过。"""
-        from app.core import licensing
-
-        self.assertFalse(licensing.verify_totp("000000"))
-        self.assertFalse(licensing.verify_activation_code("ABCDEF"))
-        self.assertEqual(licensing.normalize_activation_code(""), "")
-        self.assertFalse(licensing.session_verified())
-        self.assertFalse(licensing.consume_first_run_pass())
-        ok, _ = licensing.activate_at(None, "x")
-        self.assertFalse(ok)
-        ok, _ = licensing.create_first_run_pass(None)
-        self.assertFalse(ok)
+    def test_totp_and_activation_code_reject_invalid(self) -> None:
+        """错误 TOTP / 固定激活码一律拒绝，不得默认放行。"""
+        from app.core import login_auth
+        self.assertFalse(login_auth.verify_totp("000000"))
+        self.assertFalse(login_auth.verify_activation_code("ABCDEF"))
+        self.assertEqual(login_auth.normalize_activation_code(""), "")
 
     def test_main_entry_exists(self) -> None:
+        """main() 入口必须存在并可调用。"""
+        if self.main_module is None:
+            self.skipTest(f"app.main 导入失败（图形依赖缺失）：{self._import_error}")
         self.assertTrue(callable(getattr(self.main_module, "main", None)))
+
+    def test_no_shot_bypass_in_release(self) -> None:
+        """正式版不得通过 --shot 或 HCSP_ALLOW_UNLICENSED_SHOT 绕过授权。"""
+        if self.main_module is None:
+            self.skipTest(f"app.main 导入失败（图形依赖缺失）：{self._import_error}")
+        self.assertFalse(hasattr(self.main_module, "shot_mode_enabled"),
+                         "shot_mode_enabled 不得存在（已移除授权旁路）")
+        self.assertFalse(hasattr(self.main_module, "SHOT_ENV"),
+                         "SHOT_ENV 不得存在（已移除环境变量旁路）")
 
 
 if __name__ == "__main__":

@@ -47,7 +47,7 @@
 | --- | --- | --- | --- |
 | 阶段1 基线 | 基线扫描、现有测试盘点 | VERIFIED | `validation/evidence/stage1_baseline_2026-12-24/` |
 | 阶段2 模型验收 | 随包模型存在性、体积、哈希、可加载 | VERIFIED（离线） | `stage2_model_acceptance_2026-12-24/` |
-| 阶段3 授权 | 新 Ed25519 许可证生命周期/导入/验签/启动隔离；旧 TOTP/固定码/本地签发/会话旁路已下线拒绝 | TESTING（离线单测/契约）；真机弹窗/授权后完整启动/离线重启/二机绑定/发行包秘密扫描 BLOCKED | 新包 `app/core/license/`；旧 `stage3_authorization` 探针为历史快照；明细见 `PROJECT_EXECUTION_TRACKER.md` §4.2/批次1–4 |
+| 阶段3 授权 | 本地 TOTP 动态码 + 固定激活码白名单 + 本地激活记录（正式授权，纯离线）；Ed25519 许可证已从正式启动链路摘除 | VERIFIED（离线单测/契约，9/9 PASS）；真机弹窗/授权后完整启动/离线重启/二机绑定/发行包秘密扫描 BLOCKED（等待 Windows 实机） | `app/core/login_auth.py`；`app/main.py` 启动门禁仅在授权通过后初始化业务；`app/core/license/` 已删除；明细见 `PROJECT_EXECUTION_TRACKER.md` TASK-AUTH-LOCAL-001 |
 | 阶段4 图片合成 | 检测→换脸→融合→修复→导出，多人/仅最大脸 | VERIFIED（离线真实模型） | `stage4_image_synthesis_2026-12-24/` |
 | 阶段5 视频合成 | 小样视频逐帧合成、产物登记 | VERIFIED（离线小样）；长视频/音画同步待补 | `stage5_video_synthesis_2026-12-24/` |
 | 阶段6 实时/虚拟摄像头 | 服务层方法、DLL/哈希、共享内存生命周期 | 服务层 VERIFIED；物理摄像头/OBS/浏览器识别 BLOCKED | `stage6_realtime_vcam_2026-12-24/` |
