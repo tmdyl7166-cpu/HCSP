@@ -109,16 +109,35 @@ class PersistedActivationTest(unittest.TestCase):
         self.assertEqual(data["code"], login_auth.normalize_activation_code(FIXED_CODE))
         self.assertEqual(data["method"], "fixed")
 
-    def test_totp_activation_persists_after_successful_verification(self) -> None:
+    def test_totp_does_not_persist(self) -> None:
+        """动态码仅本次会话有效：校验通过也不写激活记录，重启不认。"""
         at = 1735084800.0
         with patch.object(time, "time", return_value=at):
             code = login_auth.current_totp()
             self.assertTrue(login_auth.verify_totp(code))
-            self.assertTrue(login_auth.persist_activation(code))
+            self.assertFalse(login_auth.persist_activation(code))
+        self.assertFalse(login_auth.has_persisted_activation())
+        self.assertFalse(Path(os.environ["HCSP_ACTIVATION_FILE"]).exists())
+
+    def test_device_mismatch_rejected(self) -> None:
+        """固定码记录绑定了其他设备指纹时，本机视为未激活。"""
+        login_auth.persist_activation(FIXED_CODE)
         self.assertTrue(login_auth.has_persisted_activation())
-        data = json.loads(Path(os.environ["HCSP_ACTIVATION_FILE"]).read_text("utf-8"))
-        self.assertEqual(data["method"], "totp")
-        self.assertTrue(data["activated"])
+        path = Path(os.environ["HCSP_ACTIVATION_FILE"])
+        data = json.loads(path.read_text("utf-8"))
+        data["device"] = "0" * 64  # 伪造其他设备指纹
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        self.assertFalse(login_auth.has_persisted_activation())
+
+    def test_totp_tolerance_two_periods(self) -> None:
+        """容差 ±60 秒：前后各两个时段可过，第三个时段拒绝。"""
+        at = 1735084800.0
+        code = _expected_totp(at)
+        for delta in (-2 * 30, -30, 0, 30, 2 * 30):
+            with patch.object(time, "time", return_value=at + delta):
+                self.assertTrue(login_auth.verify_totp(code), f"delta={delta}")
+        with patch.object(time, "time", return_value=at + 3 * 30):
+            self.assertFalse(login_auth.verify_totp(code))
 
     def test_clear_activation_resets(self) -> None:
         login_auth.persist_activation(FIXED_CODE)

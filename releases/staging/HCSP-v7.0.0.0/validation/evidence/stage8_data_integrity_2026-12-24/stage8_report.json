@@ -1,0 +1,272 @@
+{
+  "stage": "stage8_data_integrity",
+  "env": {
+    "HCSP_HOME": "C:\\Users\\Y\\AppData\\Local\\Temp\\hcsp_s8_j06whjks",
+    "python": "3.12.10",
+    "cv2": "4.14.0"
+  },
+  "items": [
+    {
+      "item": "清单 8 个状态词全部映射到统一状态",
+      "status": "PASS",
+      "detail": {
+        "normalize": {
+          "pending": "排队中",
+          "queued": "排队中",
+          "running": "处理中",
+          "paused": "已暂停",
+          "completed": "已完成",
+          "failed": "失败",
+          "cancelled": "已取消",
+          "interrupted": "已中断"
+        },
+        "canonical_all": [
+          "排队中",
+          "处理中",
+          "已暂停",
+          "重试中",
+          "已完成",
+          "失败",
+          "已取消",
+          "已中断"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "终态/可重试/可取消集合自洽",
+      "status": "PASS",
+      "detail": {
+        "terminal": [
+          "已完成",
+          "失败",
+          "已取消",
+          "已中断"
+        ],
+        "retryable": [
+          "失败",
+          "已取消",
+          "已中断"
+        ],
+        "cancellable": [
+          "排队中",
+          "已暂停",
+          "处理中",
+          "重试中"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "既有中文状态取值兼容",
+      "status": "PASS",
+      "detail": {
+        "resolved": [
+          "排队中",
+          "处理中",
+          "已暂停",
+          "已完成",
+          "失败",
+          "已取消",
+          "已中断"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "设置保存后重载恢复",
+      "status": "PASS",
+      "detail": {
+        "device": "cpu",
+        "output_dir": "Outputs/Stage8",
+        "threads": 4
+      },
+      "note": ""
+    },
+    {
+      "item": "主配置损坏后从 .bak 恢复",
+      "status": "PASS",
+      "detail": {
+        "restored_output_dir": "Outputs/Stage8",
+        "note": ".bak 为写前备份，恢复到上一份完好版本"
+      },
+      "note": ""
+    },
+    {
+      "item": "配置缺失时回落默认值",
+      "status": "PASS",
+      "detail": {
+        "device": "auto"
+      },
+      "note": ""
+    },
+    {
+      "item": "旧配置缺项补齐默认值且保留已存值",
+      "status": "PASS",
+      "detail": {
+        "device": "cuda",
+        "keep_alive": "10m",
+        "new_key_present": true
+      },
+      "note": ""
+    },
+    {
+      "item": "项目保存后重载：素材/人物/场景一致",
+      "status": "PASS",
+      "detail": {
+        "id": "prj_c9937fb3",
+        "sources": 1,
+        "targets": 1,
+        "target_persons": 2,
+        "scenes": 2,
+        "active": "scene_18f72ab1"
+      },
+      "note": ""
+    },
+    {
+      "item": "场景参数与人物选择重载一致",
+      "status": "PASS",
+      "detail": {
+        "selected": [
+          1,
+          2
+        ],
+        "color_match": true
+      },
+      "note": ""
+    },
+    {
+      "item": "项目文件损坏从备份恢复",
+      "status": "PASS",
+      "detail": {
+        "restored_id": "prj_c9937fb3"
+      },
+      "note": ""
+    },
+    {
+      "item": "项目备份可生成",
+      "status": "PASS",
+      "detail": {
+        "backup": "C:\\Users\\Y\\AppData\\Local\\Temp\\hcsp_s8_j06whjks\\Backups\\stage8\\阶段8验收_20261224_20261224_060026"
+      },
+      "note": ""
+    },
+    {
+      "item": "核心层成果类型分类与媒体探测",
+      "status": "PASS",
+      "detail": {
+        "types": {
+          "result_a.jpg": "image",
+          "result_b.mp4": "video"
+        },
+        "image": {
+          "kind": "image",
+          "path": "C:\\Users\\Y\\AppData\\Local\\Temp\\hcsp_s8_j06whjks\\Outputs\\stage8\\result_a.jpg",
+          "width": 64,
+          "height": 64,
+          "fps": 0.0,
+          "frames": 1,
+          "duration": 0.0
+        },
+        "video": {
+          "kind": "video",
+          "path": "C:\\Users\\Y\\AppData\\Local\\Temp\\hcsp_s8_j06whjks\\Outputs\\stage8\\result_b.mp4",
+          "width": 64,
+          "height": 64,
+          "fps": 10.0,
+          "frames": 6,
+          "duration": 0.6
+        }
+      },
+      "note": ""
+    },
+    {
+      "item": "成果包装服务登记/清单（含类型适配）",
+      "status": "PASS",
+      "detail": {
+        "registered": true,
+        "index": 1,
+        "listing_count": 3,
+        "preview": {
+          "exists": true,
+          "name": "result_a.jpg",
+          "size": 694,
+          "decodable": true,
+          "media_info": {
+            "kind": "image",
+            "path": "C:\\Users\\Y\\AppData\\Local\\Temp\\hcsp_s8_j06whjks\\Outputs\\stage8\\result_a.jpg",
+            "width": 64,
+            "height": 64,
+            "fps": 0.0,
+            "frames": 1,
+            "duration": 0.0
+          }
+        }
+      },
+      "note": ""
+    },
+    {
+      "item": "删除成果需要确认（未确认不删）",
+      "status": "PASS",
+      "detail": {},
+      "note": ""
+    },
+    {
+      "item": "确认后删除成果文件",
+      "status": "PASS",
+      "detail": {},
+      "note": ""
+    },
+    {
+      "item": "删除成果不影响源素材",
+      "status": "PASS",
+      "detail": {
+        "source_kept": true
+      },
+      "note": ""
+    },
+    {
+      "item": "链路日志按阶段可追溯",
+      "status": "PASS",
+      "detail": {
+        "stages": [
+          "task_started",
+          "synthesis_started",
+          "output_image_decoded",
+          "finished"
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "日志错误信息脱敏",
+      "status": "PASS",
+      "detail": {
+        "error": "key=sk-*** 密码=secret"
+      },
+      "note": ""
+    }
+  ],
+  "not_run": [
+    {
+      "item": "软件重启后项目/设置恢复（真实进程退出重启）",
+      "reason": "探针以重新构造实例从磁盘读取模拟；真实进程重启由安装包复测"
+    },
+    {
+      "item": "成果图片/视频在界面显示、视频首帧缩略图渲染、详情查看",
+      "reason": "属 GUI 交互，offscreen 无法肉眼核对；底层 probe 解码已验"
+    },
+    {
+      "item": "系统文件管理器定位、删除确认弹窗、人工确认流程",
+      "reason": "open_containing_folder 调 explorer，删除确认在 UI 层；代码层 confirm 闸门已验"
+    },
+    {
+      "item": "任务中心进度条实时刷新、错误文案展示、暂停/取消按钮联动",
+      "reason": "调度器状态与历史由既有集成测试覆盖；界面联动需 GUI 复测"
+    },
+    {
+      "item": "多任务串行排队、长任务进度推进",
+      "reason": "由 test_workbench_flow / 调度器集成测试覆盖"
+    }
+  ]
+}

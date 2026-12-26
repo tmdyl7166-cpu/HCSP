@@ -1,0 +1,26 @@
+{
+  "ts": "2026-12-24 01:03:17",
+  "note": "ImageService.swap_ready 为内存补桩，源码未改",
+  "ui": {
+    "started": false,
+    "error": "Traceback (most recent call last):\n  File \"D:\\A\\HCSP\\tools\\verification\\manual\\landing_probe_stage4b.py\", line 52, in main\n    win = MainWindow()\n          ^^^^^^^^^^^^\n  File \"D:\\A\\HCSP\\app\\ui\\main_window.py\", line 174, in __init__\n    self._refresh_license_bar()\n  File \"D:\\A\\HCSP\\app\\ui\\main_window.py\", line 577, in _refresh_license_bar\n    ok, _msg = licensing.license_status()\n               ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\A\\HCSP\\app\\core\\licensing.py\", line 170, in license_status\n    import settings as settings_module\nModuleNotFoundError: No module named 'settings'\n"
+  },
+  "scheduler": {
+    "job_id": "job_b45e98",
+    "state": "处理中",
+    "error": ""
+  },
+  "project": {
+    "created": true,
+    "save": true,
+    "root": "D:\\A\\HCSP\\Projects\\落地探针项目_20261224",
+    "reload": true,
+    "reload_name": "落地探针项目",
+    "reload_id_match": true
+  },
+  "settings": {
+    "file": "D:\\A\\HCSP\\Settings\\app.json",
+    "written_to_disk": false,
+    "size": 4398
+  }
+}

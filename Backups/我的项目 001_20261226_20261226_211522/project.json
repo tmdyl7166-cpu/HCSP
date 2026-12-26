@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "id": "prj_a878d873",
+  "name": "我的项目 001",
+  "created": "2026-12-26 20:41:08",
+  "updated": "2026-12-26 21:14:57",
+  "active_scene": "scene_1ba53b95",
+  "version": 1,
+  "meta": {},
+  "sources": [
+    {
+      "id": "src_bec62366",
+      "name": "photo_2024-12-18_05-05-45.jpg",
+      "path": "D:\\A\\HCSP\\Projects\\我的项目 001_20261226\\sources\\src_bec62366\\photo_2024-12-18_05-05-45.jpg",
+      "thumb": "D:\\A\\HCSP\\Projects\\我的项目 001_20261226\\thumbnails\\src_bec62366.jpg",
+      "faces": [
+        {
+          "index": 1,
+          "bbox": [
+            168,
+            97,
+            101,
+            145
+          ],
+          "score": 0.939,
+          "area": 14645,
+          "thumb": "D:\\A\\HCSP\\Projects\\我的项目 001_20261226\\sources\\src_bec62366\\source_face_01.jpg",
+          "portrait": "D:\\A\\HCSP\\Projects\\我的项目 001_20261226\\sources\\src_bec62366\\source_headshot_01.jpg"
+        }
+      ],
+      "headshot": "D:\\A\\HCSP\\Projects\\我的项目 001_20261226\\sources\\src_bec62366\\source_headshot_01.jpg",
+      "face_box": [
+        168,
+        97,
+        101,
+        145
+      ],
+      "width": 473,
+      "height": 553,
+      "created": "2026-12-26 20:42:01"
+    }
+  ],
+  "targets": []
+}

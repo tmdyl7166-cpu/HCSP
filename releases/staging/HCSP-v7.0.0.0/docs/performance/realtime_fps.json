@@ -1,0 +1,63 @@
+{
+  "created": "2026-12-12T18:53:02",
+  "device": "CPU",
+  "backend": "inswapper",
+  "frame_source": "D:\\HC\\HCSP\\assets\\demo\\target_group.jpg",
+  "frames_per_side": 20,
+  "results": [
+    {
+      "max_side": 480,
+      "frames_requested": 20,
+      "frames_processed": 20,
+      "warmup_frames": 10,
+      "faces_per_frame": 1.0,
+      "total_s": 35.038,
+      "fps_processed": 0.571,
+      "fps_submit": 0.571,
+      "error": "",
+      "p50_ms": 1523.51,
+      "p95_ms": 2920.82,
+      "p99_ms": 4179.0,
+      "max_ms": 4493.55,
+      "mean_ms": 1739.27,
+      "wait_p50_ms": 1544.3,
+      "wait_p95_ms": 2939.49
+    },
+    {
+      "max_side": 720,
+      "frames_requested": 20,
+      "frames_processed": 20,
+      "warmup_frames": 10,
+      "faces_per_frame": 1.0,
+      "total_s": 31.089,
+      "fps_processed": 0.643,
+      "fps_submit": 0.643,
+      "error": "",
+      "p50_ms": 1362.68,
+      "p95_ms": 2154.55,
+      "p99_ms": 2439.66,
+      "max_ms": 2510.94,
+      "mean_ms": 1542.22,
+      "wait_p50_ms": 1372.77,
+      "wait_p95_ms": 2226.79
+    },
+    {
+      "max_side": 1080,
+      "frames_requested": 20,
+      "frames_processed": 20,
+      "warmup_frames": 10,
+      "faces_per_frame": 1.0,
+      "total_s": 99.929,
+      "fps_processed": 0.2,
+      "fps_submit": 0.2,
+      "error": "",
+      "p50_ms": 2642.99,
+      "p95_ms": 11276.14,
+      "p99_ms": 30346.05,
+      "max_ms": 35113.53,
+      "mean_ms": 4973.01,
+      "wait_p50_ms": 2657.68,
+      "wait_p95_ms": 11335.35
+    }
+  ]
+}

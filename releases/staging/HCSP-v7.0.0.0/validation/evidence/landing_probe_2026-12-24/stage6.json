@@ -1,0 +1,129 @@
+{
+  "ts": "2026-12-24 01:05:46",
+  "planner": {
+    "ok": true,
+    "explain": "我理解的需求：把来源照片里的脸，按你的要求换到目标画面里\n素材情况：类型=照片；分辨率=1920×1080；目标人脸数=5；人脸最小边=0px；最小脸占比=0.0%；画面清晰度=140；来源照片可用=是\n方案：按标准流程处理：分析 → 换脸 → 质评\n1. 人脸定位——先确认目标画面里的人脸位置与大小\n2. 人脸合成——把来源脸替换到目标人脸\n3. 质量评估——检查身份相似度与清晰度\n预期结果：输出一张换脸后的图片\n提示：本次使用内置规则计划（AI 模型不可用）。",
+    "json": {
+      "summary": "按标准流程处理：分析 → 换脸 → 质评",
+      "source": "规则",
+      "policy": {},
+      "restore": false,
+      "swap_all": true,
+      "threshold": 0.4,
+      "note": "本次使用内置规则计划（AI 模型不可用）。",
+      "target_person_ids": [],
+      "understanding": "把来源照片里的脸，按你的要求换到目标画面里",
+      "analysis": "类型=照片；分辨率=1920×1080；目标人脸数=5；人脸最小边=0px；最小脸占比=0.0%；画面清晰度=140；来源照片可用=是",
+      "expected": "输出一张换脸后的图片",
+      "risks": [],
+      "questions": [],
+      "steps": [
+        {
+          "engine": "detect_faces",
+          "why": "先确认目标画面里的人脸位置与大小",
+          "params": {}
+        },
+        {
+          "engine": "swap_faces",
+          "why": "把来源脸替换到目标人脸",
+          "params": {
+            "color": true,
+            "feather": 0.15,
+            "only_largest": false
+          }
+        },
+        {
+          "engine": "evaluate_quality",
+          "why": "检查身份相似度与清晰度",
+          "params": {}
+        }
+      ]
+    }
+  },
+  "envcheck": {
+    "items": [
+      {
+        "level": "ok",
+        "title": "操作系统",
+        "value": "Windows 10 (10.0.19045)",
+        "advice": ""
+      },
+      {
+        "level": "ok",
+        "title": "内存",
+        "value": "9.8 GB · 6 核",
+        "advice": ""
+      },
+      {
+        "level": "warn",
+        "title": "AI 使用方式",
+        "value": "建议使用云端 API（待配置） · 轻量配置",
+        "advice": "9.8 GB 内存 · 6 核 CPU · VirtualBox Graphics Adapter (WDDM) · 处理器模式。这台电脑更适合把需求理解、方案生成和结果检查交给云端，减少内存占用。换脸和修复仍在本机运行。目前还没有配置 A"
+      },
+      {
+        "level": "ok",
+        "title": "可用磁盘空间",
+        "value": "7.6 GB",
+        "advice": ""
+      },
+      {
+        "level": "ok",
+        "title": "运行环境",
+        "value": "内置 Python 3.12.10",
+        "advice": ""
+      },
+      {
+        "level": "ok",
+        "title": "界面组件",
+        "value": "PySide6 6.12.1",
+        "advice": ""
+      },
+      {
+        "level": "ok",
+        "title": "图像处理",
+        "value": "OpenCV 4.14.0",
+        "advice": ""
+      },
+      {
+        "level": "warn",
+        "title": "AI 运算",
+        "value": "处理器模式",
+        "advice": "未检测到 NVIDIA 显卡，换脸会用 CPU，速度较慢但可用"
+      },
+      {
+        "level": "warn",
+        "title": "显卡",
+        "value": "VirtualBox Graphics Adapter (WDDM)",
+        "advice": "没有独立显卡时仍可换脸，建议把处理尺寸设为 720p"
+      },
+      {
+        "level": "ok",
+        "title": "AI 模型",
+        "value": "换脸模型齐全（含修复模型）",
+        "advice": "已就绪：人脸定位、人脸特征、换脸推理、人脸修复"
+      },
+      {
+        "level": "ok",
+        "title": "视频音轨",
+        "value": "可保留原声",
+        "advice": ""
+      },
+      {
+        "level": "ok",
+        "title": "摄像头",
+        "value": "VirtualBox Webcam - USB2.0 HD UVC WebCam",
+        "advice": ""
+      }
+    ],
+    "counts": {
+      "ok": 9,
+      "warn": 3,
+      "err": 0
+    }
+  },
+  "licensing": {
+    "license_status": "EXC ModuleNotFoundError: No module named 'settings'",
+    "machine_code": null,
+    "note": ""
+  }
+}

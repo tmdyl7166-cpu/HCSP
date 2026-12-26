@@ -1,0 +1,102 @@
+{
+  "scope": "P0 desktop UI → real CPU image synthesis → project result persistence → app restart",
+  "environment": {
+    "os": "Windows",
+    "qt_platform": "offscreen",
+    "window_shown": true,
+    "note": "Real PySide6 MainWindow and widgets/callbacks ran. OS file dialogs were not manually operated; real repository image paths were passed to the same ArPage.set_source/set_target callbacks."
+  },
+  "input_assets": [
+    {
+      "path": "assets\\demo\\source_face.jpg",
+      "size_bytes": 307441,
+      "sha256": "82e3a27661af1e356fa69ce9951f543b4588474cb6ff509b68dfaa7b0f54f30b"
+    },
+    {
+      "path": "assets\\demo\\target_group.jpg",
+      "size_bytes": 174730,
+      "sha256": "01a2c2c2952972e65840f4d5b5af2ee4cb25b984ce7fe19db206f08d4fd5882d"
+    }
+  ],
+  "ui_call_chain": [
+    "MainWindow startup/open project",
+    "ArPage.set_source/set_target",
+    "ArPage.btn_run.clicked → run_auto",
+    "_RunWorker QThread → app.ai.assistant.run_image",
+    "ArPage._on_run_done → MainWindow.register_output",
+    "Project scene outputs → OutputsPage grid/table"
+  ],
+  "progress_events": [
+    {
+      "percent": 2,
+      "stage": "analyze_source"
+    },
+    {
+      "percent": 6,
+      "stage": "analyze_target"
+    },
+    {
+      "percent": 12,
+      "stage": "plan"
+    },
+    {
+      "percent": 30,
+      "stage": "swap"
+    },
+    {
+      "percent": 84,
+      "stage": "export"
+    },
+    {
+      "percent": 88,
+      "stage": "report"
+    },
+    {
+      "percent": 100,
+      "stage": "done"
+    }
+  ],
+  "completed_task": {
+    "task_id": "pipeline_20261222_212808",
+    "output": "C:\\Users\\Y\\AppData\\Local\\Temp\\vscode-agent-codex-sandbox-PC3hnp\\hcsp-ui-closure-39507fe9d370460ea479cdc17b76e583\\Projects\\UI 成果闭环验收_20261222\\outputs\\ar_20261222_212808\\result_20261222_212808.jpg",
+    "report": "C:\\Users\\Y\\AppData\\Local\\Temp\\vscode-agent-codex-sandbox-PC3hnp\\hcsp-ui-closure-39507fe9d370460ea479cdc17b76e583\\Projects\\UI 成果闭环验收_20261222\\outputs\\ar_20261222_212808\\report_20261222_212808.md",
+    "quality_verdict": "pass",
+    "quality_overall": 0.938,
+    "quality_overall_100": 94,
+    "quality_grade": "A",
+    "faces_swapped": 5,
+    "output_sha256": "6121bbc12814ed450746ccc8ff826b42a94148f4efb9654c50e3108792c19432",
+    "output_size_bytes": 238318,
+    "output_decode": "passed (1600x900)"
+  },
+  "restart": {
+    "new_QApplication_and_MainWindow_process": true,
+    "last_project_auto_opened": true,
+    "persisted_scene_records": 4,
+    "results_page_rows": 4,
+    "all_recorded_files_exist_and_decode": true,
+    "thumbnail_items_loaded": 4,
+    "task_id_and_report_path_restored": true
+  },
+  "edge_cases": {
+    "cancel_button_requested_cooperative_cancel": true,
+    "cancelled_status_shown": true,
+    "cancel_did_not_add_result_record": true,
+    "duplicate_registration_did_not_add_record": true,
+    "missing_output_registration_rejected": true,
+    "corrupt_image_registration_rejected": true,
+    "legacy_missing_file_row_labelled_and_open_blocked": true
+  },
+  "limitations": [
+    "Controlled repository demo images; not user-supplied photo acceptance.",
+    "Offscreen Qt; actual mouse-driven file dialogs and monitor rendering were not tested.",
+    "User settings/projects were isolated under HCSP_HOME; model files were read from the repository Models folder.",
+    "GFPGAN file hash was checked, but restoration was not loaded or inferred.",
+    "This does not validate video, camera, packaging, or all product workflows."
+  ],
+  "model_integrity": {
+    "actual_hashes_recorded": true,
+    "trusted_manifest_hashes_present": false,
+    "reason": "Models/versions.json has empty sha256 values for the four bundled models; file presence/size and actual inference are verified, publisher hash correctness is not."
+  }
+}

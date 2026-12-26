@@ -1,0 +1,43 @@
+HCSP 测试运行器 · suite=unit · 38 项
+----------------------------------------------------------------
+[1/38] PASS test_tracking_fsm            23 用例 · 0.78s
+[2/38] PASS test_realtime_liveswapper    11 用例 · 1.11s
+[3/38] PASS test_p0_startup_contracts    18 用例 · 5.4s
+[4/38] PASS test_video_task              22 用例 · 15.75s
+[5/38] FAIL test_quality_loop            9 用例 · 1.28s
+[6/38] PASS test_model_service           9 用例 · 0.66s
+[7/38] FAIL test_model_install_status    11 用例 · 1.8s
+[8/38] PASS test_generative              6 用例 · 1.64s
+[9/38] PASS test_api_center              15 用例 · 5.32s
+[10/38] PASS test_backup_recovery         4 用例 · 0.79s
+[11/38] ERR  test_phase_e_cloudgen        1 用例 · 0.33s
+[12/38] PASS test_shot_plan               12 用例 · 1.2s
+[13/38] ERR  test_task_manager            1 用例 · 0.35s
+[14/38] PASS test_task_ui                 5 用例 · 2.7s
+[15/38] PASS test_ai_workbench            8 用例 · 5.11s
+[16/38] PASS test_workbench_flow          31 用例 · 38.71s
+[17/38] ERR  test_workbench_ui            6 用例 · 26.5s
+[18/38] PASS test_security                18 用例 · 3.3s
+[19/38] PASS test_camera_lifecycle        12 用例 · 12.09s
+[20/38] PASS test_virtual_camera          14 用例 · 2.13s
+[21/38] PASS selftest_policy              14 用例 · 1.3s
+[22/38] PASS selftest_scene_change        6 用例 · 0.47s
+[23/38] PASS selftest_ai_presets          15 用例 · 0.34s
+[24/38] FAIL selftest_report              15 用例 · 214.19s
+[25/38] FAIL selftest_diagnose            0 用例 · 0.45s
+[26/38] FAIL selftest_hardware            0 用例 · 0.1s
+[27/38] PASS selftest_quality             5 用例 · 95.04s
+[28/38] PASS selftest_identity            7 用例 · 1.05s
+[29/38] PASS selftest_temporal            7 用例 · 0.75s
+[30/38] PASS selftest_occlusion_gate      9 用例 · 1.63s
+[31/38] PASS selftest_opt                 28 用例 · 2.71s
+[32/38] FAIL selftest_backend             0 用例 · 0.2s
+[33/38] PASS selftest_ai                  0 用例 · 32.11s
+[34/38] PASS selftest_audio               14 用例 · 152.66s
+[35/38] FAIL selftest_performance_monitor 0 用例 · 0.17s
+[36/38] PASS selftest_model_hotswap       0 用例 · 22.38s
+[37/38] FAIL selftest_degradation         0 用例 · 0.28s
+[38/38] PASS selftest_session_lifecycle   6 用例 · 20.4s
+----------------------------------------------------------------
+合计 38 项：通过 27 · 失败 8 · 错误 3 · 未执行 0（超时 0） · 用例 362 · 673.18s
+报告已写入 D:\A\HCSP\reports\test_summary.md

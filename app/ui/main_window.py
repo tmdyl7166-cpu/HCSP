@@ -131,7 +131,7 @@ def compute_default_geometry(avail: QRect) -> QRect:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, container=None, authorized: bool = True, on_unlock=None) -> None:
+    def __init__(self, container=None, authorized: bool = False, on_unlock=None) -> None:
         super().__init__()
         ensure_dirs()
         # 使用传入的 container，否则回退到模块级 service_container
@@ -144,9 +144,10 @@ class MainWindow(QMainWindow):
         self.settings = settings
         self.project: Project | None = None
         self.scene_id: str = ""
-        self.detector = FaceDetector()
-        self.engine = self._container.image_service.engine
-        self.jobs = self._container.scheduler
+        # 检测器 / 引擎 / 调度器一律懒加载：未授权前不构造、不加载模型、不起后台线程。
+        self._detector = None
+        self._engine = None
+        self._jobs = None
         self.job_logs: list[str] = []
         self._loaded_target: str = ""
         self._undo: list[dict] = []
@@ -194,6 +195,25 @@ class MainWindow(QMainWindow):
         else:
             self._attach_gate_overlay()
 
+    # ---------------- 懒加载业务组件（解锁后首次使用才构造） ----------------
+    @property
+    def detector(self):
+        if self._detector is None:
+            self._detector = FaceDetector()
+        return self._detector
+
+    @property
+    def engine(self):
+        if self._engine is None:
+            self._engine = self._container.image_service.engine
+        return self._engine
+
+    @property
+    def jobs(self):
+        if self._jobs is None:
+            self._jobs = self._container.scheduler
+        return self._jobs
+
     # ---------------- 启动门禁（内嵌面板，非独立弹窗） ----------------
     def _attach_gate_overlay(self) -> None:
         """在主窗口内铺一层门禁面板，遮挡业务界面；解锁后移除。"""
@@ -211,6 +231,8 @@ class MainWindow(QMainWindow):
 
     def _start_runtime(self) -> None:
         """授权通过后启动后台巡检、预热、恢复上次项目与界面刷新。"""
+        self.jobs.changed.connect(self._on_jobs_changed)
+        self.jobs.log.connect(self._on_job_log)
         self._health_timer = QTimer(self)
         self._health_timer.setInterval(int(self.settings.get("health_interval_s", 8)) * 1000)
         self._health_timer.timeout.connect(self._health_tick)
@@ -922,8 +944,6 @@ class MainWindow(QMainWindow):
         self.inspector.generatePreview.connect(self.generate_preview)
         self.inspector.exportFinal.connect(self.export_final)
         self.inspector.sceneSelected.connect(self.activate_scene)
-        self.jobs.changed.connect(self._on_jobs_changed)
-        self.jobs.log.connect(self._on_job_log)
         self.preview.positionChanged.connect(self._on_position)
         self.preview.snapshotRequested.connect(self.snapshot_preview)
         self.timeline.seekRequested.connect(self._seek_seconds)

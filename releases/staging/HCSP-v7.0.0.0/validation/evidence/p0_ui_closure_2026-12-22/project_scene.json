@@ -1,0 +1,112 @@
+{
+  "id": "scene_ef5e03f6",
+  "name": "场景 01",
+  "mode": "video",
+  "source_id": "",
+  "target_id": "",
+  "selected": [],
+  "mapping": {},
+  "params": {
+    "face": {
+      "match_mode": "auto",
+      "detect_threshold": 0.85,
+      "multi_map": true,
+      "overlay": true
+    },
+    "blend": {
+      "strength": 0.9,
+      "edge_feather": true,
+      "color_match": true,
+      "light_match": true,
+      "mask": "auto",
+      "preview_quality": "中",
+      "restore": false
+    },
+    "video": {
+      "start": 0.0,
+      "end": 0.0,
+      "fps_mode": "source",
+      "fps": 0,
+      "resolution": "source",
+      "codec": "mp4v",
+      "keep_audio": true,
+      "resume": false
+    },
+    "image": {
+      "max_size": 0,
+      "format": "jpg",
+      "quality": 95,
+      "keep_ratio": true,
+      "keep_exif": true
+    },
+    "gpu": {
+      "device": "auto",
+      "vram_limit": 3.0,
+      "proc_res": 512,
+      "batch": 4,
+      "low_vram": true,
+      "priority": "balanced"
+    },
+    "output": {
+      "dir": "",
+      "name": "{scene}_{time}",
+      "codec": "mp4v",
+      "resolution": "source",
+      "fps": "source",
+      "audio_codec": "aac",
+      "image_format": "jpg",
+      "autosave": true
+    }
+  },
+  "outputs": [
+    {
+      "version": "v001",
+      "type": "final",
+      "kind": "image",
+      "name": "result_20261222_211903.jpg",
+      "path": "C:\\Users\\Y\\AppData\\Local\\Temp\\vscode-agent-codex-sandbox-PC3hnp\\hcsp-ui-closure-39507fe9d370460ea479cdc17b76e583\\Projects\\UI 成果闭环验收_20261222\\outputs\\ar_20261222_211903\\result_20261222_211903.jpg",
+      "resolution": "1600×900",
+      "time": "2026-12-22 21:20:47",
+      "note": "restart diagnostic",
+      "folder": "ar_20261222_211903"
+    },
+    {
+      "version": "v002",
+      "type": "final",
+      "kind": "image",
+      "name": "result_20261222_212151.jpg",
+      "path": "C:\\Users\\Y\\AppData\\Local\\Temp\\vscode-agent-codex-sandbox-PC3hnp\\hcsp-ui-closure-39507fe9d370460ea479cdc17b76e583\\Projects\\UI 成果闭环验收_20261222\\outputs\\ar_20261222_212151\\result_20261222_212151.jpg",
+      "resolution": "1600×900",
+      "time": "2026-12-22 21:22:18",
+      "note": "AR 自动合成",
+      "folder": "ar_20261222_212151"
+    },
+    {
+      "version": "v003",
+      "type": "final",
+      "kind": "image",
+      "name": "result_20261222_212449.jpg",
+      "path": "C:\\Users\\Y\\AppData\\Local\\Temp\\vscode-agent-codex-sandbox-PC3hnp\\hcsp-ui-closure-39507fe9d370460ea479cdc17b76e583\\Projects\\UI 成果闭环验收_20261222\\outputs\\ar_20261222_212449\\result_20261222_212449.jpg",
+      "resolution": "1600×900",
+      "time": "2026-12-22 21:25:23",
+      "note": "AR 自动合成",
+      "folder": "ar_20261222_212449"
+    },
+    {
+      "version": "v004",
+      "type": "final",
+      "kind": "image",
+      "name": "result_20261222_212808.jpg",
+      "path": "C:\\Users\\Y\\AppData\\Local\\Temp\\vscode-agent-codex-sandbox-PC3hnp\\hcsp-ui-closure-39507fe9d370460ea479cdc17b76e583\\Projects\\UI 成果闭环验收_20261222\\outputs\\ar_20261222_212808\\result_20261222_212808.jpg",
+      "resolution": "1600×900",
+      "time": "2026-12-22 21:28:41",
+      "note": "AR 自动合成",
+      "folder": "ar_20261222_212808",
+      "task_id": "pipeline_20261222_212808",
+      "report": "C:\\Users\\Y\\AppData\\Local\\Temp\\vscode-agent-codex-sandbox-PC3hnp\\hcsp-ui-closure-39507fe9d370460ea479cdc17b76e583\\Projects\\UI 成果闭环验收_20261222\\outputs\\ar_20261222_212808\\report_20261222_212808.md"
+    }
+  ],
+  "note": "",
+  "created": "2026-12-22 21:19:03",
+  "updated": "2026-12-22 21:19:03"
+}

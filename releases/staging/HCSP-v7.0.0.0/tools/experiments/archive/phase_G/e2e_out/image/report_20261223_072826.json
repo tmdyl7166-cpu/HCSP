@@ -1,0 +1,1477 @@
+{
+  "时间": "2026-12-23 07:28:31",
+  "任务类型": "图片",
+  "用户需求": "自然真实地把来源照片里的脸换到目标画面",
+  "素材": {
+    "来源照片": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg",
+    "目标素材": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg",
+    "大小MB": 0.03
+  },
+  "素材分析": {
+    "kind": "image",
+    "width": 473,
+    "height": 553,
+    "duration": 0.0,
+    "fps": 0.0,
+    "faces": 1,
+    "people": 1,
+    "source_suitable": true,
+    "source_tips": [],
+    "sharpness": 569.0193125356884,
+    "min_face": 101.08466339111328,
+    "size_mb": 0.03,
+    "motion": 0.0,
+    "face_ratio": 0.0,
+    "face_frames": 0,
+    "side_ratio": 0.0,
+    "blur_ratio": 0.0,
+    "occlusion_ratio": 0.0,
+    "occlusion_types": [],
+    "occluded_frames": [],
+    "motion_blur_type": "none",
+    "blur_frames": [],
+    "expression_consistency": 1.0,
+    "occlusion_report": [],
+    "target_notes": [],
+    "tracks": []
+  },
+  "AI计划": {
+    "summary": "按标准流程处理：分析 → 换脸 → 质评",
+    "source": "规则",
+    "policy": {},
+    "restore": false,
+    "swap_all": true,
+    "threshold": 0.45,
+    "note": "本次使用内置规则计划（AI 模型不可用）。",
+    "target_person_ids": [],
+    "understanding": "把来源照片里的脸，按你的要求换到目标画面里；优先自然过渡、色彩匹配，避免明显的贴脸感",
+    "analysis": "类型=照片；分辨率=473×553；目标人脸数=1；人脸最小边=101px；最小脸占比=0.0%；画面清晰度=569；来源照片可用=是",
+    "expected": "输出一张换脸后的图片",
+    "risks": [],
+    "questions": [],
+    "steps": [
+      {
+        "engine": "detect_faces",
+        "why": "先确认目标画面里的人脸位置与大小",
+        "params": {}
+      },
+      {
+        "engine": "swap_faces",
+        "why": "把来源脸替换到目标人脸",
+        "params": {
+          "color": true,
+          "feather": 0.22,
+          "only_largest": false
+        }
+      },
+      {
+        "engine": "evaluate_quality",
+        "why": "检查身份相似度与清晰度",
+        "params": {}
+      }
+    ]
+  },
+  "执行记录": [
+    {
+      "stage": "analyze_source",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.13,
+      "inputs": {
+        "path": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg"
+      },
+      "outputs": {
+        "suitable": true,
+        "tips": []
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "analyze_target",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.07,
+      "inputs": {
+        "path": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg"
+      },
+      "outputs": {
+        "faces": 1,
+        "shape": [
+          473,
+          553
+        ],
+        "sharpness": 569.0
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "plan",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.06,
+      "inputs": {
+        "request": "自然真实地把来源照片里的脸换到目标画面",
+        "use_ai": false,
+        "override": false
+      },
+      "outputs": {
+        "source": "规则",
+        "steps": [
+          "detect_faces",
+          "swap_faces",
+          "evaluate_quality"
+        ],
+        "policy": {},
+        "threshold": 0.45,
+        "threshold_note": null
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "smart_schedule",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.14,
+      "inputs": {
+        "mode": "offline"
+      },
+      "outputs": {
+        "decisions": [
+          {
+            "name": "quality_check",
+            "run": true,
+            "reason": "记录输入/输出质量评分",
+            "strength": 0.0
+          },
+          {
+            "name": "landmarker",
+            "run": true,
+            "reason": "正脸素材，使用关键点做姿态匹配与质量评估",
+            "strength": 0.0
+          },
+          {
+            "name": "face_parsing",
+            "run": true,
+            "reason": "融合边缘可能偏生硬，启用分割遮罩优化羽化",
+            "strength": 0.0
+          },
+          {
+            "name": "illumination_match",
+            "run": true,
+            "reason": "肤色差异明显（ΔE 8.3），启用 LAB 光照匹配（强度 0.85）",
+            "strength": 0.85
+          },
+          {
+            "name": "restore",
+            "run": false,
+            "reason": "目标画面已经足够清晰，跳过修复以避免过度处理",
+            "strength": 0.0
+          },
+          {
+            "name": "restore_model",
+            "run": false,
+            "reason": "未启用修复，无需选择模型",
+            "strength": 0.0
+          },
+          {
+            "name": "codeformer_compare",
+            "run": false,
+            "reason": "不满足模型对比条件（离线/双模型可用/细节不足）",
+            "strength": 0.0
+          },
+          {
+            "name": "sam2",
+            "run": false,
+            "reason": "SAM 2 模型未安装",
+            "strength": 0.0
+          },
+          {
+            "name": "upscaler",
+            "run": true,
+            "reason": "输出短边仅 473px，建议 Real-ESRGAN ×2 提升分辨率",
+            "strength": 0.0
+          },
+          {
+            "name": "realtime_tracking",
+            "run": false,
+            "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+            "strength": 0.0
+          }
+        ],
+        "notes": [
+          "像素增强（Pixel Boost）只提高处理分辨率，不等同于 Real-ESRGAN 超分辨率"
+        ],
+        "input_score": 0.941,
+        "region_score": 1.0
+      },
+      "error": "",
+      "note": "",
+      "module": "scheduler",
+      "fallback": "调度失败时保持原计划步骤继续执行"
+    },
+    {
+      "stage": "engine_prepare",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.16,
+      "inputs": {},
+      "outputs": {
+        "source_face": "已提取",
+        "person_ids": []
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "swap",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:27",
+      "seconds": 3.92,
+      "inputs": {
+        "restore": false,
+        "usm": false,
+        "auto_restore": false,
+        "restore_model": "",
+        "restore_strength": 0.0,
+        "face_parsing": true,
+        "illumination_strength": 0.85
+      },
+      "outputs": {
+        "faces": 1,
+        "restore": false,
+        "auto_restore": false,
+        "restore_strength": 0.0,
+        "artifact": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\artifacts_20261223_072826\\01_swap.jpg",
+        "restore_failed": 0,
+        "restore_skipped": 0,
+        "parsing": {
+          "backend": "heuristic",
+          "glasses_ratio": 0.0,
+          "hair_ratio": 0.0,
+          "protected_ratio": 0.0,
+          "skipped": true,
+          "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区",
+          "reason": "未检测到头发/眼镜等需保护区域"
+        },
+        "illumination": {
+          "applied": true,
+          "pixels": 17755,
+          "strength": 0.85,
+          "skin_stats": true,
+          "delta_e_before": 3.28,
+          "delta_e_after": 3.19,
+          "delta_e_gain": 0.09,
+          "luminance_gain": 1.019,
+          "luminance_offset": -1.83,
+          "shadow_gain": 1.116,
+          "highlight_gain": 1.074
+        },
+        "pose": {
+          "yaw": 1.5,
+          "pitch": 2.6,
+          "roll": -2.4,
+          "pose_score": 0.0,
+          "yaw_norm": 0.017,
+          "pitch_norm": 0.037,
+          "label": "正面",
+          "valid": true
+        }
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "blend",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.09,
+      "inputs": {
+        "feather": 0.22
+      },
+      "outputs": {
+        "artifact": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\artifacts_20261223_072826\\02_blend.jpg"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "evaluate",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.26,
+      "inputs": {
+        "threshold": 0.45
+      },
+      "outputs": {
+        "verdict": "pass",
+        "defect": "",
+        "identity": 0.891,
+        "sharpness": 560.1,
+        "blended_ratio": 0.064,
+        "edge_stop": 0.051
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "upscale",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.08,
+      "inputs": {},
+      "outputs": {
+        "scale": 2,
+        "backend": "lanczos",
+        "ai": false,
+        "fallback": true
+      },
+      "error": "",
+      "note": "Real-ESRGAN 推理失败，已回退 Lanczos 放大（非 AI 超分）",
+      "module": "upscaler",
+      "fallback": "Real-ESRGAN 不可用时回退 Lanczos 放大（非 AI 超分）"
+    },
+    {
+      "stage": "quality_report",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.07,
+      "inputs": {},
+      "outputs": {
+        "overall": 0.969,
+        "grade": "A",
+        "verdict": "pass",
+        "scores": {
+          "identity": 1.0,
+          "structure": 1.0,
+          "pose": 1.0,
+          "edge": 1.0,
+          "occlusion": 1.0,
+          "sharpness": 1.0,
+          "color": 0.673
+        },
+        "suggestions": [
+          "输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+        ]
+      },
+      "error": "",
+      "note": "",
+      "module": "quality_assessment",
+      "fallback": "报告组装失败时保留基础质评结果"
+    },
+    {
+      "stage": "export",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.07,
+      "inputs": {},
+      "outputs": {
+        "output": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\result_20261223_072826.jpg"
+      },
+      "error": "",
+      "note": ""
+    }
+  ],
+  "质量结果": {
+    "identity_best": 0.891,
+    "identity_avg": 0.891,
+    "sharpness": 560.1,
+    "faces": 1,
+    "min_face": 99.9,
+    "verdict": "pass",
+    "defect": "",
+    "reason": "质量达标",
+    "identity_verdict": "ok",
+    "identity_evidence": {
+      "cosine": 0.891,
+      "threshold": 0.45,
+      "yaw": 0.047,
+      "pitch": 0.031,
+      "roll_deg": -3.23,
+      "pose_score": 0.0,
+      "alignment_error": 0.0225,
+      "occlusion": 0.0,
+      "face_size": 99.9,
+      "evidence_score": 0.877,
+      "verdict": "ok",
+      "strong": false,
+      "reasons": []
+    },
+    "seam_index": 1.67,
+    "color_step": 0.017,
+    "blended_ratio": 0.064,
+    "edge_stop": 0.051,
+    "occlusion_ratio": 0.0,
+    "occlusion_types": [],
+    "occlusion_boxes": [],
+    "expression": {
+      "valid": true,
+      "eye_d": 47.151,
+      "mouth_width": 0.843,
+      "mouth_open": 0.504,
+      "mouth_dark": 0.096,
+      "mouth_contrast": 0.385,
+      "eye_dark": 0.24,
+      "eye_contrast": 0.486
+    },
+    "color_delta_e": 7.85,
+    "color_score": 0.698,
+    "quality_report": {
+      "version": "6.1",
+      "overall": 0.969,
+      "overall_100": 97,
+      "grade": "A",
+      "verdict": "pass",
+      "scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 1.0,
+        "occlusion": 1.0,
+        "sharpness": 1.0,
+        "color": 0.673
+      },
+      "scores_100": {
+        "identity": 100,
+        "structure": 100,
+        "pose": 100,
+        "edge": 100,
+        "occlusion": 100,
+        "sharpness": 100,
+        "color": 67
+      },
+      "dimension_labels": {
+        "identity": "身份一致性",
+        "structure": "五官结构",
+        "pose": "人脸姿态",
+        "edge": "边缘融合",
+        "occlusion": "遮挡情况",
+        "sharpness": "图像清晰度",
+        "color": "颜色一致性",
+        "restore": "修复失真"
+      },
+      "weights": {
+        "identity": 0.26,
+        "structure": 0.14,
+        "pose": 0.1,
+        "edge": 0.14,
+        "occlusion": 0.1,
+        "sharpness": 0.12,
+        "color": 0.09
+      },
+      "defects": [],
+      "defect_labels": [],
+      "suggestions": [],
+      "reason": "质量达标",
+      "strong_identity_loss": false,
+      "metrics": {
+        "faces": 1,
+        "identity": 0.8915,
+        "threshold": 0.45,
+        "pose_score": 0.0,
+        "occlusion_ratio": 0.0,
+        "expression_valid": true,
+        "face_size": 99.915,
+        "sharpness": 560.1348,
+        "color_step": 0.017,
+        "color_delta_e": 7.85,
+        "seam_index": 1.67,
+        "edge_stop": 0.051,
+        "blended_ratio": 0.064
+      },
+      "threshold": 0.45
+    },
+    "quality_overall": 0.969,
+    "quality_grade": "A",
+    "quality_scores": {
+      "identity": 1.0,
+      "structure": 1.0,
+      "pose": 1.0,
+      "edge": 1.0,
+      "occlusion": 1.0,
+      "sharpness": 1.0,
+      "color": 0.673
+    },
+    "suggestions": [],
+    "focus_box": [
+      169.5118865966797,
+      98.3523178100586,
+      99.91498565673828,
+      143.35227966308594
+    ],
+    "threshold": 0.45
+  },
+  "详细质量报告": {
+    "version": "6.1",
+    "stages": {
+      "input": {
+        "stage": "input",
+        "available": true,
+        "width": 473,
+        "height": 553,
+        "resolution": [
+          473,
+          553
+        ],
+        "faces": 1,
+        "min_face": 101.1,
+        "sharpness": 569.0,
+        "sharpness_score": 1.0,
+        "exposure": {
+          "brightness": 163.0,
+          "overexposed": 0.157,
+          "underexposed": 0.0,
+          "score": 0.763
+        },
+        "poses": [
+          {
+            "box": [
+              168.3,
+              97.2,
+              101.1,
+              145.7
+            ],
+            "yaw": 1.5,
+            "pitch": 2.6,
+            "roll": -2.4,
+            "pose_score": 0.0,
+            "label": "正面",
+            "backend": "geometry"
+          }
+        ],
+        "issues": [
+          "low_resolution"
+        ],
+        "suggestions": [
+          "输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+        ],
+        "score": 0.941
+      },
+      "region": {
+        "stage": "region",
+        "available": true,
+        "backend": "heuristic",
+        "ratios": {
+          "skin": 0.7645,
+          "brow": 0.029,
+          "eye": 0.0344,
+          "glasses": 0.0,
+          "hair": 0.0,
+          "neck": 0.0904,
+          "lips": 0.0497,
+          "nose": 0.032
+        },
+        "glasses_ratio": 0.0,
+        "hair_ratio": 0.0,
+        "face_sharpness": 319.2,
+        "protected_ratio": 0.0,
+        "occlusion": {
+          "score": 0.0,
+          "ratio": 0.0,
+          "types": []
+        },
+        "needs": {
+          "parsing": true,
+          "protect_glasses": false,
+          "protect_hair": false,
+          "occlusion_gate": false
+        },
+        "suggestions": [],
+        "score": 1.0,
+        "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区"
+      },
+      "synthesis": {
+        "stage": "synthesis",
+        "available": true,
+        "plan_steps": [
+          "detect_faces",
+          "swap_faces",
+          "evaluate_quality"
+        ],
+        "scheduled": [
+          {
+            "name": "quality_check",
+            "run": true,
+            "reason": "记录输入/输出质量评分",
+            "strength": 0.0,
+            "params": {},
+            "fallback": "指标缺失时跳过该维度，不影响主流程",
+            "cost": "low"
+          },
+          {
+            "name": "landmarker",
+            "run": true,
+            "reason": "正脸素材，使用关键点做姿态匹配与质量评估",
+            "strength": 0.0,
+            "params": {},
+            "fallback": "MediaPipe 不可用时回退五点几何姿态估计",
+            "cost": "low"
+          },
+          {
+            "name": "face_parsing",
+            "run": true,
+            "reason": "融合边缘可能偏生硬，启用分割遮罩优化羽化",
+            "strength": 0.0,
+            "params": {},
+            "fallback": "解析失败时回退椭圆羽化遮罩",
+            "cost": "medium"
+          },
+          {
+            "name": "illumination_match",
+            "run": true,
+            "reason": "肤色差异明显（ΔE 8.3），启用 LAB 光照匹配（强度 0.85）",
+            "strength": 0.85,
+            "params": {
+              "space": "lab",
+              "shadow_aware": true
+            },
+            "fallback": "匹配异常时回退旧的 RGB 均值/方差匹配",
+            "cost": "low"
+          },
+          {
+            "name": "restore",
+            "run": false,
+            "reason": "目标画面已经足够清晰，跳过修复以避免过度处理",
+            "strength": 0.0,
+            "params": {},
+            "fallback": "",
+            "cost": "low"
+          },
+          {
+            "name": "restore_model",
+            "run": false,
+            "reason": "未启用修复，无需选择模型",
+            "strength": 0.0,
+            "params": {},
+            "fallback": "",
+            "cost": "low"
+          },
+          {
+            "name": "codeformer_compare",
+            "run": false,
+            "reason": "不满足模型对比条件（离线/双模型可用/细节不足）",
+            "strength": 0.0,
+            "params": {},
+            "fallback": "对比失败时保留当前修复结果",
+            "cost": "high"
+          },
+          {
+            "name": "sam2",
+            "run": false,
+            "reason": "SAM 2 模型未安装",
+            "strength": 0.0,
+            "params": {},
+            "fallback": "回退 GrabCut 人像分割（背景处理仍可用）",
+            "cost": "low"
+          },
+          {
+            "name": "upscaler",
+            "run": true,
+            "reason": "输出短边仅 473px，建议 Real-ESRGAN ×2 提升分辨率",
+            "strength": 0.0,
+            "params": {
+              "scale": 2,
+              "ai": false
+            },
+            "fallback": "Real-ESRGAN 不可用时回退 Lanczos 高质量放大（非 AI 超分）",
+            "cost": "high"
+          },
+          {
+            "name": "realtime_tracking",
+            "run": false,
+            "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+            "strength": 0.0,
+            "params": {},
+            "fallback": "",
+            "cost": "low"
+          }
+        ],
+        "auto_restore": false,
+        "restore_strength": 0.0,
+        "swap": {
+          "faces": 1,
+          "restore": false,
+          "parsing": {
+            "backend": "heuristic",
+            "glasses_ratio": 0.0,
+            "hair_ratio": 0.0,
+            "protected_ratio": 0.0,
+            "skipped": true,
+            "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区",
+            "reason": "未检测到头发/眼镜等需保护区域"
+          },
+          "illumination": {
+            "applied": true,
+            "pixels": 17755,
+            "strength": 0.85,
+            "skin_stats": true,
+            "delta_e_before": 3.28,
+            "delta_e_after": 3.19,
+            "delta_e_gain": 0.09,
+            "luminance_gain": 1.019,
+            "luminance_offset": -1.83,
+            "shadow_gain": 1.116,
+            "highlight_gain": 1.074
+          },
+          "pose": {
+            "yaw": 1.5,
+            "pitch": 2.6,
+            "roll": -2.4,
+            "pose_score": 0.0,
+            "yaw_norm": 0.017,
+            "pitch_norm": 0.037,
+            "label": "正面",
+            "valid": true
+          },
+          "landmarker": "geometry"
+        }
+      },
+      "fusion": {
+        "stage": "fusion",
+        "available": true,
+        "blend": {
+          "feather": 0.22,
+          "color": true
+        },
+        "parsing": {
+          "backend": "heuristic",
+          "glasses_ratio": 0.0,
+          "hair_ratio": 0.0,
+          "protected_ratio": 0.0,
+          "skipped": true,
+          "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区",
+          "reason": "未检测到头发/眼镜等需保护区域"
+        },
+        "illumination": {
+          "applied": true,
+          "pixels": 17755,
+          "strength": 0.85,
+          "skin_stats": true,
+          "delta_e_before": 3.28,
+          "delta_e_after": 3.19,
+          "delta_e_gain": 0.09,
+          "luminance_gain": 1.019,
+          "luminance_offset": -1.83,
+          "shadow_gain": 1.116,
+          "highlight_gain": 1.074
+        },
+        "upscale": {
+          "scale": 2,
+          "backend": "lanczos",
+          "ai": false,
+          "fallback": true,
+          "note": "Real-ESRGAN 推理失败，已回退 Lanczos 放大（非 AI 超分）"
+        }
+      },
+      "final": {
+        "version": "6.1",
+        "overall": 0.969,
+        "overall_100": 97,
+        "grade": "A",
+        "verdict": "pass",
+        "scores": {
+          "identity": 1.0,
+          "structure": 1.0,
+          "pose": 1.0,
+          "edge": 1.0,
+          "occlusion": 1.0,
+          "sharpness": 1.0,
+          "color": 0.673
+        },
+        "scores_100": {
+          "identity": 100,
+          "structure": 100,
+          "pose": 100,
+          "edge": 100,
+          "occlusion": 100,
+          "sharpness": 100,
+          "color": 67
+        },
+        "dimension_labels": {
+          "identity": "身份一致性",
+          "structure": "五官结构",
+          "pose": "人脸姿态",
+          "edge": "边缘融合",
+          "occlusion": "遮挡情况",
+          "sharpness": "图像清晰度",
+          "color": "颜色一致性",
+          "restore": "修复失真"
+        },
+        "weights": {
+          "identity": 0.26,
+          "structure": 0.14,
+          "pose": 0.1,
+          "edge": 0.14,
+          "occlusion": 0.1,
+          "sharpness": 0.12,
+          "color": 0.09
+        },
+        "defects": [],
+        "defect_labels": [],
+        "suggestions": [],
+        "reason": "质量达标",
+        "strong_identity_loss": false,
+        "metrics": {
+          "faces": 1,
+          "identity": 0.8915,
+          "threshold": 0.45,
+          "pose_score": 0.0,
+          "occlusion_ratio": 0.0,
+          "expression_valid": true,
+          "face_size": 99.915,
+          "sharpness": 560.1348,
+          "color_step": 0.017,
+          "color_delta_e": 7.85,
+          "seam_index": 1.67,
+          "edge_stop": 0.051,
+          "blended_ratio": 0.064
+        },
+        "threshold": 0.45
+      }
+    },
+    "overall": 0.969,
+    "overall_100": 97,
+    "grade": "A",
+    "verdict": "pass",
+    "scores": {
+      "identity": 1.0,
+      "structure": 1.0,
+      "pose": 1.0,
+      "edge": 1.0,
+      "occlusion": 1.0,
+      "sharpness": 1.0,
+      "color": 0.673
+    },
+    "scores_100": {
+      "identity": 100,
+      "structure": 100,
+      "pose": 100,
+      "edge": 100,
+      "occlusion": 100,
+      "sharpness": 100,
+      "color": 67
+    },
+    "defects": [],
+    "suggestions": [
+      "输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+    ],
+    "reason": "质量达标",
+    "text": "综合 97 分（等级 A，结论：通过）\n身份一致性 100；五官结构 100；人脸姿态 100；边缘融合 100；遮挡情况 100；图像清晰度 100；颜色一致性 67\n建议：输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+  },
+  "调度计划": {
+    "mode": "offline",
+    "decisions": [
+      {
+        "name": "quality_check",
+        "run": true,
+        "reason": "记录输入/输出质量评分",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "指标缺失时跳过该维度，不影响主流程",
+        "cost": "low"
+      },
+      {
+        "name": "landmarker",
+        "run": true,
+        "reason": "正脸素材，使用关键点做姿态匹配与质量评估",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "MediaPipe 不可用时回退五点几何姿态估计",
+        "cost": "low"
+      },
+      {
+        "name": "face_parsing",
+        "run": true,
+        "reason": "融合边缘可能偏生硬，启用分割遮罩优化羽化",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "解析失败时回退椭圆羽化遮罩",
+        "cost": "medium"
+      },
+      {
+        "name": "illumination_match",
+        "run": true,
+        "reason": "肤色差异明显（ΔE 8.3），启用 LAB 光照匹配（强度 0.85）",
+        "strength": 0.85,
+        "params": {
+          "space": "lab",
+          "shadow_aware": true
+        },
+        "fallback": "匹配异常时回退旧的 RGB 均值/方差匹配",
+        "cost": "low"
+      },
+      {
+        "name": "restore",
+        "run": false,
+        "reason": "目标画面已经足够清晰，跳过修复以避免过度处理",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "",
+        "cost": "low"
+      },
+      {
+        "name": "restore_model",
+        "run": false,
+        "reason": "未启用修复，无需选择模型",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "",
+        "cost": "low"
+      },
+      {
+        "name": "codeformer_compare",
+        "run": false,
+        "reason": "不满足模型对比条件（离线/双模型可用/细节不足）",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "对比失败时保留当前修复结果",
+        "cost": "high"
+      },
+      {
+        "name": "sam2",
+        "run": false,
+        "reason": "SAM 2 模型未安装",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "回退 GrabCut 人像分割（背景处理仍可用）",
+        "cost": "low"
+      },
+      {
+        "name": "upscaler",
+        "run": true,
+        "reason": "输出短边仅 473px，建议 Real-ESRGAN ×2 提升分辨率",
+        "strength": 0.0,
+        "params": {
+          "scale": 2,
+          "ai": false
+        },
+        "fallback": "Real-ESRGAN 不可用时回退 Lanczos 高质量放大（非 AI 超分）",
+        "cost": "high"
+      },
+      {
+        "name": "realtime_tracking",
+        "run": false,
+        "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+        "strength": 0.0,
+        "params": {},
+        "fallback": "",
+        "cost": "low"
+      }
+    ],
+    "notes": [
+      "像素增强（Pixel Boost）只提高处理分辨率，不等同于 Real-ESRGAN 超分辨率"
+    ],
+    "resources": {
+      "device": "CPU"
+    },
+    "summary": "landmarker=执行（正脸素材，使用关键点做姿态匹配与质量评估）；face_parsing=执行（融合边缘可能偏生硬，启用分割遮罩优化羽化）；illumination_match=执行（肤色差异明显（ΔE 8.3），启用 LAB 光照匹配（强度 0.85））；restore=跳过（目标画面已经足够清晰，跳过修复以避免过度处理）；restore_model=跳过（未启用修复，无需选择模型）；codeformer_compare=跳过（不满足模型对比条件（离线/双模型可用/细节不足））；sam2=跳过（SAM 2 模型未安装）；upscaler=执行（输出短边仅 473px，建议 Real-ESRGAN ×2 提升分辨率）；realtime_tracking=跳过（离线任务逐帧处理，不需要实时跟踪状态机）"
+  },
+  "自动诊断": {
+    "summary": "任务完成，主要问题：流程正常完成，没有失败步骤",
+    "causes": [
+      "流程正常完成，没有失败步骤"
+    ],
+    "suggestions": [
+      "无需处理；想更自然可开启修复与更大羽化"
+    ],
+    "source": "规则"
+  },
+  "产出": {
+    "output": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\result_20261223_072826.jpg",
+    "attempts": 1,
+    "seconds": 5.4,
+    "peak_mb": 1344.0,
+    "retries": [],
+    "compare": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\compare_20261223_072826.jpg",
+    "threshold_note": "",
+    "optimize": {},
+    "degrade": "",
+    "quality_report": {
+      "version": "6.1",
+      "stages": {
+        "input": {
+          "stage": "input",
+          "available": true,
+          "width": 473,
+          "height": 553,
+          "resolution": [
+            473,
+            553
+          ],
+          "faces": 1,
+          "min_face": 101.1,
+          "sharpness": 569.0,
+          "sharpness_score": 1.0,
+          "exposure": {
+            "brightness": 163.0,
+            "overexposed": 0.157,
+            "underexposed": 0.0,
+            "score": 0.763
+          },
+          "poses": [
+            {
+              "box": [
+                168.3,
+                97.2,
+                101.1,
+                145.7
+              ],
+              "yaw": 1.5,
+              "pitch": 2.6,
+              "roll": -2.4,
+              "pose_score": 0.0,
+              "label": "正面",
+              "backend": "geometry"
+            }
+          ],
+          "issues": [
+            "low_resolution"
+          ],
+          "suggestions": [
+            "输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+          ],
+          "score": 0.941
+        },
+        "region": {
+          "stage": "region",
+          "available": true,
+          "backend": "heuristic",
+          "ratios": {
+            "skin": 0.7645,
+            "brow": 0.029,
+            "eye": 0.0344,
+            "glasses": 0.0,
+            "hair": 0.0,
+            "neck": 0.0904,
+            "lips": 0.0497,
+            "nose": 0.032
+          },
+          "glasses_ratio": 0.0,
+          "hair_ratio": 0.0,
+          "face_sharpness": 319.2,
+          "protected_ratio": 0.0,
+          "occlusion": {
+            "score": 0.0,
+            "ratio": 0.0,
+            "types": []
+          },
+          "needs": {
+            "parsing": true,
+            "protect_glasses": false,
+            "protect_hair": false,
+            "occlusion_gate": false
+          },
+          "suggestions": [],
+          "score": 1.0,
+          "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区"
+        },
+        "synthesis": {
+          "stage": "synthesis",
+          "available": true,
+          "plan_steps": [
+            "detect_faces",
+            "swap_faces",
+            "evaluate_quality"
+          ],
+          "scheduled": [
+            {
+              "name": "quality_check",
+              "run": true,
+              "reason": "记录输入/输出质量评分",
+              "strength": 0.0,
+              "params": {},
+              "fallback": "指标缺失时跳过该维度，不影响主流程",
+              "cost": "low"
+            },
+            {
+              "name": "landmarker",
+              "run": true,
+              "reason": "正脸素材，使用关键点做姿态匹配与质量评估",
+              "strength": 0.0,
+              "params": {},
+              "fallback": "MediaPipe 不可用时回退五点几何姿态估计",
+              "cost": "low"
+            },
+            {
+              "name": "face_parsing",
+              "run": true,
+              "reason": "融合边缘可能偏生硬，启用分割遮罩优化羽化",
+              "strength": 0.0,
+              "params": {},
+              "fallback": "解析失败时回退椭圆羽化遮罩",
+              "cost": "medium"
+            },
+            {
+              "name": "illumination_match",
+              "run": true,
+              "reason": "肤色差异明显（ΔE 8.3），启用 LAB 光照匹配（强度 0.85）",
+              "strength": 0.85,
+              "params": {
+                "space": "lab",
+                "shadow_aware": true
+              },
+              "fallback": "匹配异常时回退旧的 RGB 均值/方差匹配",
+              "cost": "low"
+            },
+            {
+              "name": "restore",
+              "run": false,
+              "reason": "目标画面已经足够清晰，跳过修复以避免过度处理",
+              "strength": 0.0,
+              "params": {},
+              "fallback": "",
+              "cost": "low"
+            },
+            {
+              "name": "restore_model",
+              "run": false,
+              "reason": "未启用修复，无需选择模型",
+              "strength": 0.0,
+              "params": {},
+              "fallback": "",
+              "cost": "low"
+            },
+            {
+              "name": "codeformer_compare",
+              "run": false,
+              "reason": "不满足模型对比条件（离线/双模型可用/细节不足）",
+              "strength": 0.0,
+              "params": {},
+              "fallback": "对比失败时保留当前修复结果",
+              "cost": "high"
+            },
+            {
+              "name": "sam2",
+              "run": false,
+              "reason": "SAM 2 模型未安装",
+              "strength": 0.0,
+              "params": {},
+              "fallback": "回退 GrabCut 人像分割（背景处理仍可用）",
+              "cost": "low"
+            },
+            {
+              "name": "upscaler",
+              "run": true,
+              "reason": "输出短边仅 473px，建议 Real-ESRGAN ×2 提升分辨率",
+              "strength": 0.0,
+              "params": {
+                "scale": 2,
+                "ai": false
+              },
+              "fallback": "Real-ESRGAN 不可用时回退 Lanczos 高质量放大（非 AI 超分）",
+              "cost": "high"
+            },
+            {
+              "name": "realtime_tracking",
+              "run": false,
+              "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+              "strength": 0.0,
+              "params": {},
+              "fallback": "",
+              "cost": "low"
+            }
+          ],
+          "auto_restore": false,
+          "restore_strength": 0.0,
+          "swap": {
+            "faces": 1,
+            "restore": false,
+            "parsing": {
+              "backend": "heuristic",
+              "glasses_ratio": 0.0,
+              "hair_ratio": 0.0,
+              "protected_ratio": 0.0,
+              "skipped": true,
+              "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区",
+              "reason": "未检测到头发/眼镜等需保护区域"
+            },
+            "illumination": {
+              "applied": true,
+              "pixels": 17755,
+              "strength": 0.85,
+              "skin_stats": true,
+              "delta_e_before": 3.28,
+              "delta_e_after": 3.19,
+              "delta_e_gain": 0.09,
+              "luminance_gain": 1.019,
+              "luminance_offset": -1.83,
+              "shadow_gain": 1.116,
+              "highlight_gain": 1.074
+            },
+            "pose": {
+              "yaw": 1.5,
+              "pitch": 2.6,
+              "roll": -2.4,
+              "pose_score": 0.0,
+              "yaw_norm": 0.017,
+              "pitch_norm": 0.037,
+              "label": "正面",
+              "valid": true
+            },
+            "landmarker": "geometry"
+          }
+        },
+        "fusion": {
+          "stage": "fusion",
+          "available": true,
+          "blend": {
+            "feather": 0.22,
+            "color": true
+          },
+          "parsing": {
+            "backend": "heuristic",
+            "glasses_ratio": 0.0,
+            "hair_ratio": 0.0,
+            "protected_ratio": 0.0,
+            "skipped": true,
+            "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区",
+            "reason": "未检测到头发/眼镜等需保护区域"
+          },
+          "illumination": {
+            "applied": true,
+            "pixels": 17755,
+            "strength": 0.85,
+            "skin_stats": true,
+            "delta_e_before": 3.28,
+            "delta_e_after": 3.19,
+            "delta_e_gain": 0.09,
+            "luminance_gain": 1.019,
+            "luminance_offset": -1.83,
+            "shadow_gain": 1.116,
+            "highlight_gain": 1.074
+          },
+          "upscale": {
+            "scale": 2,
+            "backend": "lanczos",
+            "ai": false,
+            "fallback": true,
+            "note": "Real-ESRGAN 推理失败，已回退 Lanczos 放大（非 AI 超分）"
+          }
+        },
+        "final": {
+          "version": "6.1",
+          "overall": 0.969,
+          "overall_100": 97,
+          "grade": "A",
+          "verdict": "pass",
+          "scores": {
+            "identity": 1.0,
+            "structure": 1.0,
+            "pose": 1.0,
+            "edge": 1.0,
+            "occlusion": 1.0,
+            "sharpness": 1.0,
+            "color": 0.673
+          },
+          "scores_100": {
+            "identity": 100,
+            "structure": 100,
+            "pose": 100,
+            "edge": 100,
+            "occlusion": 100,
+            "sharpness": 100,
+            "color": 67
+          },
+          "dimension_labels": {
+            "identity": "身份一致性",
+            "structure": "五官结构",
+            "pose": "人脸姿态",
+            "edge": "边缘融合",
+            "occlusion": "遮挡情况",
+            "sharpness": "图像清晰度",
+            "color": "颜色一致性",
+            "restore": "修复失真"
+          },
+          "weights": {
+            "identity": 0.26,
+            "structure": 0.14,
+            "pose": 0.1,
+            "edge": 0.14,
+            "occlusion": 0.1,
+            "sharpness": 0.12,
+            "color": 0.09
+          },
+          "defects": [],
+          "defect_labels": [],
+          "suggestions": [],
+          "reason": "质量达标",
+          "strong_identity_loss": false,
+          "metrics": {
+            "faces": 1,
+            "identity": 0.8915,
+            "threshold": 0.45,
+            "pose_score": 0.0,
+            "occlusion_ratio": 0.0,
+            "expression_valid": true,
+            "face_size": 99.915,
+            "sharpness": 560.1348,
+            "color_step": 0.017,
+            "color_delta_e": 7.85,
+            "seam_index": 1.67,
+            "edge_stop": 0.051,
+            "blended_ratio": 0.064
+          },
+          "threshold": 0.45
+        }
+      },
+      "overall": 0.969,
+      "overall_100": 97,
+      "grade": "A",
+      "verdict": "pass",
+      "scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 1.0,
+        "occlusion": 1.0,
+        "sharpness": 1.0,
+        "color": 0.673
+      },
+      "scores_100": {
+        "identity": 100,
+        "structure": 100,
+        "pose": 100,
+        "edge": 100,
+        "occlusion": 100,
+        "sharpness": 100,
+        "color": 67
+      },
+      "defects": [],
+      "suggestions": [
+        "输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+      ],
+      "reason": "质量达标",
+      "text": "综合 97 分（等级 A，结论：通过）\n身份一致性 100；五官结构 100；人脸姿态 100；边缘融合 100；遮挡情况 100；图像清晰度 100；颜色一致性 67\n建议：输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+    },
+    "scheduler": {
+      "mode": "offline",
+      "decisions": [
+        {
+          "name": "quality_check",
+          "run": true,
+          "reason": "记录输入/输出质量评分",
+          "strength": 0.0,
+          "params": {},
+          "fallback": "指标缺失时跳过该维度，不影响主流程",
+          "cost": "low"
+        },
+        {
+          "name": "landmarker",
+          "run": true,
+          "reason": "正脸素材，使用关键点做姿态匹配与质量评估",
+          "strength": 0.0,
+          "params": {},
+          "fallback": "MediaPipe 不可用时回退五点几何姿态估计",
+          "cost": "low"
+        },
+        {
+          "name": "face_parsing",
+          "run": true,
+          "reason": "融合边缘可能偏生硬，启用分割遮罩优化羽化",
+          "strength": 0.0,
+          "params": {},
+          "fallback": "解析失败时回退椭圆羽化遮罩",
+          "cost": "medium"
+        },
+        {
+          "name": "illumination_match",
+          "run": true,
+          "reason": "肤色差异明显（ΔE 8.3），启用 LAB 光照匹配（强度 0.85）",
+          "strength": 0.85,
+          "params": {
+            "space": "lab",
+            "shadow_aware": true
+          },
+          "fallback": "匹配异常时回退旧的 RGB 均值/方差匹配",
+          "cost": "low"
+        },
+        {
+          "name": "restore",
+          "run": false,
+          "reason": "目标画面已经足够清晰，跳过修复以避免过度处理",
+          "strength": 0.0,
+          "params": {},
+          "fallback": "",
+          "cost": "low"
+        },
+        {
+          "name": "restore_model",
+          "run": false,
+          "reason": "未启用修复，无需选择模型",
+          "strength": 0.0,
+          "params": {},
+          "fallback": "",
+          "cost": "low"
+        },
+        {
+          "name": "codeformer_compare",
+          "run": false,
+          "reason": "不满足模型对比条件（离线/双模型可用/细节不足）",
+          "strength": 0.0,
+          "params": {},
+          "fallback": "对比失败时保留当前修复结果",
+          "cost": "high"
+        },
+        {
+          "name": "sam2",
+          "run": false,
+          "reason": "SAM 2 模型未安装",
+          "strength": 0.0,
+          "params": {},
+          "fallback": "回退 GrabCut 人像分割（背景处理仍可用）",
+          "cost": "low"
+        },
+        {
+          "name": "upscaler",
+          "run": true,
+          "reason": "输出短边仅 473px，建议 Real-ESRGAN ×2 提升分辨率",
+          "strength": 0.0,
+          "params": {
+            "scale": 2,
+            "ai": false
+          },
+          "fallback": "Real-ESRGAN 不可用时回退 Lanczos 高质量放大（非 AI 超分）",
+          "cost": "high"
+        },
+        {
+          "name": "realtime_tracking",
+          "run": false,
+          "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+          "strength": 0.0,
+          "params": {},
+          "fallback": "",
+          "cost": "low"
+        }
+      ],
+      "notes": [
+        "像素增强（Pixel Boost）只提高处理分辨率，不等同于 Real-ESRGAN 超分辨率"
+      ],
+      "resources": {
+        "device": "CPU"
+      },
+      "summary": "landmarker=执行（正脸素材，使用关键点做姿态匹配与质量评估）；face_parsing=执行（融合边缘可能偏生硬，启用分割遮罩优化羽化）；illumination_match=执行（肤色差异明显（ΔE 8.3），启用 LAB 光照匹配（强度 0.85））；restore=跳过（目标画面已经足够清晰，跳过修复以避免过度处理）；restore_model=跳过（未启用修复，无需选择模型）；codeformer_compare=跳过（不满足模型对比条件（离线/双模型可用/细节不足））；sam2=跳过（SAM 2 模型未安装）；upscaler=执行（输出短边仅 473px，建议 Real-ESRGAN ×2 提升分辨率）；realtime_tracking=跳过（离线任务逐帧处理，不需要实时跟踪状态机）"
+    },
+    "upscale": {
+      "scale": 2,
+      "backend": "lanczos",
+      "ai": false,
+      "fallback": true,
+      "note": "Real-ESRGAN 推理失败，已回退 Lanczos 放大（非 AI 超分）"
+    },
+    "replan": [],
+    "pipeline": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\pipeline_20261223_072826.json"
+  }
+}

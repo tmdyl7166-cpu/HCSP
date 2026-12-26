@@ -1,0 +1,353 @@
+{
+  "task": "image",
+  "created": "2026-12-23 07:28:26",
+  "elapsed": 5.51,
+  "meta": {
+    "quality_report": {
+      "overall": 0.969,
+      "overall_100": 97,
+      "grade": "A",
+      "verdict": "pass",
+      "scores": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 1.0,
+        "occlusion": 1.0,
+        "sharpness": 1.0,
+        "color": 0.673
+      },
+      "defects": [],
+      "suggestions": [
+        "输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+      ]
+    }
+  },
+  "stages": [
+    {
+      "stage": "analyze_source",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.13,
+      "inputs": {
+        "path": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg"
+      },
+      "outputs": {
+        "suitable": true,
+        "tips": []
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "analyze_target",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.07,
+      "inputs": {
+        "path": "C:\\Users\\Y\\Desktop\\sp\\photo_2024-12-18_05-05-45.jpg"
+      },
+      "outputs": {
+        "faces": 1,
+        "shape": [
+          473,
+          553
+        ],
+        "sharpness": 569.0
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "plan",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.06,
+      "inputs": {
+        "request": "自然真实地把来源照片里的脸换到目标画面",
+        "use_ai": false,
+        "override": false
+      },
+      "outputs": {
+        "source": "规则",
+        "steps": [
+          "detect_faces",
+          "swap_faces",
+          "evaluate_quality"
+        ],
+        "policy": {},
+        "threshold": 0.45,
+        "threshold_note": null
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "smart_schedule",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.14,
+      "inputs": {
+        "mode": "offline"
+      },
+      "outputs": {
+        "decisions": [
+          {
+            "name": "quality_check",
+            "run": true,
+            "reason": "记录输入/输出质量评分",
+            "strength": 0.0
+          },
+          {
+            "name": "landmarker",
+            "run": true,
+            "reason": "正脸素材，使用关键点做姿态匹配与质量评估",
+            "strength": 0.0
+          },
+          {
+            "name": "face_parsing",
+            "run": true,
+            "reason": "融合边缘可能偏生硬，启用分割遮罩优化羽化",
+            "strength": 0.0
+          },
+          {
+            "name": "illumination_match",
+            "run": true,
+            "reason": "肤色差异明显（ΔE 8.3），启用 LAB 光照匹配（强度 0.85）",
+            "strength": 0.85
+          },
+          {
+            "name": "restore",
+            "run": false,
+            "reason": "目标画面已经足够清晰，跳过修复以避免过度处理",
+            "strength": 0.0
+          },
+          {
+            "name": "restore_model",
+            "run": false,
+            "reason": "未启用修复，无需选择模型",
+            "strength": 0.0
+          },
+          {
+            "name": "codeformer_compare",
+            "run": false,
+            "reason": "不满足模型对比条件（离线/双模型可用/细节不足）",
+            "strength": 0.0
+          },
+          {
+            "name": "sam2",
+            "run": false,
+            "reason": "SAM 2 模型未安装",
+            "strength": 0.0
+          },
+          {
+            "name": "upscaler",
+            "run": true,
+            "reason": "输出短边仅 473px，建议 Real-ESRGAN ×2 提升分辨率",
+            "strength": 0.0
+          },
+          {
+            "name": "realtime_tracking",
+            "run": false,
+            "reason": "离线任务逐帧处理，不需要实时跟踪状态机",
+            "strength": 0.0
+          }
+        ],
+        "notes": [
+          "像素增强（Pixel Boost）只提高处理分辨率，不等同于 Real-ESRGAN 超分辨率"
+        ],
+        "input_score": 0.941,
+        "region_score": 1.0
+      },
+      "error": "",
+      "note": "",
+      "module": "scheduler",
+      "fallback": "调度失败时保持原计划步骤继续执行"
+    },
+    {
+      "stage": "engine_prepare",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:26",
+      "seconds": 0.16,
+      "inputs": {},
+      "outputs": {
+        "source_face": "已提取",
+        "person_ids": []
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "swap",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:27",
+      "seconds": 3.92,
+      "inputs": {
+        "restore": false,
+        "usm": false,
+        "auto_restore": false,
+        "restore_model": "",
+        "restore_strength": 0.0,
+        "face_parsing": true,
+        "illumination_strength": 0.85
+      },
+      "outputs": {
+        "faces": 1,
+        "restore": false,
+        "auto_restore": false,
+        "restore_strength": 0.0,
+        "artifact": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\artifacts_20261223_072826\\01_swap.jpg",
+        "restore_failed": 0,
+        "restore_skipped": 0,
+        "parsing": {
+          "backend": "heuristic",
+          "glasses_ratio": 0.0,
+          "hair_ratio": 0.0,
+          "protected_ratio": 0.0,
+          "skipped": true,
+          "note": "未使用 BiSeNet（模型缺失或推理失败），已回退启发式分区",
+          "reason": "未检测到头发/眼镜等需保护区域"
+        },
+        "illumination": {
+          "applied": true,
+          "pixels": 17755,
+          "strength": 0.85,
+          "skin_stats": true,
+          "delta_e_before": 3.28,
+          "delta_e_after": 3.19,
+          "delta_e_gain": 0.09,
+          "luminance_gain": 1.019,
+          "luminance_offset": -1.83,
+          "shadow_gain": 1.116,
+          "highlight_gain": 1.074
+        },
+        "pose": {
+          "yaw": 1.5,
+          "pitch": 2.6,
+          "roll": -2.4,
+          "pose_score": 0.0,
+          "yaw_norm": 0.017,
+          "pitch_norm": 0.037,
+          "label": "正面",
+          "valid": true
+        }
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "blend",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.09,
+      "inputs": {
+        "feather": 0.22
+      },
+      "outputs": {
+        "artifact": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\artifacts_20261223_072826\\02_blend.jpg"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "evaluate",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.26,
+      "inputs": {
+        "threshold": 0.45
+      },
+      "outputs": {
+        "verdict": "pass",
+        "defect": "",
+        "identity": 0.891,
+        "sharpness": 560.1,
+        "blended_ratio": 0.064,
+        "edge_stop": 0.051
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "upscale",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.08,
+      "inputs": {},
+      "outputs": {
+        "scale": 2,
+        "backend": "lanczos",
+        "ai": false,
+        "fallback": true
+      },
+      "error": "",
+      "note": "Real-ESRGAN 推理失败，已回退 Lanczos 放大（非 AI 超分）",
+      "module": "upscaler",
+      "fallback": "Real-ESRGAN 不可用时回退 Lanczos 放大（非 AI 超分）"
+    },
+    {
+      "stage": "quality_report",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.07,
+      "inputs": {},
+      "outputs": {
+        "overall": 0.969,
+        "grade": "A",
+        "verdict": "pass",
+        "scores": {
+          "identity": 1.0,
+          "structure": 1.0,
+          "pose": 1.0,
+          "edge": 1.0,
+          "occlusion": 1.0,
+          "sharpness": 1.0,
+          "color": 0.673
+        },
+        "suggestions": [
+          "输入分辨率偏低，建议开启超分辨率或换用更清晰的素材"
+        ]
+      },
+      "error": "",
+      "note": "",
+      "module": "quality_assessment",
+      "fallback": "报告组装失败时保留基础质评结果"
+    },
+    {
+      "stage": "export",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.07,
+      "inputs": {},
+      "outputs": {
+        "output": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\result_20261223_072826.jpg"
+      },
+      "error": "",
+      "note": ""
+    },
+    {
+      "stage": "report",
+      "attempt": 1,
+      "status": "ok",
+      "started": "07:28:31",
+      "seconds": 0.04,
+      "inputs": {
+        "path": "D:\\A\\HCSP\\reports\\archive_phaseG\\e2e_out\\image\\report_20261223_072826.md"
+      },
+      "outputs": {},
+      "error": "",
+      "note": ""
+    }
+  ]
+}

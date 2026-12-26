@@ -1,0 +1,216 @@
+{
+  "stage": "stage6_realtime_vcam",
+  "env": {
+    "platform": "win32",
+    "os_name": "nt",
+    "cv2": "4.14.0",
+    "numpy": "2.5.5",
+    "python": "3.12.10",
+    "env_QT_QPA_PLATFORM": "offscreen",
+    "pyside6": "6.12.1"
+  },
+  "items": [
+    {
+      "item": "摄像头枚举 DShow/Qt 顺序对照",
+      "status": "NOT RUN",
+      "detail": {
+        "dshow_count": 0,
+        "qt_count": 0,
+        "dshow_names": [],
+        "qt_names": [],
+        "index_aligned_by_name": []
+      },
+      "note": "DShow=0 Qt=0"
+    },
+    {
+      "item": "enumerate_devices 可用性探测",
+      "status": "PASS",
+      "detail": {
+        "devices": []
+      },
+      "note": "返回 0 台设备"
+    },
+    {
+      "item": "虚拟摄像头 DLL 存在性",
+      "status": "PASS",
+      "detail": {
+        "path": "D:\\A\\HCSP\\vendor\\obs-virtualcam\\obs-virtualcam-module64.dll",
+        "size": 239888
+      },
+      "note": ""
+    },
+    {
+      "item": "DLL SHA-256 与随包清单核对",
+      "status": "PASS",
+      "detail": {
+        "expected": "cd6585bc6baf4189ca77d8e57e8b18482f31fccef1cf7722159cd179dfca9311",
+        "actual": "cd6585bc6baf4189ca77d8e57e8b18482f31fccef1cf7722159cd179dfca9311",
+        "match": true,
+        "verify_msg": "虚拟摄像头模块完整性校验通过"
+      },
+      "note": "哈希不符时 verify_vendor_assets 应拒绝注册"
+    },
+    {
+      "item": "内置滤镜注册表状态",
+      "status": "WARN",
+      "detail": {
+        "registered": false,
+        "message": "内置虚拟摄像头尚未安装（运行 tools/install_virtualcam.py）"
+      },
+      "note": "内置虚拟摄像头尚未安装（运行 tools/install_virtualcam.py）"
+    },
+    {
+      "item": "本机 OBS Studio 安装探测",
+      "status": "WARN",
+      "detail": {
+        "obs_installed": false
+      },
+      "note": "builtin 后端不依赖 OBS；OBS 仅为 pyvirtualcam 回退后端"
+    },
+    {
+      "item": "BGR→NV12 平面尺寸",
+      "status": "PASS",
+      "detail": {
+        "w": 640,
+        "h": 360,
+        "y_size": 230400,
+        "uv_size": 115200,
+        "frame_size": 345600,
+        "queue_size": 1036992,
+        "offsets": [
+          96,
+          345728,
+          691360
+        ]
+      },
+      "note": ""
+    },
+    {
+      "item": "共享内存同名占用保护",
+      "status": "PASS",
+      "detail": {
+        "occupied": true
+      },
+      "note": "已存在映射时第二次 open 应拒绝"
+    },
+    {
+      "item": "共享内存关闭后映射释放",
+      "status": "PASS",
+      "detail": {
+        "writes": 11,
+        "reopened_after_close": false
+      },
+      "note": "close 后消费者不应再能打开同名映射"
+    },
+    {
+      "item": "共享内存 close 幂等",
+      "status": "PASS",
+      "detail": {},
+      "note": ""
+    },
+    {
+      "item": "RealtimeService 空闲统计不编造帧率",
+      "status": "PASS",
+      "detail": {
+        "report": {
+          "count": 0,
+          "available": 0,
+          "devices": [],
+          "message": "本机没有检测到摄像头",
+          "error": ""
+        },
+        "stats": {
+          "running": false,
+          "tracking": "idle",
+          "face_count": 0,
+          "input_fps": 0.0,
+          "inference_fps": 0.0,
+          "latency_ms": 0.0,
+          "avg_ms": 0.0,
+          "p95_ms": 0.0,
+          "frames_processed": 0,
+          "camera_frames": 0,
+          "queue": {},
+          "virtual_active": false
+        }
+      },
+      "note": ""
+    },
+    {
+      "item": "非法设备索引打开失败且不崩溃",
+      "status": "PASS",
+      "detail": {
+        "result": {
+          "opened": false,
+          "device_index": 9999,
+          "reason": "无法打开第 9999 个摄像头：设备不存在或已被其它程序占用"
+        }
+      },
+      "note": "无法打开第 9999 个摄像头：设备不存在或已被其它程序占用"
+    },
+    {
+      "item": "RealtimeService shutdown 资源释放",
+      "status": "PASS",
+      "detail": {},
+      "note": ""
+    },
+    {
+      "item": "UI 是否统一复用 RealtimeService",
+      "status": "WARN",
+      "detail": {
+        "camera_page.py": {
+          "imports_realtime_service": false,
+          "imports_camera_capture": false,
+          "instantiates_videocapture": true,
+          "imports_live_swapper": true,
+          "imports_virtual_camera": true
+        },
+        "pages_extra.py": {
+          "imports_realtime_service": false,
+          "imports_camera_capture": false,
+          "instantiates_videocapture": false,
+          "imports_live_swapper": true,
+          "imports_virtual_camera": true
+        },
+        "main_window.py": {
+          "imports_realtime_service": false,
+          "imports_camera_capture": false,
+          "instantiates_videocapture": false,
+          "imports_live_swapper": false,
+          "imports_virtual_camera": false
+        }
+      },
+      "note": "界面层直接实例化 LiveSwapper/VirtualCamera 并保留自有 VideoCapture 采集"
+    }
+  ],
+  "not_run": [
+    {
+      "item": "物理摄像头：设备列表/名称/可用性/被占用/打开/真实画面",
+      "reason": "offscreen 虚拟机无可用物理摄像头，需本机接内置或 USB 摄像头实测"
+    },
+    {
+      "item": "摄像头关闭后重新打开、设备断开与重新连接",
+      "reason": "需物理拔插/占用其他软件配合"
+    },
+    {
+      "item": "实时换脸：单人静止/移动/左右转头/多人/遮挡/离开清轨迹/重现/光线变化",
+      "reason": "需真人出镜并在实时预览中逐场景观察身份不串位、轨迹不漂移"
+    },
+    {
+      "item": "性能：FPS、每帧/检测/换脸耗时、CPU/GPU/显存/内存、读取失败次数",
+      "reason": "需真实摄像头连续采集与真实引擎负载下采样；当前无运行样本，统计保持 0"
+    },
+    {
+      "item": "OBS 识别虚拟摄像头、浏览器识别虚拟摄像头",
+      "reason": "需安装 OBS 并在 OBS/浏览器取景器中肉眼确认"
+    },
+    {
+      "item": "画面冻结、NV12 色彩观感、边缘色彩错误",
+      "reason": "需消费者端（OBS/浏览器）实际画面比对"
+    },
+    {
+      "item": "停止后共享内存在消费者侧释放、退出软件重开 OBS 仍识别",
+      "reason": "需 OBS/浏览器作为消费者在线复测"
+    }
+  ]
+}

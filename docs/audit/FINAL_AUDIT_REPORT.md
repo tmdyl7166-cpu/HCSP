@@ -16,7 +16,7 @@
 <!-- REPORT_FACTS_BEGIN -->
 - static_check_files: 316
 - static_check_errors: 0
-- static_check_warnings: 45
+- static_check_warnings: 42
 - test_items: 69
 - test_passed: 32
 - test_failed: 0

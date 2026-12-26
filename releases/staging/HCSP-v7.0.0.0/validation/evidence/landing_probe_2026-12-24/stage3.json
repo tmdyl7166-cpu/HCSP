@@ -1,0 +1,119 @@
+{
+  "ts": "2026-12-24 00:52:35",
+  "restore": [
+    {
+      "case": "frontal",
+      "seconds": 19.49,
+      "error": null,
+      "saved": true,
+      "overall_before": 0.834,
+      "overall_after": 0.827,
+      "grade_after": "B",
+      "verdict_after": "retry",
+      "defect_after": "seam",
+      "sharp_before": 42.2,
+      "sharp_after": 39.6,
+      "identity_after": 0.908,
+      "scores_after": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 0.948,
+        "edge": 0.498,
+        "occlusion": 1.0,
+        "sharpness": 0.469,
+        "color": 0.724
+      }
+    },
+    {
+      "case": "blur",
+      "seconds": 11.2,
+      "error": null,
+      "saved": true,
+      "overall_before": 0.747,
+      "overall_after": 0.798,
+      "grade_after": "B",
+      "verdict_after": "retry",
+      "defect_after": "sharpness",
+      "sharp_before": 2.5,
+      "sharp_after": 13.2,
+      "identity_after": 0.888,
+      "scores_after": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 0.95,
+        "edge": 0.493,
+        "occlusion": 1.0,
+        "sharpness": 0.271,
+        "color": 0.687
+      }
+    },
+    {
+      "case": "side_face",
+      "seconds": 9.37,
+      "error": null,
+      "saved": true,
+      "overall_before": 0.828,
+      "overall_after": 0.81,
+      "grade_after": "B",
+      "verdict_after": "retry",
+      "defect_after": "seam",
+      "sharp_before": 46.8,
+      "sharp_after": 38.5,
+      "identity_after": 0.814,
+      "scores_after": {
+        "identity": 1.0,
+        "structure": 1.0,
+        "pose": 1.0,
+        "edge": 0.408,
+        "occlusion": 1.0,
+        "sharpness": 0.463,
+        "color": 0.63
+      }
+    }
+  ],
+  "restore_standalone": {
+    "seconds": 3.82,
+    "keys": [
+      "image",
+      "faces",
+      "fallback",
+      "usm",
+      "note"
+    ],
+    "saved": true
+  },
+  "param_strength": {
+    "feather_0.02": {
+      "mean_abs": 0.0055,
+      "max_abs": 11,
+      "pct_pixels_gt5": 0.002,
+      "pct_pixels_gt20": 0.0
+    },
+    "feather_0.60": {
+      "mean_abs": 0.0181,
+      "max_abs": 15,
+      "pct_pixels_gt5": 0.011,
+      "pct_pixels_gt20": 0.0
+    },
+    "color_off": {
+      "mean_abs": 0.0,
+      "max_abs": 0,
+      "pct_pixels_gt5": 0.0,
+      "pct_pixels_gt20": 0.0
+    }
+  },
+  "occlusion_case": {
+    "keys": [
+      "image",
+      "faces",
+      "seconds"
+    ],
+    "count": null,
+    "swapped": null,
+    "skipped": null,
+    "note": null,
+    "reason": null,
+    "status": null,
+    "identical_to_original": true
+  }
+}

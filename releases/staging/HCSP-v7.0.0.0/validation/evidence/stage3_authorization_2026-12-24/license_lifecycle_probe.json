@@ -1,0 +1,54 @@
+{
+  "cases": {
+    "installer_activate_written": {
+      "rejected_expected": false,
+      "assertion_pass": true,
+      "msg": "永久激活码校验通过"
+    },
+    "installer_reread_ok": {
+      "rejected_expected": false,
+      "assertion_pass": true,
+      "msg": "固定激活码校验通过"
+    },
+    "runtime_reads_installed_license": {
+      "rejected_expected": false,
+      "assertion_pass": true,
+      "msg": "固定激活码校验通过"
+    },
+    "bad_import_rejected": {
+      "rejected_expected": true,
+      "assertion_pass": true,
+      "msg": "许可证文件损坏（JSON 解析失败）: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+    },
+    "existing_license_intact_after_bad_import": {
+      "rejected_expected": false,
+      "assertion_pass": true,
+      "msg": "固定激活码校验通过"
+    },
+    "first_run_pass_written": {
+      "rejected_expected": false,
+      "assertion_pass": true,
+      "msg": "首次启动通行证已写入"
+    },
+    "first_run_pass_consumed_once": {
+      "rejected_expected": false,
+      "assertion_pass": true,
+      "msg": "first=True second=False"
+    },
+    "pass_machine_mismatch_rejected": {
+      "rejected_expected": true,
+      "assertion_pass": true,
+      "msg": "consumed=False"
+    },
+    "uninstall_clears_license": {
+      "rejected_expected": true,
+      "assertion_pass": true,
+      "msg": "未检测到许可证"
+    },
+    "uninstall_no_auth_leftover": {
+      "rejected_expected": false,
+      "assertion_pass": true,
+      "msg": "leftover=[]"
+    }
+  }
+}

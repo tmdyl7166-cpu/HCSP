@@ -1,0 +1,72 @@
+test_tracking_fsm            T1 unit/pipeline              tools.tests.test_tracking_fsm
+test_realtime_liveswapper    T1 unit/pipeline              tools.tests.test_realtime_liveswapper
+test_video_task              T1 unit/pipeline              tools.tests.test_video_task
+test_quality_loop            T1 unit/ai/pipeline           tools.tests.test_quality_loop
+test_model_service           T1 unit                       tools.tests.test_model_service
+test_generative              T1 unit/ai                    tools.tests.test_generative
+test_api_center              T1 unit/ai                    tools.tests.test_api_center
+test_backup_recovery         T1 unit                       tools.tests.test_backup_recovery
+test_phase_e_cloudgen        T1 unit/ai                    tools.tests.test_phase_e_cloudgen
+test_shot_plan               T1 unit/ai/pipeline           tools.tests.test_shot_plan
+test_task_manager            T1 unit                       tools.tests.test_task_manager
+test_task_ui                 T1 unit/integration           tools.tests.test_task_ui
+test_ai_workbench            T1 unit/ai/pipeline           tools.tests.test_ai_workbench
+test_workbench_flow          T1 unit/ai/pipeline           tools.tests.test_workbench_flow
+test_workbench_ui            T1 unit/integration/ai        tools.tests.test_workbench_ui
+test_security                T1 unit                       tools.tests.test_security
+test_camera_lifecycle        T1 unit/integration           tools.tests.test_camera_lifecycle
+test_virtual_camera          T1 unit/integration           tools.tests.test_virtual_camera
+selftest_policy              T2 unit/ai                    tools/selftest_policy.py [需要: models]
+selftest_scene_change        T1 unit                       tools/selftest_scene_change.py
+selftest_ai_presets          T1 unit/ai                    tools/selftest_ai_presets.py
+selftest_report              T2 unit                       tools/selftest_report.py [需要: models,demo,memory]
+selftest_diagnose            T1 unit                       tools/selftest_diagnose.py
+selftest_hardware            T1 unit                       tools/selftest_hardware.py
+selftest_quality             T2 unit                       tools/selftest_quality.py [需要: models,memory]
+selftest_identity            T1 unit                       tools/selftest_identity.py
+selftest_temporal            T1 unit                       tools/selftest_temporal.py
+selftest_occlusion_gate      T1 unit                       tools/selftest_occlusion_gate.py
+selftest_opt                 T1 unit/pipeline              tools/selftest_opt.py
+selftest_backend             T2 unit                       tools/selftest_backend.py [需要: models]
+selftest_ai                  T2 unit/ai                    tools/selftest_ai.py [需要: models,demo,memory]
+selftest_audio               T2 unit/pipeline              tools/selftest_audio.py [需要: models,demo,memory]
+selftest_performance_monitor T1 unit                       tools/selftest_performance_monitor.py
+selftest_model_hotswap       T2 unit                       tools/selftest_model_hotswap.py [需要: models,memory]
+selftest_degradation         T2 unit                       tools/selftest_degradation.py [需要: models,memory]
+selftest_session_lifecycle   T2 unit                       tools/selftest_session_lifecycle.py [需要: models,memory]
+selftest_pipeline            T2 pipeline                   tools/selftest_pipeline.py [需要: models,demo,memory]
+selftest_resume              T2 pipeline                   tools/selftest_resume.py [需要: models,demo,memory]
+selftest_rework              T2 pipeline                   tools/selftest_rework.py [需要: models,demo,memory]
+selftest_micro               T2 pipeline                   tools/selftest_micro.py [需要: models,memory]
+selftest_cancel              T1 pipeline                   tools/selftest_cancel.py
+selftest_queue               T1 pipeline                   tools/selftest_queue.py
+selftest_serial_queue        T1 pipeline/integration       tools/selftest_serial_queue.py
+selftest_video_ai            T2 pipeline                   tools/selftest_video_ai.py [需要: models,memory]
+selftest_replan              T2 ai                         tools/selftest_replan.py [需要: models,memory]
+selftest_retry_auto          T2 ai                         tools/selftest_retry_auto.py [需要: models,demo,memory]
+selftest_fallback            T2 ai                         tools/selftest_fallback.py [需要: models,memory]
+selftest_ai_page             T2 ai/integration             tools/selftest_ai_page.py [需要: models,demo]
+selftest_analysis            T2 ai                         tools/selftest_analysis.py [需要: models,memory]
+smoke_test                   T2 integration                tools/smoke_test.py [需要: models,project]
+selftest_ui_new              T1 integration                tools/selftest_ui_new.py
+selftest_layout_fit          T1 integration                tools/selftest_layout_fit.py
+selftest_no_scroll           T1 integration                tools/selftest_no_scroll.py
+selftest_ui_layout_v2        T1 integration                tools/selftest_ui_layout_v2.py
+verify_v601                  T2 regression/integration     tools/verification/_verify_v601.py [需要: models]
+selftest_v61                 T2 regression                 tools/selftest_v61.py [需要: models,memory]
+selftest_v621                T2 regression                 tools/selftest_v621.py [需要: models,memory]
+selftest_v623                T1 regression                 tools/selftest_v623.py [需要: win]
+selftest_v625                T1 regression                 tools/selftest_v625.py
+verify_ai_workbench          T2 regression                 tools/verification/_verify_ai_workbench.py [需要: models,memory]
+selftest_vcam                T1 integration                tools/selftest_vcam.py [需要: vcam]
+selftest_vcam_app            T1 integration                tools/selftest_vcam_app.py [需要: vcam]
+selftest_realtime            T2 regression                 tools/selftest_realtime.py [需要: models,camera]
+selftest_realtime_tracking   T2 regression                 tools/selftest_realtime_tracking.py [需要: models,memory]
+selftest_ort_perf            T2 regression                 tools/selftest_ort_perf.py [需要: models,memory]
+selftest_perf_p0             T2 regression                 tools/selftest_perf_p0.py [需要: models,memory]
+selftest_vram                T2 regression                 tools/selftest_vram.py [需要: models,memory]
+selftest_tracking            T2 regression                 tools/selftest_tracking.py [需要: models,memory]
+selftest_swap                T2 regression                 tools/selftest_swap.py [需要: models,memory]
+selftest_person              T2 regression                 tools/selftest_person.py [需要: models,memory]
+selftest_api_activation      T1 regression                 tools/selftest_api_activation.py [需要: network]
+selftest_chrome_vcam         T1 regression                 tools/selftest_chrome_vcam.py [需要: network,vcam]

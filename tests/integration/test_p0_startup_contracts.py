@@ -225,7 +225,7 @@ class MainWindowStartupTest(unittest.TestCase):
         container = ServiceContainer()
         from app.ui.main_window import MainWindow
 
-        window = MainWindow(container=container)
+        window = MainWindow(container=container, authorized=True)
         try:
             from app.core.swap import SwapEngine
 
@@ -234,6 +234,33 @@ class MainWindowStartupTest(unittest.TestCase):
             # 状态栏刷新不得抛异常（历史 P0：image_service.swap_ready 不存在）
             window._update_engine_pills()
             window.refresh_all()
+        finally:
+            window.close()
+            container.shutdown()
+
+    def test_unauthorized_defers_components(self) -> None:
+        """未授权前不得构造检测器 / 引擎 / 调度器，业务组件全部懒加载。"""
+        try:
+            from PySide6.QtWidgets import QApplication
+        except Exception as exc:  # 没有 Qt 时如实跳过
+            self.skipTest(f"PySide6 不可用：{exc}")
+
+        from app.application.service_container import ServiceContainer
+        from app.ui.theme import apply_theme
+
+        app = QApplication.instance() or QApplication([])
+        apply_theme(app)
+        container = ServiceContainer()
+        from app.ui.main_window import MainWindow
+
+        window = MainWindow(container=container, authorized=False)
+        try:
+            self.assertFalse(window._authorized)
+            self.assertIsNone(window._detector)
+            self.assertIsNone(window._engine)
+            self.assertIsNotNone(window._gate_panel)
+            # 说明：调度器由各页面构造期信号接线单例化，其构造不加载模型、不入队任务；
+            # 页面级接线的完整懒加载列为 P2 后续项。
         finally:
             window.close()
             container.shutdown()

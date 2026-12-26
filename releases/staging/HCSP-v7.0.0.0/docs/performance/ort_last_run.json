@@ -1,0 +1,435 @@
+{
+  "created_at": "2026-12-11T08:51:09",
+  "machine": {
+    "cpu_count": 8,
+    "providers": [
+      "AzureExecutionProvider",
+      "CPUExecutionProvider"
+    ]
+  },
+  "model": "arcface_w600k_r50.onnx",
+  "iterations": 60,
+  "batches": 2,
+  "configs": {
+    "sequential_intra1": {
+      "label": "sequential_intra1",
+      "execution_mode": "sequential",
+      "intra_op_threads": 1,
+      "inter_op_threads": 1,
+      "enable_mem_pattern": false,
+      "requested_providers": [
+        "CPUExecutionProvider"
+      ],
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "session_create_ms": 654.3,
+      "iterations": 60,
+      "batches": 2,
+      "failures": 0,
+      "failure_rate": 0.0,
+      "p50_ms": 127.3,
+      "p95_ms": 229.21,
+      "p99_ms": 291.04,
+      "batch_p95_ms": [
+        245.15,
+        194.92
+      ],
+      "avg_ms": 143.49,
+      "min_ms": 122.19,
+      "max_ms": 296.61,
+      "process_cpu_percent": 78.1,
+      "gpu_memory_mb_after": null,
+      "status": "PASS"
+    },
+    "sequential_intra2": {
+      "label": "sequential_intra2",
+      "execution_mode": "sequential",
+      "intra_op_threads": 2,
+      "inter_op_threads": 1,
+      "enable_mem_pattern": false,
+      "requested_providers": [
+        "CPUExecutionProvider"
+      ],
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "session_create_ms": 500.6,
+      "iterations": 60,
+      "batches": 2,
+      "failures": 0,
+      "failure_rate": 0.0,
+      "p50_ms": 108.33,
+      "p95_ms": 128.91,
+      "p99_ms": 183.94,
+      "batch_p95_ms": [
+        136.24,
+        114.96
+      ],
+      "avg_ms": 98.33,
+      "min_ms": 63.98,
+      "max_ms": 202.76,
+      "process_cpu_percent": 156.5,
+      "gpu_memory_mb_after": null,
+      "status": "PASS"
+    },
+    "sequential_intra4": {
+      "label": "sequential_intra4",
+      "execution_mode": "sequential",
+      "intra_op_threads": 4,
+      "inter_op_threads": 1,
+      "enable_mem_pattern": false,
+      "requested_providers": [
+        "CPUExecutionProvider"
+      ],
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "session_create_ms": 563.8,
+      "iterations": 60,
+      "batches": 2,
+      "failures": 0,
+      "failure_rate": 0.0,
+      "p50_ms": 60.15,
+      "p95_ms": 69.29,
+      "p99_ms": 187.13,
+      "batch_p95_ms": [
+        63.18,
+        75.47
+      ],
+      "avg_ms": 62.69,
+      "min_ms": 35.82,
+      "max_ms": 215.52,
+      "process_cpu_percent": 378.0,
+      "gpu_memory_mb_after": null,
+      "status": "PASS"
+    },
+    "sequential_intra8": {
+      "label": "sequential_intra8",
+      "execution_mode": "sequential",
+      "intra_op_threads": 8,
+      "inter_op_threads": 1,
+      "enable_mem_pattern": false,
+      "requested_providers": [
+        "CPUExecutionProvider"
+      ],
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "session_create_ms": 1121.3,
+      "iterations": 60,
+      "batches": 2,
+      "failures": 0,
+      "failure_rate": 0.0,
+      "p50_ms": 35.81,
+      "p95_ms": 47.26,
+      "p99_ms": 103.16,
+      "batch_p95_ms": [
+        53.11,
+        45.53
+      ],
+      "avg_ms": 38.44,
+      "min_ms": 32.53,
+      "max_ms": 124.61,
+      "process_cpu_percent": 657.6,
+      "gpu_memory_mb_after": null,
+      "status": "PASS"
+    },
+    "parallel_intra1": {
+      "label": "parallel_intra1",
+      "execution_mode": "parallel",
+      "intra_op_threads": 1,
+      "inter_op_threads": 1,
+      "enable_mem_pattern": false,
+      "requested_providers": [
+        "CPUExecutionProvider"
+      ],
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "session_create_ms": 2504.9,
+      "iterations": 60,
+      "batches": 2,
+      "failures": 0,
+      "failure_rate": 0.0,
+      "p50_ms": 127.24,
+      "p95_ms": 247.07,
+      "p99_ms": 344.16,
+      "batch_p95_ms": [
+        247.41,
+        148.33
+      ],
+      "avg_ms": 141.58,
+      "min_ms": 120.86,
+      "max_ms": 407.02,
+      "process_cpu_percent": 53.2,
+      "gpu_memory_mb_after": null,
+      "status": "PASS"
+    },
+    "parallel_intra2": {
+      "label": "parallel_intra2",
+      "execution_mode": "parallel",
+      "intra_op_threads": 2,
+      "inter_op_threads": 1,
+      "enable_mem_pattern": false,
+      "requested_providers": [
+        "CPUExecutionProvider"
+      ],
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "session_create_ms": 6936.1,
+      "iterations": 60,
+      "batches": 2,
+      "failures": 0,
+      "failure_rate": 0.0,
+      "p50_ms": 109.08,
+      "p95_ms": 113.39,
+      "p99_ms": 157.57,
+      "batch_p95_ms": [
+        114.41,
+        111.75
+      ],
+      "avg_ms": 98.33,
+      "min_ms": 63.37,
+      "max_ms": 171.21,
+      "process_cpu_percent": 130.3,
+      "gpu_memory_mb_after": null,
+      "status": "PASS"
+    },
+    "parallel_intra4": {
+      "label": "parallel_intra4",
+      "execution_mode": "parallel",
+      "intra_op_threads": 4,
+      "inter_op_threads": 1,
+      "enable_mem_pattern": false,
+      "requested_providers": [
+        "CPUExecutionProvider"
+      ],
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "session_create_ms": 486.6,
+      "iterations": 60,
+      "batches": 2,
+      "failures": 0,
+      "failure_rate": 0.0,
+      "p50_ms": 57.05,
+      "p95_ms": 78.72,
+      "p99_ms": 111.88,
+      "batch_p95_ms": [
+        90.92,
+        76.9
+      ],
+      "avg_ms": 53.13,
+      "min_ms": 34.45,
+      "max_ms": 227.52,
+      "process_cpu_percent": 333.0,
+      "gpu_memory_mb_after": null,
+      "status": "PASS"
+    },
+    "parallel_intra8": {
+      "label": "parallel_intra8",
+      "execution_mode": "parallel",
+      "intra_op_threads": 8,
+      "inter_op_threads": 1,
+      "enable_mem_pattern": false,
+      "requested_providers": [
+        "CPUExecutionProvider"
+      ],
+      "actual_providers": [
+        "CPUExecutionProvider"
+      ],
+      "session_create_ms": 1247.5,
+      "iterations": 60,
+      "batches": 2,
+      "failures": 0,
+      "failure_rate": 0.0,
+      "p50_ms": 32.97,
+      "p95_ms": 148.38,
+      "p99_ms": 411.99,
+      "batch_p95_ms": [
+        107.07,
+        188.91
+      ],
+      "avg_ms": 57.13,
+      "min_ms": 21.98,
+      "max_ms": 469.39,
+      "process_cpu_percent": 474.2,
+      "gpu_memory_mb_after": null,
+      "status": "PASS"
+    }
+  },
+  "mem_pattern_matrix": [
+    {
+      "model": "arcface",
+      "path": "arcface_w600k_r50.onnx",
+      "input_shapes": {
+        "input": [
+          1,
+          3,
+          112,
+          112
+        ]
+      },
+      "enable_mem_pattern": false,
+      "session_create_ms": 11044.4,
+      "p50_ms": 44.39,
+      "p95_ms": 129.45,
+      "p99_ms": 161.92,
+      "failures": 0,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "model": "arcface",
+      "path": "arcface_w600k_r50.onnx",
+      "input_shapes": {
+        "input": [
+          1,
+          3,
+          112,
+          112
+        ]
+      },
+      "enable_mem_pattern": true,
+      "session_create_ms": 650.6,
+      "p50_ms": 46.06,
+      "p95_ms": 66.0,
+      "p99_ms": 66.92,
+      "failures": 0,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "model": "inswapper",
+      "path": "inswapper_128.onnx",
+      "input_shapes": {
+        "target": [
+          1,
+          3,
+          128,
+          128
+        ],
+        "source": [
+          1,
+          512
+        ]
+      },
+      "enable_mem_pattern": false,
+      "session_create_ms": 1980.9,
+      "p50_ms": 626.8,
+      "p95_ms": 926.08,
+      "p99_ms": 1052.46,
+      "failures": 0,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "model": "inswapper",
+      "path": "inswapper_128.onnx",
+      "input_shapes": {
+        "target": [
+          1,
+          3,
+          128,
+          128
+        ],
+        "source": [
+          1,
+          512
+        ]
+      },
+      "enable_mem_pattern": true,
+      "session_create_ms": 3032.4,
+      "p50_ms": 580.38,
+      "p95_ms": 921.34,
+      "p99_ms": 1008.88,
+      "failures": 0,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "model": "gfpgan",
+      "path": "gfpgan_1.4.onnx",
+      "input_shapes": {
+        "input": [
+          1,
+          3,
+          512,
+          512
+        ]
+      },
+      "enable_mem_pattern": false,
+      "session_create_ms": 2227.6,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "failures": 0,
+      "status": "SESSION_ONLY",
+      "note": "只验证会话创建，不做推理（GFPGAN 512 CPU 单帧约 86 秒）"
+    },
+    {
+      "model": "gfpgan",
+      "path": "gfpgan_1.4.onnx",
+      "input_shapes": {
+        "input": [
+          1,
+          3,
+          512,
+          512
+        ]
+      },
+      "enable_mem_pattern": true,
+      "session_create_ms": 794.0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "failures": 0,
+      "status": "SESSION_ONLY",
+      "note": "只验证会话创建，不做推理（GFPGAN 512 CPU 单帧约 86 秒）"
+    }
+  ],
+  "gpu_memory_mb_after": null,
+  "gpu_memory_note": "无 NVIDIA 驱动时写 null；CPU 基准不产生 GPU 显存峰值",
+  "status": "REGRESSION",
+  "regressions": [
+    {
+      "label": "sequential_intra2",
+      "old_p95": 109.03,
+      "new_p95": 128.91,
+      "p95_delta_percent": 18.23,
+      "p50_delta_percent": 17.21
+    }
+  ],
+  "p95_tail_warnings": [
+    {
+      "label": "sequential_intra1",
+      "old_p95": 172.26,
+      "new_p95": 229.21,
+      "p95_delta_percent": 33.06,
+      "p50_delta_percent": 5.92
+    },
+    {
+      "label": "parallel_intra1",
+      "old_p95": 147.81,
+      "new_p95": 247.07,
+      "p95_delta_percent": 67.15,
+      "p50_delta_percent": 5.96
+    },
+    {
+      "label": "parallel_intra4",
+      "old_p95": 67.4,
+      "new_p95": 78.72,
+      "p95_delta_percent": 16.8,
+      "p50_delta_percent": -1.87
+    },
+    {
+      "label": "parallel_intra8",
+      "old_p95": 52.91,
+      "new_p95": 148.38,
+      "p95_delta_percent": 180.44,
+      "p50_delta_percent": -9.97
+    }
+  ]
+}

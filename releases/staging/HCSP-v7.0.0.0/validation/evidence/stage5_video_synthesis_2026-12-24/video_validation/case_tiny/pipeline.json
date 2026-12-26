@@ -1,0 +1,48 @@
+{
+  "input": "Cache\\v621_test\\tiny.mp4",
+  "source": "assets\\demo\\source_face.jpg",
+  "output": "validation\\evidence\\stage5_video_synthesis_2026-12-24\\video_validation\\case_tiny\\final.mp4",
+  "options": {
+    "start": 0.0,
+    "end": 0.0,
+    "resolution": "source",
+    "fps_mode": "source",
+    "fps": 0.0,
+    "keep_audio": false,
+    "image_format": "jpg",
+    "quality": 95,
+    "max_size": 0,
+    "engine_mode": "inswapper",
+    "label_note": "",
+    "restore": false,
+    "swap_all": true,
+    "color": true,
+    "feather": 0.22,
+    "segment_frames": 0,
+    "resume": false
+  },
+  "output_exists": true,
+  "validate_output": {
+    "ok": true,
+    "message": "输出可播放，时长 0.50s",
+    "info": {
+      "exists": true,
+      "video": true,
+      "duration": 0.5,
+      "frames": 0,
+      "has_audio": false,
+      "audio_seconds": 0.0,
+      "audio_seconds_diff": 0.0
+    }
+  },
+  "verify": {
+    "valid": true,
+    "duration": 0.5,
+    "fps": 10.0,
+    "width": 468,
+    "height": 596,
+    "frames": 5,
+    "has_audio": false,
+    "size": 33791
+  }
+}

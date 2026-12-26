@@ -13,6 +13,7 @@ from app.core.paths import APP_ROOT
 from app.core.settings import settings
 from app.core.job_scheduler import JobScheduler
 from app.core.resources import VramMonitor
+from app.core.error_log import note_swallowed
 
 from .image_service import ImageService
 from .video_service import VideoService
@@ -95,21 +96,21 @@ class ServiceContainer:
         if self._realtime_service is not None:
             try:
                 self._realtime_service.shutdown()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed("app/application/service_container.py:shutdown.realtime", exc)
         # 停止任务调度器
         if self._scheduler is not None:
             try:
                 self._scheduler.shutdown()
-            except Exception:
-                pass
+            except Exception as exc:
+                note_swallowed("app/application/service_container.py:shutdown.scheduler", exc)
         # 关闭项目与成果服务
         for svc in (self._project_service, self._artifact_service):
             if svc is not None:
                 try:
                     svc.shutdown()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    note_swallowed("app/application/service_container.py:shutdown.service", exc)
 
 
 service_container = ServiceContainer()  # 延迟创建由主程序在授权后进行，这里提前创建单例以支持导入

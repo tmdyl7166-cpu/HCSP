@@ -1,0 +1,94 @@
+{
+  "id": "scene_1ba53b95",
+  "name": "场景 01",
+  "mode": "video",
+  "source_id": "src_bec62366",
+  "target_id": "",
+  "selected": [],
+  "mapping": {},
+  "params": {
+    "face": {
+      "match_mode": "auto",
+      "detect_threshold": 0.85,
+      "multi_map": true,
+      "overlay": true,
+      "similarity_threshold": 0.42
+    },
+    "blend": {
+      "strength": 0.9,
+      "edge_feather": true,
+      "color_match": true,
+      "light_match": true,
+      "mask": "auto",
+      "preview_quality": "中",
+      "restore": false,
+      "feather": 0.3
+    },
+    "video": {
+      "start": 0.0,
+      "end": 0.0,
+      "fps_mode": "source",
+      "fps": 0,
+      "resolution": "source",
+      "codec": "mp4v",
+      "keep_audio": true,
+      "resume": false
+    },
+    "image": {
+      "max_size": 0,
+      "format": "jpg",
+      "quality": 95,
+      "keep_ratio": true,
+      "keep_exif": true
+    },
+    "gpu": {
+      "device": "auto",
+      "vram_limit": 3.0,
+      "proc_res": 512,
+      "batch": 4,
+      "low_vram": true,
+      "priority": "balanced"
+    },
+    "output": {
+      "dir": "",
+      "name": "{scene}_{time}",
+      "codec": "mp4v",
+      "resolution": "source",
+      "fps": "source",
+      "audio_codec": "aac",
+      "image_format": "jpg",
+      "autosave": true
+    }
+  },
+  "outputs": [
+    {
+      "version": "v001",
+      "type": "final",
+      "kind": "image",
+      "name": "result_20261226_204137.jpg",
+      "path": "D:\\A\\HCSP\\Projects\\我的项目 001_20261226\\outputs\\ar_20261226_204137\\result_20261226_204137.jpg",
+      "resolution": "960×1280",
+      "time": "2026-12-26 20:41:44",
+      "note": "AR 自动合成",
+      "folder": "ar_20261226_204137",
+      "task_id": "pipeline_20261226_204137",
+      "report": "D:\\A\\HCSP\\Projects\\我的项目 001_20261226\\outputs\\ar_20261226_204137\\report_20261226_204137.md"
+    },
+    {
+      "version": "v002",
+      "type": "final",
+      "kind": "image",
+      "name": "result_20261226_211451.jpg",
+      "path": "D:\\A\\HCSP\\Outputs\\result_20261226_211451.jpg",
+      "resolution": "1600×900",
+      "time": "2026-12-26 21:15:17",
+      "note": "AI智能合成工作台｜质量达标｜输出检查通过",
+      "folder": "",
+      "task_id": "",
+      "report": ""
+    }
+  ],
+  "note": "",
+  "created": "2026-12-26 20:41:08",
+  "updated": "2026-12-26 21:14:51"
+}

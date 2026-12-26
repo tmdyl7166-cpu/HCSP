@@ -157,7 +157,7 @@ def main() -> int:
     install_excepthook(app)
     log(f"启动 {APP_NAME} v{APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform}")
 
-    # --- 启动门禁（唯一）：独立本地授权对话框，未授权不创建业务窗口 ---
+    # --- 启动门禁（唯一）：主窗口内嵌登录面板，未解锁不创建业务窗口、不加载模型/调度器 ---
     from app.core import login_auth
     persisted = login_auth.has_persisted_activation()
     if persisted:

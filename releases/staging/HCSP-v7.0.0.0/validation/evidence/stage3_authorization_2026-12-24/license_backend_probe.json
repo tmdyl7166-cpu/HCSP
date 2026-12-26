@@ -1,0 +1,153 @@
+{
+  "symbols": {
+    "MAX_FAILURES": true,
+    "TOTP_DIGITS": true,
+    "current_totp": true,
+    "verify_totp": true,
+    "normalize_activation_code": true,
+    "verify_activation_code": true,
+    "activate_at": true,
+    "create_first_run_pass": true,
+    "delete_license_at": true,
+    "license_status_at": true,
+    "record_failure": true,
+    "locked_seconds": true,
+    "clear_failures": true,
+    "machine_code": true,
+    "mark_session_verified": true,
+    "consume_first_run_pass": true,
+    "license_status": true
+  },
+  "cases": {
+    "valid_signed": {
+      "ok": true,
+      "msg": "Ed25519 签名验证通过"
+    },
+    "tampered_product": {
+      "ok": false,
+      "msg": "Ed25519 签名验证失败: "
+    },
+    "tampered_machine": {
+      "ok": false,
+      "msg": "机器码不匹配：许可证不属于本机"
+    },
+    "tampered_code_id": {
+      "ok": false,
+      "msg": "Ed25519 签名验证失败: "
+    },
+    "tampered_activated_at": {
+      "ok": false,
+      "msg": "Ed25519 签名验证失败: "
+    },
+    "tampered_v": {
+      "ok": false,
+      "msg": "Ed25519 签名验证失败: "
+    },
+    "wrong_signature": {
+      "ok": false,
+      "msg": "Ed25519 签名验证失败: "
+    },
+    "forged_pubkey_ignored": {
+      "ok": true,
+      "msg": "Ed25519 签名验证通过"
+    },
+    "attacker_own_keypair": {
+      "ok": false,
+      "msg": "Ed25519 签名验证失败: "
+    },
+    "hmac_rejected": {
+      "ok": false,
+      "msg": "不受支持的签名算法: hmac - 新许可证必须使用 Ed25519"
+    },
+    "unknown_algo": {
+      "ok": false,
+      "msg": "不受支持的签名算法: plain - 新许可证必须使用 Ed25519"
+    },
+    "missing_field": {
+      "ok": false,
+      "msg": "缺少必要字段: code_id"
+    },
+    "machine_mismatch": {
+      "ok": false,
+      "msg": "机器码不匹配：许可证不属于本机"
+    },
+    "fixed_code_record": {
+      "ok": true,
+      "msg": "固定激活码校验通过"
+    },
+    "fixed_code_bad_hash": {
+      "ok": false,
+      "msg": "固定激活码摘要无效"
+    }
+  },
+  "totp": {
+    "seed_len": 32,
+    "current_valid": true,
+    "wrong_code": true,
+    "bad_format": true,
+    "old_window_rejected": true
+  },
+  "lockout": {
+    "sequence": [
+      {
+        "n": 1,
+        "locked": false,
+        "note": "还剩 4 次尝试机会",
+        "left": 0,
+        "count": 1
+      },
+      {
+        "n": 2,
+        "locked": false,
+        "note": "还剩 3 次尝试机会",
+        "left": 0,
+        "count": 2
+      },
+      {
+        "n": 3,
+        "locked": false,
+        "note": "还剩 2 次尝试机会",
+        "left": 0,
+        "count": 3
+      },
+      {
+        "n": 4,
+        "locked": false,
+        "note": "还剩 1 次尝试机会",
+        "left": 0,
+        "count": 4
+      },
+      {
+        "n": 5,
+        "locked": true,
+        "note": "验证失败次数过多，已锁定 5 分钟",
+        "left": 299,
+        "count": 0
+      },
+      {
+        "n": 6,
+        "locked": true,
+        "note": "验证失败次数过多，已锁定 5 分钟",
+        "left": 299,
+        "count": 0
+      }
+    ],
+    "locked_at_5": true,
+    "left_positive": true,
+    "threshold": 5,
+    "lockout_seconds": 300,
+    "after_clear": true
+  },
+  "notes": [],
+  "machine_code": "791d4f9b20f831f0f394824e31d62bb3",
+  "activation_codes": {
+    "normalize_ok": true,
+    "verify_valid": true,
+    "verify_lowercase": true,
+    "verify_wrong": true,
+    "verify_bad_format": true
+  },
+  "installer_import": {
+    "ok": true
+  }
+}

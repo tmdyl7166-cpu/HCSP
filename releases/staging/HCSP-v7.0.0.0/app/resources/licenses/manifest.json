@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "updated": "2026-12-11",
+  "note": "随程序内置的模型许可清单。若安装目录存在 Models/manifest.json，以用户目录清单为准；许可条款与最新说明以官方来源页面为准，程序不代为授权。",
+  "models": {
+    "yunet": {
+      "name": "人脸定位（YuNet）",
+      "license": "OpenCV Zoo 模型许可（以官方页面为准）",
+      "commercial_allowed": false,
+      "license_file": "",
+      "license_url": "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet",
+      "source_url": "https://github.com/opencv/opencv_zoo",
+      "detail": "模型许可随 OpenCV Zoo 发布；商用前请核对官方页面声明"
+    },
+    "arcface": {
+      "name": "人脸特征（ArcFace W600K R50）",
+      "license": "InsightFace 预训练模型（仅限非商业研究）",
+      "commercial_allowed": false,
+      "license_file": "",
+      "license_url": "https://github.com/deepinsight/insightface",
+      "source_url": "https://github.com/facefusion/facefusion-assets",
+      "detail": "InsightFace 预训练模型仅限非商业研究使用；商用需先取得授权"
+    },
+    "inswapper": {
+      "name": "换脸推理（inswapper_128）",
+      "license": "InsightFace inswapper（仅限非商业研究）",
+      "commercial_allowed": false,
+      "license_file": "",
+      "license_url": "https://github.com/deepinsight/insightface",
+      "source_url": "https://github.com/facefusion/facefusion-assets",
+      "detail": "inswapper 仅限非商业研究使用；商用需先取得授权"
+    },
+    "gfpgan": {
+      "name": "人脸修复（GFPGAN 1.4）",
+      "license": "GFPGAN（以官方页面为准）",
+      "commercial_allowed": false,
+      "license_file": "",
+      "license_url": "https://github.com/TencentARC/GFPGAN",
+      "source_url": "https://github.com/facefusion/facefusion-assets",
+      "detail": "GFPGAN 许可以官方仓库声明为准；商用前请自行核对"
+    }
+  }
+}

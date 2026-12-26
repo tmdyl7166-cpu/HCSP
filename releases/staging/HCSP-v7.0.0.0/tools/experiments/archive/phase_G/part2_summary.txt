@@ -1,0 +1,26 @@
+selftest_fallback => [1/1] PASS selftest_fallback            8 用例 · 38.32s
+selftest_ai_page => [1/1] PASS selftest_ai_page             19 用例 · 45.86s
+selftest_analysis => [1/1] PASS selftest_analysis            17 用例 · 102.7s
+smoke_test => [1/1] PASS smoke_test                   18 用例 · 112.13s
+selftest_ui_new => [1/1] PASS selftest_ui_new              72 用例 · 15.32s
+selftest_layout_fit => [1/1] PASS selftest_layout_fit          181 用例 · 4.25s
+selftest_no_scroll => [1/1] PASS selftest_no_scroll           142 用例 · 13.9s
+selftest_ui_layout_v2 => [1/1] PASS selftest_ui_layout_v2        57 用例 · 2.76s
+verify_v601 => [1/1] PASS verify_v601                  29 用例 · 33.48s
+selftest_v61 => [1/1] PASS selftest_v61                 17 用例 · 45.8s
+selftest_v621 => [1/1] PASS selftest_v621                16 用例 · 8.07s
+selftest_v623 => [1/1] PASS selftest_v623                24 用例 · 4.25s
+selftest_v625 => [1/1] PASS selftest_v625                40 用例 · 7.34s
+verify_ai_workbench => [1/1] PASS verify_ai_workbench          16 用例 · 27.2s
+selftest_vcam => [1/1] PASS selftest_vcam                0 用例 · 4.7s
+selftest_vcam_app => [1/1] PASS selftest_vcam_app            0 用例 · 2.75s
+selftest_realtime => [1/1] SKIP selftest_realtime            未检测到可用摄像头，需要真实环境验证
+selftest_realtime_tracking => [1/1] PASS selftest_realtime_tracking   12 用例 · 8.21s
+selftest_ort_perf => [1/1] PASS selftest_ort_perf            0 用例 · 108.77s
+selftest_perf_p0 => [1/1] PASS selftest_perf_p0             38 用例 · 5.61s
+selftest_vram => [1/1] PASS selftest_vram                27 用例 · 1.48s
+selftest_tracking => [1/1] PASS selftest_tracking            14 用例 · 12.97s
+selftest_swap => [1/1] PASS selftest_swap                0 用例 · 96.05s
+selftest_person => [1/1] PASS selftest_person              9 用例 · 23.56s
+selftest_api_activation => [1/1] SKIP selftest_api_activation      需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）
+selftest_chrome_vcam => [1/1] SKIP selftest_chrome_vcam         需要外部网络/API（设置 HCSP_TEST_NETWORK=1 才执行）

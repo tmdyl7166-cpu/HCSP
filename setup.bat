@@ -61,11 +61,24 @@ if exist ".venv\Scripts\python.exe" (
         exit /b 1
     )
 )
+
+rem 校验 64 位 Python（32 位无法运行随包 ONNX 运行时）
+".venv\Scripts\python.exe" -c "import struct,sys; sys.exit(0 if struct.calcsize('P')==8 else 1)"
+if errorlevel 1 (
+    echo [失败] 需要 64 位 Python 3.10+，检测到 32 位环境。请安装 64 位 Python 后重试。
+    pause
+    exit /b 1
+)
 echo.
 
 rem ---------- 3. 安装组件 ----------
 echo [3/4] 正在安装界面、图像处理与 AI 运算组件（首次约 3-8 分钟）...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip --disable-pip-version-check -q
+if errorlevel 1 (
+    echo [失败] pip 升级失败，请检查网络后重新运行 setup.bat。
+    pause
+    exit /b 1
+)
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt --disable-pip-version-check --timeout 120
 if errorlevel 1 (
     echo [重试] 网络较慢，正在切换备用下载线路...
@@ -76,6 +89,14 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+
+rem 核验关键运行依赖可真实导入（缺失即中断，不伪装安装成功）
+".venv\Scripts\python.exe" -c "import PySide6, cv2, numpy, onnxruntime, imageio_ffmpeg; print('核心依赖导入正常')"
+if errorlevel 1 (
+    echo [失败] 关键依赖导入异常，请把上方红字反馈后重新运行 setup.bat。
+    pause
+    exit /b 1
+)
 echo.
 
 rem ---------- 4. 下载 AI 模型 ----------
@@ -83,20 +104,34 @@ echo [4/4] AI 模型说明：
 echo     · 人脸定位模型约 0.2 MB（必需，几秒完成）
 echo     · 换脸与人脸特征模型约 0.7 GB（可选，网络慢时可稍后再装）
 echo.
+set "MODEL_FAIL=0"
 choice /c YN /n /t 15 /d Y /m "现在下载换脸模型吗？[Y=现在下载 / N=稍后在软件里下载] "
 if errorlevel 2 (
     echo 已跳过。进入软件后可在「设置 - 模型管理」里一键安装。
     ".venv\Scripts\python.exe" -m tools.model_management.fetch_models
+    if errorlevel 1 set "MODEL_FAIL=1"
 ) else (
     ".venv\Scripts\python.exe" -m tools.model_management.fetch_models --all
+    if errorlevel 1 set "MODEL_FAIL=1"
 )
 
 echo.
 echo ---------- 环境检测 ----------
 ".venv\Scripts\python.exe" -m tools.diagnostics.environment.env_check
+if errorlevel 1 (
+    echo.
+    echo [失败] 环境检测存在必须修复的问题，请查看上方红字与 Logs\环境检测报告.txt 后重试。
+    pause
+    exit /b 1
+)
 echo.
 echo ============================================================
-echo   安装完成！双击 run.bat 即可启动软件。
+if "%MODEL_FAIL%"=="1" (
+    echo   注意：运行依赖已安装，但部分 AI 模型未完整下载。
+    echo   可进入软件后在「设置 - 模型管理」一键补装，或稍后重跑本向导。
+) else (
+    echo   安装完成！双击 run.bat 即可启动软件。
+)
 echo   如果打不开，请双击 run_console.bat，把窗口里的文字反馈给我们。
 echo ============================================================
 pause

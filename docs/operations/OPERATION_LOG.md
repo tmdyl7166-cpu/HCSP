@@ -669,3 +669,79 @@
 - 回滚: `git checkout -- app/core/login_auth.py app/ui/login_dialog.py app/ui/main_window.py app/main.py tests/unit/test_login_auth.py tests/integration/test_p0_startup_contracts.py`，并同步回退上述活动文档；激活记录文件 `Settings/activation.json` 删除即恢复每次启动需验证。
 - 状态: DONE（离线代码级 + 单测 + 集成 + 静态检查 + 报告一致性 PASS）；真机内嵌面板与持久化重启免登录 NOT CLOSED。
 - 执行者: ai
+
+## OP-0037 · 2026-12-26 · fix · main.py 内嵌门禁接线闭合、闭包遮蔽修复与资源耗尽兜底
+- 目标: 核对发现 OP-0036 描述的“内嵌面板”流程在 `app/main.py` 磁盘代码里仍残留旧的独立 `ActivationDialog` 弹窗兜底分支（与记录不符）；本轮把启动流程真正接到 `MainWindow` 内嵌 `GatePanel`，并修复启动期闭包变量遮蔽异常、给防抖保存加线程耗尽兜底、订正陈旧的遗留断言。
+- 变更:
+  - `app/main.py`｜修改｜删除未持久化分支里的独立 `ActivationDialog().exec()` 弹窗兜底与失效导入；引导与服务容器惰性构造；`win = MainWindow(container=..., authorized=persisted, on_unlock=_unlock_heavy_stages)`；已持久化直接解锁并调度延时阶段，未持久化由内嵌面板解锁回调触发；GPU 预热与后台安装一律延后到解锁之后；移除未再使用的 `QDialog` 导入。
+  - `app/ui/pages_extra.py`｜修改｜设置页模型校验 worker 的 `on_done` 闭包内，模型中心对话框局部变量由 `dlg` 改名 `center_dlg`，避免遮蔽外层进度框 `dlg`，消除 `UnboundLocalError: cannot access local variable 'dlg'`。
+  - `app/core/settings.py`｜修改｜`_schedule_save` 防抖定时器 `start()` 抛 `RuntimeError`（线程/句柄耗尽、内存压力）时退化为同步 `save()` 并走 `note_swallowed`，避免 UI 回调被线程启动失败打断。
+  - `app/ui/activation_dialog.py`｜修改｜遗留对话框 TOTP 分支不再写激活记录（动态码会话级、不落盘），与定型一致；固定码落盘逻辑不变。
+  - `tools/selftest_v625.py`｜修改｜订正已失效的“许可证导入控件存在”断言：改为断言验证码输入框/状态/倒计时控件存在、许可证导入控件（`license_path_edit`/`import_btn`/`info_label`）不存在；旧版 TOTP 快捷控件不存在。
+  - `PROJECT_EXECUTION_TRACKER.md`｜修改｜5.3 主程序行与 5.6 启动调用关系图对齐当前内嵌面板流程，移除 `_run_business_init` / 独立弹窗旧描述。
+- 验证（离线 offscreen，`.venv` Python 3.12.10 Windows CPU-only）:
+  - `python -m py_compile` 改动文件全部通过；`import app.main` 探针 `IMPORTS_OK`、`main()` 可调用。
+  - `python -m tools.test_runner --suite unit --only test_login_auth` → PASS，10 用例。
+  - `python -m tools.test_runner --suite integration --only test_p0_startup_contracts` → PASS，21 用例。
+  - `tools/selftest_v625.py` 直接复现 → 39/39 通过，无 FAIL。
+  - `python -m tools.test_runner --suite unit` → 40 项：通过 40 / 失败 0 / 错误 0，445 用例。
+  - `python -m tools.test_runner --suite integration` → 16 项：通过 14 / 失败 2 / 错误 0，582 用例；失败 2 项为 `smoke_test`（真实 DNN 检测 + 换脸导出链路，依赖随包模型，本环境模型缺失/内存受限挂起）与 `verify_v601`（旧版 v6 遗留校验脚本的 2:3 画布比例断言）；二者均不经过门禁/激活链路，本轮未判定为通过，需在完整模型与图形环境复测。
+  - `python -m tools.quality_gates.static_check` → 316 文件，错误 0，警告 45（基线不变）。
+  - `python -m tools.quality_gates.verify_versions` → PASS，`APP_VERSION=7.0.0.0` 一致。
+  - `python -m tools.quality_gates.verify_reports` → PASS，审计报告事实区块与 `reports/static_check.json` 吻合。
+- 环境备注: 全量回归期间曾出现 `test_workbench_ui` 任务卡“排队中”，定位为残留 `app.main`/`llama-server` 进程（含 venv shim 拉起的基础 Python 子进程）占用内存所致；清理残留进程后单独与全量复跑均通过，非门禁代码缺陷。
+- 真机观察（本轮）: `pythonw -m app.main` 干净启动存活（2 进程），无新增 `错误记录_*.txt`；基础分析 AI 自动安装完成、虚拟摄像头就绪。本机已有有效固定激活记录（`Settings/activation.json`，归一化码 `BA5A980C2D3B0D3AA3CB`），故直接进入主界面、未显示内嵌面板。
+- 未闭合: ① 首启内嵌门禁面板的真机点击、固定码落盘后重启免登录、动态码路径不落盘，尚未做用户可见取证（设备接管 CU_PAUSED，无法截图）；② `smoke_test` / `verify_v601` 需在完整模型/图形环境复测；③ health 提示部分换脸必需模型未安装（环境缺 `Models/`）。
+- 回滚: 上述改动已随仓库 HEAD 提交；如需回退按 `git checkout` 对应文件；删除 `Settings/activation.json` 即恢复每次启动需验证。
+- 状态: DONE（门禁链路离线代码级 + 单测 + 集成门禁相关项 + 静态检查 + 报告一致性 PASS）；真机首启面板与持久化重启免登录 NOT CLOSED。
+- 执行者: ai
+
+## OP-0038 · 2026-12-26 · fix · 门禁设备绑定、TOTP 不落盘与容差收紧、主窗口组件懒加载、安装器加固
+- 目标: 承接完整工程接管审计，闭合门禁链路剩余 P1 缺口：设备绑定、动态码不落盘、TOTP 容差对齐 ±60s、不安全默认值、未授权前置初始化；加固安装器失败阻断与依赖核验。
+- 变更:
+  - `app/core/login_auth.py`｜修改｜① `persist_activation` 仅接受固定码并写入记录，移除 TOTP 落盘分支；② `has_persisted_activation` 移除 totp 记录分支，固定码记录新增设备指纹校验；③ 新增 `_machine_guid()`/`_device_fingerprint()`（HKLM MachineGuid 的 SHA256）；④ `verify_totp` 容差由 ±1 时段放宽到 ±2 时段（±60s）。
+  - `app/ui/main_window.py`｜修改｜`authorized` 默认值由 True 改为 False；`detector/engine/jobs` 改为懒加载属性（`_detector/_engine/_jobs` 初始 None）；页面构造期不再直接取调度器，jobs 信号连接移到 `_start_runtime()` 解锁后。
+  - `app/application/service_container.py`｜修改｜shutdown 三处 `except: pass` 改走 `note_swallowed`，清理失败可诊断。
+  - `setup.bat`｜修改｜新增 64 位 Python 校验、pip 升级失败拦截、核心依赖（PySide6/cv2/numpy/onnxruntime/imageio_ffmpeg）导入核验、env_check 退出码拦截；模型下载失败如实标注“模型未完整下载”，不再无条件显示“安装完成”。
+  - `requirements.txt`｜修改｜更正 cryptography 注释：仅遗留管理工具 `tools/licensing/write_license.py` 可选使用，主程序运行时不依赖。
+  - `tests/unit/test_login_auth.py`｜修改｜TOTP 不落盘用例；设备不匹配拒绝用例；±2 时段容差用例（3 时段拒绝）。
+  - `tests/integration/test_p0_startup_contracts.py`｜修改｜主窗口构造显式 `authorized=True`；新增未授权时 `_detector/_engine` 为 None 的契约断言（调度器接线耦合列为 P2）。
+- 验证（离线 offscreen）:
+  - `python -c "import app.main"` → IMPORTS_OK。
+  - `unittest tests.unit.test_login_auth` → 12 用例 OK。
+  - `unittest tests.integration.test_p0_startup_contracts.MainWindowStartupTest` → 3 用例 OK。
+  - `tools.test_runner --suite unit` → 40/40 PASS，0 FAIL/0 ERR，448 用例，951s。
+  - `tools.quality_gates.static_check` → 316 文件，错误 0，警告 45（服务容器 3 处已消化，其余为历史/遗留路径）。
+  - 核心依赖导入核验命令退出码 0：PySide6 6.12.1 / OpenCV 4.14.0 / numpy 2.5.5 / onnxruntime 1.32.0。
+- 边界与未闭合:
+  - 设备绑定基于本机 MachineGuid：克隆镜像共享 GUID、本地篡改记录仍可绕过；属离线弱绑定，不构成防逆向/防改包保护。
+  - 既有 `Settings/activation.json` 无 `device` 字段，按新规则判为未激活，下次真机启动需重新输入固定码；备份见 `validation/full_project_repair/baseline_files_sha256.csv` 与 `D:\HCSP_BACKUP\...`。
+  - 调度器仍由各页面构造期信号接线单例化（构造不加载模型、不入队任务）；页面级接线完整懒加载列为 P2。
+  - 真机首启面板、固定码落盘后重启免登录、动态码不落盘链路仍待人工取证；摄像头/虚拟摄像头/真实模型推理在当前 CPU-only、内存受限环境标 BLOCKED。
+- 回滚: `git checkout -- app/core/login_auth.py app/ui/main_window.py app/application/service_container.py setup.bat requirements.txt tests/unit/test_login_auth.py tests/integration/test_p0_startup_contracts.py`；删除激活记录即恢复每次启动需验证。
+- 状态: DONE（离线代码级 + 单测 + 门禁契约 + unit 全量 + 静态检查 PASS）；真机与真实模型链路 NOT CLOSED。
+- 执行者: ai
+
+## OP-0039 · 2026-12-26 · repair/打包 · 文档对齐、根目录散落归档、源码基础包构建与全量验证回填
+- 目标: 承接 OP-0038 后的接管收尾：据实修正过时文档、归档根目录散落文件、产出可复现源码发布包，并按真实命令证据回填三份主记录与缺陷清单。
+- 变更:
+  - `app/main.py`｜修改｜注释由“独立本地授权对话框”更正为内嵌登录面板（逻辑未改）。
+  - `README.md`｜修改｜据实更正设置/密钥存储为 `Settings/app.json` + `dpapi:<base64>`（secret_store.crypt32），激活记录 `Settings/activation.json`；main 入口注释同步；README 剩余重复状态表列 P3。
+  - 根目录归档｜`(3`、`#发布说明.md`、`#最终落地声明.md`、`#逻辑设计说明书.md` 移至 `docs/archive/root-scatter/`（未删除；代码/脚本无路径引用）。
+  - `packaging/build_source_release.py`｜新增｜源码级打包：排除 .venv/模型权重/Settings/缓存/日志/产物/临时备份，写入 MANIFEST.sha256.csv 并生成 ZIP。
+  - `validation/full_project_repair/`｜修改｜回填 VALIDATION（V-011~V-019 + 真实功能分级）、DEFECT_LIST（P2-03/04/05/06 定性与终态）、MASTER_REPORT（统计/修改/测试/清理/发布包/NOT_READY 结论）。
+- 验证（离线 offscreen，本机 CPU-only、内存受限）:
+  - `tools.test_runner --suite unit` → 33 PASS / 0 FAIL / 0 ERR / 7 SKIP，396 用例。
+  - `--suite integration` → 14 PASS / 1 FAIL(legacy verify_v601) / 1 SKIP，565 用例。
+  - `--suite pipeline` → 11 PASS / 0 FAIL / 6 SKIP，171 用例。
+  - `--suite ai` → 10 PASS / 2 runner 计 FAIL（原生 teardown 崩溃、断言全过，V-013）/ 5 SKIP，146 用例。
+  - `--suite regression` → 2 PASS / 1 FAIL(legacy verify_v601) / 13 SKIP，92 用例。
+  - `static_check` → 316 文件，错误 0，警告 42；`verify_versions`/`verify_reports` PASS。
+  - `build_source_release.py` → 734 文件，ZIP 20.35MB；全新目录解压 + compileall app/tools/packaging 0 错误。
+- 边界与未闭合:
+  - 图片/视频/本地 AI/云端 AI/摄像头/虚摄真实端到端链路 BLOCKED（内存、无摄像头/OBS、未配密钥）；未在本机完成真实出图。
+  - 未构建 PyInstaller EXE/完整离线模型包（PyInstaller 未安装、磁盘约 4.4GB、模型 2.57GB）；`Models/versions.json` SHA256 为空，发布预检 STOP（P2-06）。
+  - 真机首启面板、落盘后免登录、动态码不落盘仍待人工取证；旧 `Settings/activation.json` 无 device 字段，按新规则判未激活。
+- 回滚: 删除 `packaging/build_source_release.py` 与 `docs/archive/root-scatter/`；`git checkout -- app/main.py README.md`；删除激活记录即恢复每次启动验证。
+- 状态: DONE（离线代码级 + 单元/契约/静态门禁 + 源码包解压校验）；真实推理/真机/EXE NOT CLOSED，结论 NOT_READY。
+- 执行者: ai

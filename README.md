@@ -175,7 +175,7 @@ python -m app.main
 
 | 数据类型 | 存储路径 | 说明 |
 |----------|----------|------|
-| **用户设置** | `APPDATA\\HCSP\\license\\license.json`（或 `HCSP_HOME\\Settings\\app.json`） | DPAPI 加密存储密钥，建议使用环境变量 `HCSP_HOME` 覆盖 |
+| **用户设置** | `Settings\\app.json`（可由环境变量 `HCSP_HOME` 覆盖根目录） | API 密钥以 `dpapi:<base64>` 形式加密存储；激活记录见 `Settings\\activation.json` |
 | **项目文件** | `APP_ROOT\\Projects\\` | 用户自行创建的任务项目 |
 | **模型缓存** | `APP_ROOT\\Cache\\` | 模型下载、解压缓存的临时目录 |
 | **日志文件** | `APP_ROOT\\Logs\\health.log` + 按日期分割 | 包含启动授权状态、模型就绪信息、错误堆栈 |
@@ -185,7 +185,7 @@ python -m app.main
 ### 10.2 隐私与安全
 
 - **本地优先**：所有图像、视频素材、模型文件默认保留在本地，不自动上传云端。
-- **密钥加密**：API 密钥使用 DPAPI (`os.environ.get("APPDATA"))` 加密存储在 `license.json`，支持通过 `HCSP_HOME` 环境变量自定义路径。
+- **密钥加密**：API 密钥通过 Windows DPAPI（`crypt32.CryptProtectData`）包装为 `dpapi:<base64>` 存入 `Settings\\app.json`，界面不回显；根目录可由 `HCSP_HOME` 覆盖。
 - **模型来源**：随包模型（`face_detection_yunet`, `inswapper`, `gfpgan` 等）均为开源模型，SHA256 校验确保文件完整性。
 - **数据残留**：退出程序时，`main.py` `finally` 块会同步清理缓存、释放单实例管道、关闭 llama-cpp 后台进程。
 
@@ -232,7 +232,7 @@ python -m app.main
 ```
 HCSP/
 ├─ app/
-│  ├─ main.py              # 主入口，单实例、License 检查、服务容器启动
+│  ├─ main.py              # 主入口，单实例、启动门禁、服务容器启动
 │  ├─ ui/                  # 界面层（PySide6）
 │  │  ├─ main_window.py
 │  │  ├─ ai_page.py

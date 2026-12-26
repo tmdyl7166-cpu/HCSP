@@ -1,0 +1,66 @@
+{
+  "models": {
+    "yunet": {
+      "current": "v1",
+      "versions": [
+        {
+          "version": "v1",
+          "path": "face_detection_yunet_2023mar.onnx",
+          "sha256": "",
+          "size": 232589,
+          "url": "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
+          "opset": 0,
+          "compatible_engines": [],
+          "notes": "在画面里找到人脸并标出眼睛、鼻尖、嘴角位置"
+        }
+      ]
+    },
+    "arcface": {
+      "current": "v1",
+      "versions": [
+        {
+          "version": "v1",
+          "path": "insightface/arcface_w600k_r50.onnx",
+          "sha256": "",
+          "size": 174388474,
+          "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/arcface_w600k_r50.onnx",
+          "opset": 0,
+          "compatible_engines": [],
+          "notes": "提取来源人脸的身份特征，供换脸时使用"
+        }
+      ]
+    },
+    "inswapper": {
+      "current": "v1",
+      "versions": [
+        {
+          "version": "v1",
+          "path": "inswapper_128.onnx",
+          "sha256": "",
+          "size": 555303150,
+          "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/inswapper_128.onnx",
+          "opset": 0,
+          "compatible_engines": [],
+          "notes": "把来源人脸的特征写入目标人脸（核心模型）"
+        }
+      ]
+    },
+    "gfpgan": {
+      "current": "v1",
+      "versions": [
+        {
+          "version": "v1",
+          "path": "gfpgan_1.4.onnx",
+          "sha256": "",
+          "size": 340299087,
+          "url": "https://github.com/facefusion/facefusion-assets/releases/download/models-3.0.0/gfpgan_1.4.onnx",
+          "opset": 0,
+          "compatible_engines": [],
+          "notes": "合成后提升五官清晰度与质感（可选，速度较慢）"
+        }
+      ]
+    }
+  },
+  "schema": 1,
+  "updated": "2026-12-22T15:03:01"
+}
