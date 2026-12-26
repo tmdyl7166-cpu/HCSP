@@ -43,6 +43,7 @@ class ServiceContainer:
         self._realtime_service: Optional[RealtimeService] = None
         self._project_service: Optional[ProjectService] = None
         self._artifact_service: Optional[ArtifactService] = None
+        self._shutdown_done: bool = False
 
     # ------------------------------------------------------------------
     # 基础设施
@@ -90,7 +91,10 @@ class ServiceContainer:
     # 生命周期
     # ------------------------------------------------------------------
     def shutdown(self) -> None:
-        """按依赖逆序释放所有服务资源。程序退出前调用。"""
+        """按依赖逆序释放所有服务资源。程序退出前调用（幂等）。"""
+        if getattr(self, "_shutdown_done", False):
+            return
+        self._shutdown_done = True
         # 先停止实时服务（可能占用摄像头）
         if self._realtime_service is not None:
             try:
@@ -107,7 +111,16 @@ class ServiceContainer:
         for svc in (self._project_service, self._artifact_service):
             if svc is not None:
                 try:
-                    svc.shutdown()
+                    if hasattr(svc, "shutdown"):
+                        svc.shutdown()
+                except Exception:
+                    pass
+        # 关闭图片与视频服务（若已创建）
+        for svc in (self._image_service, self._video_service):
+            if svc is not None:
+                try:
+                    if hasattr(svc, "shutdown"):
+                        svc.shutdown()
                 except Exception:
                     pass
 

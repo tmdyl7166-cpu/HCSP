@@ -19,7 +19,7 @@ os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 
 from app.core.paths import APP_NAME, APP_VERSION, ensure_dirs, ensure_vendor_assets, resource_path
 from app.core.settings import settings
@@ -271,7 +271,7 @@ def main() -> int:
 
         QTimer.singleShot(12000, _stage_ai_auto_install)
 
-    def _run_business_init(win) -> None:
+    def _run_business_init() -> "object | None":
         """授权通过后执行业务初始化：GPU 预热、引导、服务容器、分阶段重操作。
 
         仅在启动门禁通过（持久化激活或本次 TOTP/固定码验证通过）后调用，
@@ -301,23 +301,34 @@ def main() -> int:
 
         # 解锁后分阶段执行重操作
         _schedule_deferred_stages(win, container)
+        return container
 
     # 授权通过后进入业务初始化；未授权时不创建 MainWindow、ServiceContainer、
     # bootstrap、GPU warmup 或任何后台业务服务。
-    if persisted:
-        _run_business_init()
-    else:
-        from app.ui.activation_dialog import ActivationDialog
-        dlg = ActivationDialog()
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            log("用户取消启动门禁，退出程序。")
-            return 0
-        # 验证通过后重新读取激活记录，确认有效后再进入业务初始化
-        if not login_auth.has_persisted_activation():
-            log("授权验证通过但激活记录未生效，拒绝启动。")
-            return 0
-        log("启动门禁通过，进入业务初始化。")
-        _run_business_init()
+    try:
+        if persisted:
+            container = _run_business_init()
+        else:
+            from app.ui.activation_dialog import ActivationDialog
+            dlg = ActivationDialog()
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                log("用户取消启动门禁，退出程序。")
+                return 0
+            # 固定激活码：校验通过后已写入本机激活记录（下次启动免输入）；
+            # TOTP 动态码：仅本次会话有效，不落盘，本次解锁仍放行。
+            if getattr(dlg, "method", "") == "totp":
+                log("TOTP 动态码会话验证通过，进入业务初始化（不落盘）。")
+            elif login_auth.has_persisted_activation():
+                log("固定激活码验证通过，进入业务初始化。")
+            else:
+                log("授权验证通过但激活记录未生效，拒绝启动。")
+                return 0
+            log("启动门禁通过，进入业务初始化。")
+            container = _run_business_init()
+    except Exception as exc:
+        log(f"业务初始化失败：{exc}")
+        note_swallowed("app/main.py:main.business_init", exc)
+        return 1
 
     try:
         return app.exec()
@@ -336,6 +347,12 @@ def main() -> int:
                 container.shutdown()
             except Exception as exc:
                 note_swallowed("app/main.py:main.container_shutdown", exc)
+        # 兜底：确保单例服务容器关闭（幂等）
+        try:
+            from app.application.service_container import service_container as _sc
+            _sc.shutdown()
+        except Exception as exc:
+            note_swallowed("app/main.py:main.container_shutdown_global", exc)
         # 清理中间产物（单次）
         try:
             if settings.get("artifacts_clean_on_exit", True):
