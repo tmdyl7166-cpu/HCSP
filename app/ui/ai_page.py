@@ -712,7 +712,7 @@ class AiPage(BasePage):
         self.btn_run.setFixedHeight(34)
         self.btn_run.setMinimumWidth(132)
         self.btn_run.setToolTip("先用基础分析 AI 生成方案；确认无误后再点「确认并生成」")
-        self.btn_run.clicked.connect(self._start)
+        self.btn_run.clicked.connect(self._regenerate_preview)
         action.add(self.btn_run)
         self.btn_execute = QPushButton("确认并生成")
         self.btn_execute.setObjectName("Primary")
@@ -1392,9 +1392,15 @@ class AiPage(BasePage):
             self.ai_license_hint.setStyleSheet("color:#8B99AC;")
             if not self._ai_busy() and not (self._preview or {}).get("questions"):
                 self.btn_run.setEnabled(True)
+                pending = bool(self._preview) and not (self._preview or {}).get("questions")
                 if self.btn_run.text() in ("许可限制下已禁用", "生成方案", "确认并生成"):
-                    pending = bool(self._preview) and not (self._preview or {}).get("questions")
-                    self.btn_run.setText("确认并生成" if pending else "生成方案")
+                    self.btn_run.setText("重新生成方案" if pending else "生成方案")
+                if pending:
+                    self.btn_execute.setEnabled(True)
+                    self.btn_execute.setText("开始合成")
+                    self.btn_execute.show()
+                else:
+                    self.btn_execute.hide()
 
     def _refresh_resume(self) -> None:
         self._resume_items = assistant.find_resumable(str(OUTPUTS_DIR))
@@ -1566,7 +1572,9 @@ class AiPage(BasePage):
 
     # ------------------------------------------------------------------
     def _preview_signature(self, src: str, tgt: str) -> tuple:
-        return (os.path.abspath(src), os.path.abspath(tgt), self.req.text().strip(),
+        return (os.path.normcase(os.path.abspath(src)),
+                os.path.normcase(os.path.abspath(tgt)),
+                self.req.text().strip(),
                 bool(self.chk_ai.isChecked()), bool(self.chk_full_quality.isChecked()),
                 bool(self._force_restore), self._restore_requested(),
                 tuple(sorted(self._person_thumbs().items())))
@@ -1591,6 +1599,12 @@ class AiPage(BasePage):
             return tgt, tgt, "enhance"
         return "", "", "api"
 
+    def _regenerate_preview(self) -> None:
+        """主按钮「重新生成方案」：丢弃已缓存方案，强制重新规划，不直接提交执行。"""
+        self._preview = None
+        self._preview_key = None
+        self._start()
+
     @button_guard("ai_start", cooldown_ms=1000)
     def _start(self) -> None:
         block = models.model_block_reason("inswapper") or models.model_block_reason("arcface")
@@ -1598,11 +1612,14 @@ class AiPage(BasePage):
             QMessageBox.warning(self, "许可限制", block)
             return
         text = self.req.text().strip()
-        if not text:
-            QMessageBox.warning(self, "缺少文字描述", "请在「文字描述输入窗口」写下要做的事。")
-            return
         src, tgt, mode = self._effective_inputs()
         if mode == "api":
+            # 纯文字生成才强制要求描述；本地换脸/增强模式下描述、风格偏好、额外要求默认可选
+            if not text:
+                QMessageBox.warning(
+                    self, "缺少文字描述",
+                    "纯文字生成需要先写下要生成的内容；若做本地换脸，请先上传身份源和目标素材，描述可留空。")
+                return
             # 只有文字描述：直接用 API 类型作图 AI 生成
             kind, key = image_ai.selected()
             if kind != "api":
@@ -1779,9 +1796,11 @@ class AiPage(BasePage):
                 self.btn_execute.hide()
             else:
                 self.btn_run.setEnabled(True)
-                # 只保留底部操作条这一个主按钮，避免同屏两个「确认并生成」
-                self.btn_run.setText("确认并生成")
-                self.btn_execute.hide()
+                self.btn_run.setText("重新生成方案")
+                # 方案就绪后显式展示「开始合成」执行按钮，点击走真实任务提交，不是只切状态
+                self.btn_execute.setEnabled(True)
+                self.btn_execute.setText("开始合成")
+                self.btn_execute.show()
             return
         self.question_label.setText("先确认这几件事：\n· " + "\n· ".join(questions))
         self.question_box.show()

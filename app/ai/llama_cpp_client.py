@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+import datetime
 import hashlib
 import json
 import os
@@ -303,6 +304,37 @@ def _download_with_retry(req: urllib.request.Request, timeout: int,
 
 
 
+def _parse_content_range(header: str) -> tuple[int | None, int | None, int | None]:
+    """解析 ``Content-Range: bytes start-end/total``；解析失败返回 (None, None, None)。"""
+    if not header:
+        return None, None, None
+    m = re.search(r"bytes\s+(\d+)-(\d+)(?:/(\d+|\*))?", header)
+    if not m:
+        return None, None, None
+    start = int(m.group(1))
+    end = int(m.group(2))
+    total = None if m.group(3) in (None, "*") else int(m.group(3))
+    return start, end, total
+
+
+def _quarantine_file(path: Path) -> None:
+    """把损坏/不可用文件隔离为带时间戳的备份，而不是直接删除有效旧模型。
+
+    隔离失败时才退化为删除，避免残留损坏文件被下次续传误用。
+    """
+    if not path.exists():
+        return
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    quarantined = path.with_name(path.name + f".bad.{ts}")
+    try:
+        path.replace(quarantined)
+    except OSError:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
 def _download_file(url: str, dst: Path, expected_size: int, expected_sha256: str,
                    label: str, progress=None, cancel=None, *,
                    magic: bytes | None = None,
@@ -316,6 +348,10 @@ def _download_file(url: str, dst: Path, expected_size: int, expected_sha256: str
     part = dst.with_name(dst.name + ".part")
 
     def _verify(path: Path) -> tuple[bool, str]:
+        # GGUF 模型走严格校验：大小精确匹配 + 文件头 + SHA256；其它类型按配置比例宽松校验。
+        if magic == GGUF_MAGIC:
+            return _verify_gguf(path, expected_size, expected_sha256,
+                                verify_hash=bool(expected_sha256))
         return _verify_file(path, expected_size, expected_sha256, label=label,
                             magic=magic, min_size_ratio=min_size_ratio)
 
@@ -336,55 +372,72 @@ def _download_file(url: str, dst: Path, expected_size: int, expected_sha256: str
         except OSError:
             pass
 
-    start = part.stat().st_size if part.exists() else 0
-    req = urllib.request.Request(
-        url, headers={"User-Agent": "NightSpirit-Installer/1.0"})
-    if start:
-        req.add_header("Range", f"bytes={start}-")
-    resp, err = _download_with_retry(req, _DOWNLOAD_TIMEOUT)
-    if resp is None:
-        return False, err
-    status = int(getattr(resp, "status", 200) or 200)
-    headers = getattr(resp, "headers", None) or {}
-    try:
-        content_range = headers.get("Content-Range", "")
-    except Exception:
-        content_range = ""
-    supports_range = bool(status == 206 and content_range
-                          and f"bytes {start}-" in content_range)
-    if status == 416:
-        try:
-            part.unlink()
-        except OSError:
-            pass
-        start = 0
+    def _open_request(range_start: int) -> urllib.request.Request:
         req = urllib.request.Request(
             url, headers={"User-Agent": "NightSpirit-Installer/1.0"})
-        resp, err = _download_with_retry(req, _DOWNLOAD_TIMEOUT)
-        if resp is None:
-            return False, err
-        status = int(getattr(resp, "status", 200) or 200)
-        supports_range = False
-    if status == 200 and start > 0:
-        # 服务器忽略 Range 返回完整文件：清理旧临时文件，从头写
-        try:
-            part.unlink()
-        except OSError:
-            pass
+        if range_start > 0:
+            req.add_header("Range", f"bytes={range_start}-")
+        return req
+
+    def _refresh(resp_obj):
+        st = int(getattr(resp_obj, "status", 200) or 200)
+        hd = getattr(resp_obj, "headers", None) or {}
+        cr, _, ct = _parse_content_range(hd.get("Content-Range", ""))
+        return st, hd, cr, ct
+
+    start = part.stat().st_size if part.exists() else 0
+    resp, err = _download_with_retry(_open_request(start), _DOWNLOAD_TIMEOUT)
+    if resp is None:
+        return False, err
+    status, headers, cr_start, cr_total = _refresh(resp)
+
+    def _restart_from_zero():
+        nonlocal resp, status, headers, cr_start, cr_total, start
+        _quarantine_file(part)
         start = 0
-        supports_range = False
+        r, e = _download_with_retry(_open_request(0), _DOWNLOAD_TIMEOUT)
+        if r is None:
+            return e
+        resp = r
+        status, headers, cr_start, cr_total = _refresh(resp)
+        return ""
+
+    # 416：本地 part 已超出远端长度，隔离后从头下载。
+    if status == 416:
+        err = _restart_from_zero()
+        if err:
+            return False, err
+
+    # 200：服务器忽略 Range 返回完整文件，丢弃旧 part 从头写。
+    if status == 200 and start > 0:
+        err = _restart_from_zero()
+        if err:
+            return False, err
+
+    # 206：Content-Range 起始必须与本地 part 大小一致；不一致即丢弃重下，禁止错误追加。
+    resuming = False
+    if status == 206:
+        if cr_start is None or cr_start != start:
+            err = _restart_from_zero()
+            if err:
+                return False, err
+        else:
+            resuming = True
+
+    if status not in (200, 206):
+        return False, f"服务器返回不支持的状态码 HTTP {status}"
 
     total = expected_size
     try:
         length = int(headers.get("Content-Length") or 0)
         if length:
-            total = length + start if (supports_range and status == 206) else length
+            total = (cr_total or (start + length)) if (resuming and status == 206) else length
     except Exception:
         pass
 
     done = start
     last_emit = 0.0
-    mode = "ab" if start > 0 else "wb"
+    mode = "ab" if resuming else "wb"
     try:
         with part.open(mode) as f:
             while True:
@@ -416,10 +469,7 @@ def _download_file(url: str, dst: Path, expected_size: int, expected_sha256: str
 
     ok, verify_msg = _verify(part)
     if not ok:
-        try:
-            part.unlink()
-        except OSError:
-            pass
+        _quarantine_file(part)
         return False, verify_msg
     try:
         part.replace(dst)
@@ -427,10 +477,7 @@ def _download_file(url: str, dst: Path, expected_size: int, expected_sha256: str
         return False, f"无法将文件移动到正式目录：{exc}"
     ok, verify_msg = _verify(dst)
     if not ok:
-        try:
-            dst.unlink()
-        except OSError:
-            pass
+        _quarantine_file(dst)
         return False, verify_msg
     if progress:
         try:

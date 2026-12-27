@@ -142,6 +142,62 @@ class PullModelTest(unittest.TestCase):
         finally:
             llama_cpp_client.QWEN3_VL_2B_SHA256 = orig_sha
 
+    def test_resume_206_matching_range_appends(self):
+        """206 且 Content-Range 起始与本地 part 一致：允许追加续传。"""
+        gguf_data = _make_gguf_file(1000)
+        expected_sha = _sha256_of(gguf_data)
+        orig_sha = llama_cpp_client.QWEN3_VL_2B_SHA256
+        llama_cpp_client.QWEN3_VL_2B_SHA256 = expected_sha
+        orig_size = llama_cpp_client.QWEN3_VL_2B_EXPECTED_SIZE
+        llama_cpp_client.QWEN3_VL_2B_EXPECTED_SIZE = len(gguf_data)
+        try:
+            part = self.model_dir / (llama_cpp_client.QWEN3_VL_2B_FILENAME + ".part")
+            part.write_bytes(gguf_data[:500])
+            resp = _MockResponse(
+                gguf_data[500:], status=206,
+                headers={"Content-Length": "500",
+                         "Content-Range": "bytes 500-999/1000"})
+            with self._patch_urlopen(resp):
+                ok, msg = llama_cpp_client.pull_model(
+                    "qwen3-vl-2b", progress=lambda *a: None,
+                    cancel=self._cancel_event.is_set)
+            self.assertTrue(ok, msg)
+            dst = self.model_dir / llama_cpp_client.QWEN3_VL_2B_FILENAME
+            self.assertTrue(dst.is_file())
+            self.assertEqual(_sha256_of(dst.read_bytes()), expected_sha)
+            self.assertFalse(part.exists())
+        finally:
+            llama_cpp_client.QWEN3_VL_2B_SHA256 = orig_sha
+            llama_cpp_client.QWEN3_VL_2B_EXPECTED_SIZE = orig_size
+
+    def test_resume_206_mismatch_restarts_from_zero(self):
+        """206 但 Content-Range 起始与本地 part 不一致：丢弃 part 从头下载，不追加。"""
+        gguf_data = _make_gguf_file(1000)
+        expected_sha = _sha256_of(gguf_data)
+        orig_sha = llama_cpp_client.QWEN3_VL_2B_SHA256
+        llama_cpp_client.QWEN3_VL_2B_SHA256 = expected_sha
+        orig_size = llama_cpp_client.QWEN3_VL_2B_EXPECTED_SIZE
+        llama_cpp_client.QWEN3_VL_2B_EXPECTED_SIZE = len(gguf_data)
+        try:
+            part = self.model_dir / (llama_cpp_client.QWEN3_VL_2B_FILENAME + ".part")
+            part.write_bytes(b"old partial data")
+            # 服务端声明从 0 开始，但本地 part 非空：起始不匹配，必须重下。
+            resp = _MockResponse(
+                gguf_data, status=206,
+                headers={"Content-Length": "1000",
+                         "Content-Range": "bytes 0-999/1000"})
+            with self._patch_urlopen(resp):
+                ok, msg = llama_cpp_client.pull_model(
+                    "qwen3-vl-2b", progress=lambda *a: None,
+                    cancel=self._cancel_event.is_set)
+            self.assertTrue(ok, msg)
+            dst = self.model_dir / llama_cpp_client.QWEN3_VL_2B_FILENAME
+            self.assertTrue(dst.is_file())
+            self.assertEqual(_sha256_of(dst.read_bytes()), expected_sha)
+        finally:
+            llama_cpp_client.QWEN3_VL_2B_SHA256 = orig_sha
+            llama_cpp_client.QWEN3_VL_2B_EXPECTED_SIZE = orig_size
+
     def test_http_404(self):
         from urllib.error import HTTPError
         def raise_http(*a, **k):

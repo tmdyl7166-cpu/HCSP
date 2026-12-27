@@ -150,7 +150,8 @@ class ApiCenterTests(unittest.TestCase):
     # ------------------------------------------------------------ 配置中心
     def test_01_registry_defaults(self):
         cfgs = api_providers.all_configs()
-        self.assertEqual([c.key for c in cfgs], ["YL1API", "YL2API", "YL3API", "YL4API", "YL5API"])
+        self.assertEqual([c.key for c in cfgs],
+                         ["YL1API", "YL2API", "YL3API", "YL4API", "YL5API", "YLCUSTOM"])
         self.assertEqual(api_providers.default_provider("image"), "YL3API")
         self.assertEqual(api_providers.default_provider("video"), "YL1API")
         self.assertEqual(api_providers.default_provider("llm"), "YL2API")

@@ -801,3 +801,27 @@
 - 文档同步: `reports/packaging_rebuild/` 五份报告；`doc_impact_check` 显示 `selftest_resume` 12 处引用全在 `docs/archive` 历史文档，无需同步；本轮未改产品运行行为。
 - 状态: PARTIAL（代码/门禁/测试/构建/安装-启动-卸载-重装闭环已取证）；真实端到端合成、本地/云端 AI、摄像头/OBS、离线安装与升级覆盖 NOT CLOSED，交付结论 **NOT_READY**。
 - 执行者: ai
+
+## OP-0042 · 2026-12-27 · fix/build · TASK-POSTINSTALL-FIX-001：九项安装版问题修复、离线回归、7.0.0.1 重打包与交付报告
+
+- 目标: 对 v7.0.0.0 正式安装版暴露的九项问题完成代码修复、补齐自动化测试、离线门禁回归与重新打包；本机不可执行的真实端到端链路如实标 NOT RUN / BLOCKED，不以 Mock 或单测冒充真机验收。
+- 落位（新增/修改）:
+  - `app/main.py`｜修改｜授权前不构造 bootstrap/容器/MainWindow；独立 ActivationDialog `exec()`，非 Accepted 即退出；接入 `--uninstall-cleanup` 与 fixed_only 判定。
+  - `app/core/install_lifecycle.py`｜新增｜生命周期标记与 `uninstall_cleanup()`；不含验证码/种子/固定码。
+  - `app/core/api_providers.py`、`app/core/image_ai.py`、`app/ui/ai_page.py`｜修改｜新增 openai_custom(YLCUSTOM) 自定义条目，base_url 规范化，错误归类，密钥沿用 DPAPI。
+  - `app/ai/llama_cpp_client.py`｜修改｜Content-Range 解析与严格 206 起始比对；200/416/错位一律回零重下；GGUF 严格校验+原子落盘+损坏隔离；不回写清单哈希。
+  - `app/core/media.py`、`app/ui/ai_page.py`、`app/core/image_ai.py`、`app/core/settings.py`｜修改｜素材缓存改 `file_fingerprint`（normcase(abspath)|size|mtime_ns），来源/目标独立失效。
+  - `app/core/swap.py`、`app/core/realtime.py`、`app/application/realtime_service.py`、`app/core/vcam.py`｜修改｜融合离线不变量收口；实时遥测 stage_ms/frames_output；`vcam.unregister()` 仅清 HKCU。
+  - `packaging/installer.iss`、`packaging/make_installer_rtf.py`、`packaging/license.rtf`、`packaging/install_info.rtf`｜修改/新增｜许可/信息页改 RTF；UninstallRun 清理 + UninstallDelete 兜底；完成页说明书入口。
+  - `app/core/paths.py`、`packaging/version_app.txt`、`version_installer.txt`、`version_uninstaller.txt`｜修改｜版本单一来源 7.0.0.1。
+  - 测试新增 `tests/unit/test_install_lifecycle.py`(10)、`test_source_target_cache.py`(10)、`test_swap_fusion.py`(10)、`test_realtime_telemetry.py`(6)；修改 `tests/api/test_image_ai_api.py`(32)、`tests/api/test_api_center.py`(15)、`tests/model/test_llama_cpp_download.py`(19)；`tools/selftest_ui_new.py`、`tools/selftest_v623.py`、`tools/test_runner.py` 旧硬编码断言对齐现行 Provider 枚举。
+  - 文档 `README.md`、`发布说明.md`、`EULA.md`、`docs/API_CONFIGURATION.md`、`app/resources/功能说明书.html`、`docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜版本与产品口径同步。
+- 验证（命令 + 结果 + 判读）:
+  - 门禁 `verify_versions` PASS RC=0（7.0.0.1）；`verify_bundled_assets` 44/44 PASS；`static_check` 323 文件 / 错误 0 / 警告 39；`verify_reports` 与 `--strict-tests` 均 PASS RC=0。
+  - 测试 `tools.test_runner --suite all`：81 项，61 PASS / 0 FAIL / 0 ERROR / 20 NOT RUN（超时 1），1,178 用例，3840.35s；权威结果 `reports/test_results.json`。NOT RUN 分类：内存不足 13、未注册虚摄 2、无摄像头 1、需网络 2、缺冒烟项目 1、超时 1。
+  - 构建 `build_release.py --build-installer`：onedir → 载荷 317 文件 / 1,521,141,075 B → 清单；首轮 ISCC 中途被终止（无编译错误，残缺 EXE 已删），由既有载荷重跑 ISCC 成功（`Successful compile (729.218 sec)`）。
+  - `--verify-package` PASS：`HCSP-Setup-v7.0.0.1-x64.exe` 1,111,278,209 B（1059.80 MB），SHA256 `f632d0e0d6f79b58e25c41f761f300fefe469ee84b74940b8eb4f21fe843e9ed`，写入 `releases/SHA256SUMS.txt`，`Get-FileHash` 复核一致。
+- 回滚: `git checkout --` 已跟踪改动文件；删除新增 `app/core/install_lifecycle.py`、`packaging/make_installer_rtf.py`、`license.rtf`、`install_info.rtf`、四个新增单测；删除 `releases/HCSP-Setup-v7.0.0.1-x64.exe` 与对应 `SHA256SUMS.txt` 行；`C:\HCSP_build\` 为构建中间产物，可由 `--clean-build` 清除。模型权重被忽略，不影响 git 跟踪。
+- 文档同步: `reports/postinstall_fix/` 六份（BASELINE/CODE_REVIEW/FIX_REPORT/TEST_REPORT/WINDOWS_ACCEPTANCE/FINAL_DELIVERY_REPORT）；`PROJECT_EXECUTION_TRACKER.md` 追加本轮 section；`doc_impact_check` 引用多为 `docs/archive` 历史文档，无需联动改写。
+- 状态: PARTIAL。离线代码/契约/门禁/测试/重打包已取证；真实安装版端到端、本地/云端 AI 出图、Qwen 真实下载推理、摄像头/OBS 长稳、卸载-重装真机闭环、Defender 历史与签名 NOT CLOSED；交付结论 **NOT_READY**。
+- 执行者: ai

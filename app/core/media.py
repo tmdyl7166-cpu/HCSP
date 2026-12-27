@@ -219,6 +219,24 @@ class MediaInfo:
                 "frames": self.frames, "duration": round(self.duration, 2)}
 
 
+def file_fingerprint(path: str | Path) -> str | None:
+    """素材缓存指纹：规范化绝对路径 + 大小 + 修改时间（ns）。
+
+    - 同一文件的不同相对路径写法命中同一缓存；
+    - 文件被替换（大小/mtime 变化）或同名不同目录时不复用旧缓存；
+    - 文件不存在或不可访问返回 ``None``，调用方不得命中陈旧缓存。
+    """
+    p = Path(path)
+    try:
+        st = p.stat()
+    except OSError:
+        return None
+    if not p.is_file():
+        return None
+    norm = os.path.normcase(os.path.abspath(str(p)))
+    return f"{norm}|{st.st_size}|{st.st_mtime_ns}"
+
+
 def is_image(path: str | Path) -> bool:
     return Path(path).suffix.lower() in IMAGE_EXT
 

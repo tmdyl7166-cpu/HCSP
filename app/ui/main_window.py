@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QScrollArea, QMenu,
 )
 
-from ..core import gpu, health, branding, result_log
+from ..core import gpu, health, result_log
 from ..core.faces import FaceDetector, analyze_source, analyze_target, best_face
 from ..core.jobs import JobOptions, write_sidecar
 from ..core.media import imread_unicode, imwrite_unicode, make_thumbnail, probe
@@ -561,14 +561,10 @@ class MainWindow(QMainWindow):
         b1 = QLabel("夜灵 AI Face Studio")
         b1.setObjectName("Brand")
         b1.setStyleSheet("font-size:17px;font-weight:700;")
-        # 在品牌名下方显示可点击的 Telegram 联系方式（醒目颜色）
-        b2 = QLabel(f'<a href="{branding.TELEGRAM_URL}">{branding.TELEGRAM_LABEL}</a>')
-        b2.setObjectName("BrandLink")
+        # 品牌名下方为产品副标题（离线本地工作台），不展示外部联系方式。
+        b2 = QLabel(APP_SUBTITLE)
+        b2.setObjectName("BrandSub")
         b2.setStyleSheet("font-size:12px;color:#7C8AA0;")
-        b2.setTextFormat(Qt.TextFormat.RichText)
-        b2.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-        b2.setOpenExternalLinks(True)
-        b2.setToolTip("点击打开开发者 Telegram 联系方式")
         brand.addWidget(b1)
         brand.addWidget(b2)
         h.addLayout(brand)

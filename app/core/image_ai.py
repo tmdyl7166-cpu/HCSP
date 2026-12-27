@@ -69,11 +69,12 @@ DEFAULT_TIMEOUT = 12.0
 MAX_RESPONSE_BYTES = 262144
 
 # 走 OpenAI 兼容协议的接口类型（Bearer 鉴权 + GET /models + POST /images/generations）
-OPENAI_COMPATIBLE_PROVIDERS: tuple[str, ...] = ("gpt", "alibaba")
+OPENAI_COMPATIBLE_PROVIDERS: tuple[str, ...] = ("gpt", "alibaba", "openai_custom")
 
 # 密钥与接口类型不匹配时的统一提示（5 个 API 类型，v6.3.2.2 起含 YL5API）
 KEY_MATCH_HINT = ("请确认密钥与接口类型匹配："
-                  "YL1API=vidu / YL2API=gemini / YL3API=GPT / YL4API=Alibaba MaaS / YL5API=阿里云百炼 Model Studio")
+                  "YL1API=vidu / YL2API=gemini / YL3API=GPT / YL4API=Alibaba MaaS / "
+                  "YL5API=阿里云百炼 Model Studio / 自定义 API=OpenAI 兼容接口")
 
 # 从网页/文档复制密钥时常被带上的不可见字符：零宽空格、零宽连接符、BOM、不换行空格
 _KEY_INVISIBLE_CHARS = "\u200b\u200c\u200d\u2060\ufeff\u00a0"
@@ -91,6 +92,7 @@ VENDOR_NAMES = {
     "gpt": "OpenAI GPT",
     "alibaba": "阿里云 MaaS (AntDigital)",
     "alibaba_cloud": "阿里云百炼 (Model Studio)",
+    "openai_custom": "自定义 API",
 }
 
 # 按钮等窄位置使用的短名
@@ -100,6 +102,7 @@ VENDOR_SHORT = {
     "gpt": "GPT",
     "alibaba": "阿里 MaaS",
     "alibaba_cloud": "阿里百炼",
+    "openai_custom": "自定义",
 }
 
 
@@ -182,6 +185,15 @@ API_TYPES: tuple[ApiImageAI, ...] = (
         note="阿里云百炼 Model Studio（dashscope），Qwen-Image 图片生成；验证 GET /models（只读不扣费）",
         docs_url="https://help.aliyun.com/zh/model-studio/qwen-image-api",
     ),
+    ApiImageAI(
+        key="YLCUSTOM", label="自定义 API", provider="openai_custom",
+        base_url="", model="",
+        key_setting="image_ai_custom_api_key",
+        auth="bearer",
+        probe_path="/models",
+        note="OpenAI 兼容图片生成接口：在「接口…」填写 Base URL、模型名与密钥；非 OpenAI 兼容协议需另接 Provider Adapter",
+        docs_url="",
+    ),
 )
 
 
@@ -247,7 +259,7 @@ def api_base_url(key: str) -> str:
     item = get_api(key)
     stored = str(_dict_setting("image_ai_api_base_url").get(str(key)) or "").strip()
     value = stored or (item.base_url if item else "")
-    return value.rstrip("/")
+    return normalize_base_url(value)
 
 
 def api_model(key: str) -> str:
@@ -266,9 +278,32 @@ def is_loopback_host(host: str) -> bool:
     return host in ("localhost", "::1", "[::1]") or host.startswith("127.")
 
 
+def normalize_base_url(raw: str) -> str:
+    """规范化接口地址：去首尾空白与末尾斜杠，折叠连续重复路径段（如 /v1/v1）。
+
+    不补全 ``/v1``、不改写主机名；用户粘贴的完整端点（如 .../images/generations）
+    仅折叠相邻重复段，路径语义保持不变。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    parts = urllib.parse.urlsplit(text)
+    if not parts.scheme or not parts.hostname:
+        return text.rstrip("/")
+    scheme = parts.scheme.lower()
+    segs = [seg for seg in parts.path.split("/") if seg]
+    folded: list[str] = []
+    for seg in segs:
+        if folded and folded[-1] == seg:
+            continue
+        folded.append(seg)
+    path = "/" + "/".join(folded) if folded else ""
+    return f"{scheme}://{parts.netloc}{path}"
+
+
 def validate_base_url(base_url: str) -> str:
     """校验接口地址；返回中文问题，空串表示可用。"""
-    raw = str(base_url or "").strip()
+    raw = normalize_base_url(base_url)
     if not raw:
         return "接口地址不能为空"
     try:
@@ -292,7 +327,7 @@ def set_api_endpoint(key: str, base_url: str, model: str = "") -> tuple[bool, st
     item = get_api(key)
     if not item:
         return False, f"未知的 API 类型：{key}"
-    base = str(base_url or "").strip().rstrip("/")
+    base = normalize_base_url(base_url)
     problem = validate_base_url(base)
     if problem:
         return False, problem
@@ -446,7 +481,12 @@ def _open_json(url: str, *, method: str = "GET", headers: dict | None = None,
                 "error": f"HTTP {exc.code}", "reason": ""}
     except urllib.error.URLError as exc:
         reason = getattr(exc, "reason", exc)
-        return {"status": 0, "body": b"", "error": f"网络不可达：{reason}", "reason": str(reason)}
+        reason_text = str(reason)
+        rl = reason_text.lower()
+        if ("getaddrinfo" in rl or "name or service" in rl or "nodename" in rl
+                or "not known" in rl or "could not resolve" in rl):
+            return {"status": 0, "body": b"", "error": f"DNS 解析失败：{reason}", "reason": "dns"}
+        return {"status": 0, "body": b"", "error": f"网络不可达：{reason}", "reason": reason_text}
     except (socket.timeout, TimeoutError):
         return {"status": 0, "body": b"", "error": "请求超时", "reason": "timeout"}
     except ssl.SSLError as exc:
@@ -472,10 +512,14 @@ def _network_hint(result: dict) -> str:
         reason = str(result.get("reason") or "").lower()
         if "timeout" in reason or "timed out" in reason:
             return "连接超时：请检查网络/系统代理，或在「高级 → 代理」里设置可用代理"
+        if "dns" in reason:
+            return "域名解析失败：请核对 Base URL 主机名拼写，或检查 DNS / 系统代理"
         if "ssl" in reason or "certificate" in reason:
             return "TLS 证书校验失败：请检查系统时间/证书或代理设置"
         if "encoding" in reason:
             return ENCODING_HINT
+        if "proxy" in reason or "tunnel" in reason:
+            return "代理连接失败：请检查系统代理或自定义代理地址是否可用"
         return "无法连接接口：请检查网络、系统代理或 Base URL 是否正确"
     return ""
 

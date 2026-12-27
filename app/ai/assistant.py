@@ -24,6 +24,7 @@ from ..core import (audio, models, motion_blur, occlusion, quality_assessment,
                     resources, sam2_segmenter, scheduler, upscaler, video_write)
 from ..core.atomic import replace_with_retry
 from ..core.faces import TrackedDetector
+from ..core.media import file_fingerprint
 from ..core.paths import MODELS_DIR
 from ..core.settings import settings
 from ..core.swap import SwapEngine
@@ -274,11 +275,14 @@ _material_analysis_cache: dict[str, MaterialAnalysis] = {}
 
 
 def _get_cached_material_analysis(path: str) -> MaterialAnalysis | None:
-    return _material_analysis_cache.get(path)
+    fp = file_fingerprint(path)
+    return _material_analysis_cache.get(fp) if fp else None
 
 
 def _cache_material_analysis(path: str, analysis: MaterialAnalysis) -> None:
-    _material_analysis_cache[path] = analysis
+    fp = file_fingerprint(path)
+    if fp:
+        _material_analysis_cache[fp] = analysis
 
 
 def analyze_target(path: str, source_path: str, progress: Progress = _noop) -> MaterialFacts:

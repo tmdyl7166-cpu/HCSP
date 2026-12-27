@@ -1,10 +1,10 @@
 """程序入口：夜灵 AI Face Studio。
 
-启动门禁顺序（内嵌主窗口的本地登录面板，未解锁不进入业务界面）：
+启动门禁顺序（独立授权窗口前置，未通过不创建业务主界面）：
 1. 初始化目录与 QApplication、单实例、主题与异常钩子；
-2. 读取本机固定码激活记录：已有有效记录则免登录，否则在主窗口内嵌门禁面板等待输入；
+2. 读取本机固定码激活记录：已有有效记录则免登录，否则弹出独立授权窗口等待输入；
 3. 固定激活码通过后写入本机激活记录（下次免输入）；TOTP 动态码仅本次会话有效；
-4. 解锁后才启动后台巡检、模型预热、vcam 注册与 AI 自动安装等重操作。
+4. 授权通过后才构造服务容器与主窗口，启动后台巡检、模型预热、vcam 注册与 AI 自动安装等重操作。
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 
 from app.core.paths import APP_NAME, APP_VERSION, ensure_dirs, ensure_vendor_assets, resource_path
 from app.core.settings import settings
@@ -140,6 +140,13 @@ def _release_single_instance() -> None:
 
 
 def main() -> int:
+    # 安装器卸载阶段（UninstallRun）以 --uninstall-cleanup 调用：只清固定激活记录与
+    # 写重装标记，不启动 Qt 主界面；用户项目、成果、普通设置、日志、备份保留。
+    if "--uninstall-cleanup" in sys.argv:
+        from app.core import install_lifecycle
+        install_lifecycle.uninstall_cleanup()
+        return 0
+
     ensure_dirs()
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
@@ -157,13 +164,28 @@ def main() -> int:
     install_excepthook(app)
     log(f"启动 {APP_NAME} v{APP_VERSION} · Python {sys.version.split()[0]} · {sys.platform}")
 
-    # --- 启动门禁（唯一）：主窗口内嵌登录面板，未解锁不创建业务窗口、不加载模型/调度器 ---
-    from app.core import login_auth
+    # --- 启动门禁（唯一）：独立授权窗口前置。
+    # 未通过授权前：不构造业务服务容器、不创建主窗口、不加载人脸模型、
+    # 不启动摄像头/虚拟摄像头/后台 AI 任务；验证成功后才进入主界面。
+    from app.core import login_auth, install_lifecycle
     persisted = login_auth.has_persisted_activation()
+    authorized = bool(persisted)
+    fixed_only = install_lifecycle.requires_fixed_after_reinstall()
     if persisted:
         log("本机已有有效固定激活记录，跳过启动门禁。")
     else:
-        log("启动门禁：等待固定激活码或动态码验证。")
+        if fixed_only:
+            log("启动门禁：重装后须使用固定激活码（动态码不可用）。")
+        else:
+            log("启动门禁：等待固定激活码或动态码验证（独立授权窗口）。")
+        from app.ui.activation_dialog import ActivationDialog
+        gate = ActivationDialog(fixed_only=fixed_only)
+        if gate.exec() != QDialog.DialogCode.Accepted:
+            log("授权窗口已关闭，程序退出。")
+            _release_single_instance()
+            return 0
+        authorized = True
+        log("授权通过，进入主界面。")
 
     def _schedule_deferred_stages(win, container) -> None:
         # 解锁后分阶段执行重操作（窗口已可见，首屏不再假死）
@@ -284,7 +306,7 @@ def main() -> int:
             log(f"显卡信息预热失败：{exc}")
         _schedule_deferred_stages(win, container)
 
-    # 引导与服务容器：惰性构造，未解锁时不加载模型、不预热、不启动后台安装。
+    # 授权通过后才构造引导与服务容器；各业务服务仍按惰性属性首次使用时创建。
     from app.application.bootstrap import bootstrap
     from app.application.service_container import ServiceContainer
     bootstrap_result = bootstrap()
@@ -295,15 +317,12 @@ def main() -> int:
     log("服务容器就绪。")
 
     from app.ui.main_window import MainWindow
-    win = MainWindow(container=container, authorized=persisted,
+    win = MainWindow(container=container, authorized=authorized,
                      on_unlock=_unlock_heavy_stages)
     win.show()
 
-    if persisted:
-        # 本机已有有效固定激活记录：直接解锁，进入业务阶段。
-        _unlock_heavy_stages()
-    else:
-        log("启动门禁：主窗口内嵌面板等待固定激活码或动态码验证。")
+    # 授权已通过（持久记录或独立授权窗口校验成功）：进入业务阶段。
+    _unlock_heavy_stages()
 
     try:
         return app.exec()

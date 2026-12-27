@@ -353,6 +353,33 @@ def ensure_registered() -> tuple[bool, str]:
     return True, f"内置虚拟摄像头已注册（{DEVICE_NAME}，无需 OBS）"
 
 
+def unregister() -> tuple[bool, str]:
+    """卸载时移除当前用户（HKCU）写入的 DirectShow 滤镜登记。
+
+    只删除本程序在 ``ensure_registered`` 里创建的 HKCU 键；**绝不触碰 HKLM
+    机器级登记**（那可能由 OBS 安装或管理员保留）。键不存在视为已清理。
+    注册表删除失败不阻断卸载流程，由调用方记录。
+    """
+    import winreg
+
+    base = rf"Software\Classes\CLSID\{FILTER_GUID}"
+    inst = rf"Software\Classes\CLSID\{CATEGORY_GUID}\Instance\{FILTER_GUID}"
+    removed = 0
+    try:
+        for path in (inst, base + r"\InprocServer32", base):
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, path)
+                removed += 1
+            except FileNotFoundError:
+                continue
+            except OSError:
+                # 子键仍存在时 DeleteKey 会失败；先删子键再删父键已按逆序处理
+                continue
+        return True, f"已清理当前用户虚拟摄像头登记（{removed} 项）"
+    except Exception as exc:  # noqa: BLE001 - 卸载路径需兜底
+        return False, f"清理虚拟摄像头登记失败：{exc}"
+
+
 def _registered_name() -> str:
     import winreg
     try:

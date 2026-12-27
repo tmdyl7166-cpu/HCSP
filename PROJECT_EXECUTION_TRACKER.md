@@ -260,3 +260,33 @@
 
 ---
 
+
+## 6. TASK-POSTINSTALL-FIX-001（v7.0.0.1）· 2026-12-27
+
+> 承接 v7.0.0.0 发布工程重构后的九项安装版问题修复。基线 HEAD `4c80a8ebf34bbea007708a12dca841e6ed41251b`；备份 `Backups\pre_postinstall_fix_20261227_191653\`。详细证据见 `reports/postinstall_fix/` 六份报告；操作记录 OP-0042。
+> 状态口径：IMPLEMENTED（代码落地、离线契约通过）/ PARTIAL（离线不变量收口，真机观感未验）/ BLOCKED（环境不可用）/ NOT RUN（未执行）。IMPLEMENTED ≠ VERIFIED。
+
+### 6.1 任务清单
+
+| ID | 事项 | 代码实现 | 离线测试 | 真机/端到端 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| PIF-01 | 向导/说明版本过时、Markdown 直显 | IMPLEMENTED | 门禁 PASS | BLOCKED | 版本单一来源 7.0.0.1；RTF 许可/信息页；HTML 离线可导航；向导目视待安装版 |
+| PIF-02 | 未授权先建主界面、门禁可绕过 | IMPLEMENTED | 契约 PASS | BLOCKED | 授权前不构造容器/主窗口；独立窗口 exec，非 Accepted 退出 |
+| PIF-03 | 作图 API 通用自定义 | IMPLEMENTED | 契约 PASS（32+15 例） | BLOCKED | 新增 openai_custom(YLCUSTOM)；地址规范化；DPAPI 不变；真实出图待密钥/网络 |
+| PIF-04 | Qwen 续传损坏、SHA256 失败 | IMPLEMENTED | 合成响应 PASS（19 例） | BLOCKED | 严格 Content-Range 比对、隔离重下、GGUF 严格校验、原子落盘；清单哈希未迁就修改；真实下载/推理待权重与内存 |
+| PIF-05 | 换目标后须重选来源 | IMPLEMENTED | 缓存 PASS（10 例） | BLOCKED | 指纹键 normcase(abspath)|size|mtime_ns；来源/目标独立失效 |
+| PIF-06 | 边缘生硬、融合生硬 | PARTIAL | 小样 PASS（10 例） | BLOCKED | 离线不变量收口；未臆改几何/遮罩参数；真实观感对比待出图链路 |
+| PIF-07 | 虚摄大幅运动后失效/卡顿 | PARTIAL | 遥测 PASS（6 例） | BLOCKED | stage_ms/frames_output 透传；真实摄像头长稳待采集源 |
+| PIF-08 | 杀毒 DLL 提示位置不明 | PARTIAL | 静态取证 PASS | BLOCKED | DLL 完整性 44/44；vcam.unregister() 仅 HKCU；Defender 历史/签名待受控环境与产品决策 |
+| PIF-09 | 卸载重装后免验证 | IMPLEMENTED | 生命周期 PASS（10 例） | BLOCKED | install_lifecycle 清理 + 重装 fixed_only；真机重装闭环待独立目录 |
+| PIF-10 | 回归测试与门禁复跑 | VERIFIED（离线） | 81 项 61 PASS / 0 FAIL / 0 ERROR / 20 NOT RUN；1178 用例 | — | 四道门禁 + strict-tests 全绿；20 NOT RUN 见 TEST_REPORT §3 |
+| PIF-11 | 重打包与独立验收 | PARTIAL | 安装包构建 + 哈希校验 PASS | NOT RUN | `HCSP-Setup-v7.0.0.1-x64.exe` 1,111,278,209 B / 1059.80 MB，SHA256 `f632d0e0d6f79b58e25c41f761f300fefe469ee84b74940b8eb4f21fe843e9ed`；正式安装版端到端验收未闭合 |
+
+### 6.2 本轮未闭合项
+- 真实安装版端到端：安装、向导/说明目视、门禁穿透、授权重启免验证、错误码拒绝。
+- 本地/云端 AI 出图、Qwen 真实下载与推理、合成观感、摄像头/OBS 跟踪与长稳、卸载-重装 16 步闭环与数据保留真机核对。
+- Defender 历史记录、Authenticode 签名、第三方误报申诉（待产品决策）。
+
+### 6.3 交付结论
+- 离线代码/契约/门禁/测试/重打包可取证；规格 §14 十二条完成标准中第 4、5、7、8、12 项 NOT CLOSED，第 9 项 PARTIAL。
+- **最终状态 NOT_READY（PARTIAL 实现）**；需在受控干净 Windows 环境（可用摄像头/OBS、内存充足、必要密钥与网络）复跑后再判 READY。

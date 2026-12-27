@@ -150,12 +150,14 @@ DEFAULTS: dict[str, Any] = {
     "image_ai_y3_api_key": "",                      # YL3API (GPT) 密钥
     "image_ai_y4_api_key": "",                      # YL4API (alibaba / Alibaba MaaS) 密钥（v6.2.3）
     "image_ai_y5_api_key": "",                      # YL5API (阿里云百炼 Model Studio) 密钥（v6.3.2.2）
+    "image_ai_custom_api_key": "",                   # YLCUSTOM (OpenAI 兼容自定义接口) 密钥（v7.0.0.1）
     "image_ai_api_activated": {                       # 各 API 激活状态（兼容旧字段）
         "YL1API": False,
         "YL2API": False,
         "YL3API": False,
         "YL4API": False,
-        "YL5API": False
+        "YL5API": False,
+        "YLCUSTOM": False
     },
 
     # v6.0.1：API 密钥真实验证（只有验证通过才算激活）
@@ -164,7 +166,8 @@ DEFAULTS: dict[str, Any] = {
         "YL2API": False,
         "YL3API": False,
         "YL4API": False,
-        "YL5API": False
+        "YL5API": False,
+        "YLCUSTOM": False
     },
     # v6.0.1：API 端点（真实部署文档默认值；用户可在「高级」里改）
     "image_ai_api_base_url": {                        # Base URL
@@ -319,7 +322,7 @@ def migrate_api_type_defaults(data: dict[str, Any]) -> bool:
             data[name] = dict(defaults)
             changed = True
             continue
-        for key in ("YL4API", "YL5API"):
+        for key in ("YL4API", "YL5API", "YLCUSTOM"):
             if key not in cur and key in defaults:
                 cur[key] = defaults[key]
                 changed = True
@@ -328,6 +331,9 @@ def migrate_api_type_defaults(data: dict[str, Any]) -> bool:
         changed = True
     if "image_ai_y5_api_key" not in data:
         data["image_ai_y5_api_key"] = DEFAULTS.get("image_ai_y5_api_key", "")
+        changed = True
+    if "image_ai_custom_api_key" not in data:
+        data["image_ai_custom_api_key"] = DEFAULTS.get("image_ai_custom_api_key", "")
         changed = True
     return changed
 

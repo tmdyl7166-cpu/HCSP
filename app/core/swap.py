@@ -625,10 +625,14 @@ class SwapEngine:
         """从来源照片中取一张脸作为身份；box 为空时取画面中最大的脸。"""
         key = ""
         if isinstance(image, (str, Path)):
-            key = f"{Path(image)}|{box}"
+            from .media import file_fingerprint, imread_unicode
+            fp = file_fingerprint(image)
+            if fp is None:
+                # 文件缺失/不可访问：不复用陈旧缓存，直接判无可用人脸
+                return None
+            key = f"{fp}|{box}"
             if key in self._source_cache:
                 return self._source_cache[key]
-            from .media import imread_unicode
             image = imread_unicode(str(image))
             if image is None:
                 return None

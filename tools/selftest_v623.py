@@ -110,8 +110,8 @@ def core_checks() -> None:
           api.auth == "bearer" and api.probe_path == "/models"
           and image_ai.api_model("YL4API") == "qwen-image",
           f"{api.auth} / {api.probe_path} / {image_ai.api_model('YL4API')}")
-    check("作图 AI 共 8 个选项（5 API + 3 本地）",
-          [x.key for x in image_ai.api_types()] == ["YL1API", "YL2API", "YL3API", "YL4API", "YL5API"]
+    check("作图 AI 共 9 个选项（6 API + 3 本地，含自定义 YLCUSTOM）",
+          [x.key for x in image_ai.api_types()] == ["YL1API", "YL2API", "YL3API", "YL4API", "YL5API", "YLCUSTOM"]
           and len(image_ai.local_types()) == 3,
           [x.key for x in image_ai.api_types()])
 
@@ -195,8 +195,8 @@ def ui_checks() -> None:
         win.navigate("ai")
         app.processEvents()
         ai = win.page_ai
-        check("AI 页 5 个 API 按钮（YL1–YL5）",
-              list(ai.ai_type_buttons) == ["YL1API", "YL2API", "YL3API", "YL4API", "YL5API"],
+        check("AI 页 6 个 API 按钮（YL1–YL5 + 自定义 YLCUSTOM）",
+              list(ai.ai_type_buttons) == ["YL1API", "YL2API", "YL3API", "YL4API", "YL5API", "YLCUSTOM"],
               list(ai.ai_type_buttons))
         check("AI 页保留 3 个本地模型按钮", len(ai.ai_local_buttons) == 3,
               list(ai.ai_local_buttons))
@@ -226,8 +226,8 @@ def ui_checks() -> None:
 
         dlg = ModelCenterDialog(win)
         try:
-            check("模型中心有 5 个 API 行",
-                  list(dlg.api_rows) == ["YL1API", "YL2API", "YL3API", "YL4API", "YL5API"],
+            check("模型中心有 6 个 API 行（含自定义 YLCUSTOM）",
+                  list(dlg.api_rows) == ["YL1API", "YL2API", "YL3API", "YL4API", "YL5API", "YLCUSTOM"],
                   list(dlg.api_rows))
             texts = [x.text() for x in dlg.findChildren(QLabel)]
             check("模型中心提示密钥必须与接口类型匹配",

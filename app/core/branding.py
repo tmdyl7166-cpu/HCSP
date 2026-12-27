@@ -1,12 +1,9 @@
-"""开发者与授权界面共用文案。"""
+"""产品身份文案（中性、离线）。
+
+不存放外部联系方式、收款地址、价格或广告承诺；这些内容如需展示应由可配置的
+推广卡片在设置中提供，且默认不联网拉取。
+"""
 from __future__ import annotations
 
-DEVELOPER = "夜灵"
-PRODUCT_INTRO = "本地 AI 换脸与视频处理工作台 · 实时换脸 / 离线批量 / 模型中心"
-SERVICES = (
-    "各类程序，软件，平台开发搭建",
-    "国际收款商户，POS机定制代办",
-    "美区数据，发信，通道代收",
-)
-TELEGRAM_URL = "https://t.me/lygg666"
-TELEGRAM_LABEL = "https://t.me/lygg666"
+DEVELOPER = "NightSpirit Studio"
+PRODUCT_INTRO = "本地 AI 图像与视频处理工作台"

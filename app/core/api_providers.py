@@ -44,7 +44,8 @@ _DEFAULTS: dict[str, dict] = {
 }
 
 _KIND_BY_PROVIDER = {"vidu": "video", "gemini": "image+llm", "gpt": "image+llm",
-                     "alibaba": "image+llm", "alibaba_cloud": "image"}
+                     "alibaba": "image+llm", "alibaba_cloud": "image",
+                     "openai_custom": "image"}
 AUTH_LABELS = {"bearer": "Bearer", "token": "Token", "x-goog-api-key": "x-goog-api-key"}
 
 LIMITS = {"timeout_s": (3.0, 600.0), "max_retries": (0, 5), "concurrency": (1, 8)}

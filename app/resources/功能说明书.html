@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>夜灵 AI Face Studio 功能说明书</title>
+  <title>夜灵 AI Face Studio · 功能介绍</title>
   <style>
     :root{
       --bg:#090d13; --panel:#111721; --panel2:#151d29; --line:#253143;
@@ -22,28 +22,24 @@
       position:sticky; top:0; z-index:20; backdrop-filter:blur(14px);
       background:rgba(9,13,19,.82); border-bottom:1px solid var(--line);
     }
-    .nav{max-width:1180px; margin:auto; padding:12px 22px; display:flex; gap:22px;
+    .nav{max-width:1180px; margin:auto; padding:12px 22px; display:flex; gap:20px;
       align-items:center; flex-wrap:wrap}
     .brand{display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.4px}
     .mark{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
       background:linear-gradient(135deg,var(--accent),var(--accent2));color:#0b1020;
       font-weight:900;font-size:17px;box-shadow:0 0 24px rgba(124,153,255,.35)}
+    .nav nav.links{display:flex;gap:16px;flex-wrap:wrap}
     .nav a{color:var(--muted);text-decoration:none;font-size:14px}
     .nav a:hover{color:var(--text)}
     .version{margin-left:auto;color:var(--ok);border:1px solid rgba(94,234,212,.35);
       background:rgba(94,234,212,.08);padding:4px 10px;border-radius:999px;font-size:12px}
     main{max-width:1180px;margin:auto;padding:54px 22px 80px}
-    .hero{display:grid;grid-template-columns:1.4fr .8fr;gap:26px;align-items:stretch}
-    .hero-main{padding:38px 38px 34px;border:1px solid var(--line);border-radius:22px;
+    .hero{padding:38px 38px 34px;border:1px solid var(--line);border-radius:22px;
       background:linear-gradient(145deg,rgba(21,29,41,.92),rgba(13,18,27,.82));
       box-shadow:0 24px 70px rgba(0,0,0,.35)}
     .kicker{color:var(--accent);font-size:13px;letter-spacing:2px;text-transform:uppercase}
     h1{font-size:clamp(28px,4vw,46px);line-height:1.25;margin:12px 0 14px}
     .lead{color:#c7d3e4;font-size:17px;max-width:760px}
-    .hero-side{display:flex;flex-direction:column;gap:14px}
-    .fact{border:1px solid var(--line);border-radius:16px;padding:18px 20px;background:var(--panel)}
-    .fact b{display:block;color:var(--text);font-size:15px}
-    .fact span{color:var(--muted);font-size:13px}
     .tagrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
     .tag{border:1px solid var(--line);background:var(--panel2);color:#c6d3e6;
       padding:5px 10px;border-radius:999px;font-size:12px}
@@ -55,9 +51,6 @@
     .card{border:1px solid var(--line);border-radius:18px;padding:22px;background:var(--panel)}
     .card h3{margin:0 0 8px;font-size:18px}
     .card p{margin:0;color:var(--muted)}
-    .card .status{display:inline-block;margin-top:14px;color:var(--ok);font-size:12px;
-      border:1px solid rgba(94,234,212,.25);background:rgba(94,234,212,.06);
-      padding:3px 9px;border-radius:999px}
     .flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:16px}
     .step{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:16px}
     .step em{display:block;font-style:normal;color:var(--accent);font-size:12px;margin-bottom:5px}
@@ -66,359 +59,229 @@
     .note{border-left:3px solid var(--accent);background:rgba(124,153,255,.07);
       padding:16px 18px;border-radius:0 12px 12px 0;color:#c7d3e4;margin-top:16px}
     .note.warn{border-left-color:var(--warn);background:rgba(251,191,36,.07)}
-    .model-table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
-    .model-table th,.model-table td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left}
-    .model-table th{color:var(--accent);font-weight:600}
-    .model-table td{color:var(--muted)}
-    .model-table td:first-child{color:var(--text);white-space:nowrap}
+    table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
+    th,td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left}
+    th{color:var(--accent);font-weight:600} td{color:var(--muted)}
+    td:first-child{color:var(--text);white-space:nowrap}
+    .faq details{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:16px 18px;margin-bottom:12px}
+    .faq summary{cursor:pointer;font-weight:600;color:var(--text)}
+    .faq p{margin:10px 0 0;color:var(--muted)}
     .footer{margin-top:52px;padding-top:24px;border-top:1px solid var(--line);
       display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:13px}
-    .footer a{color:var(--accent);text-decoration:none}
-    @media (max-width:900px){
-      .hero{grid-template-columns:1fr}
-      .grid{grid-template-columns:1fr}
-      .flow{grid-template-columns:1fr 1fr}
-      .version{margin-left:0}
-    }
-    @media (max-width:560px){
-      main{padding-top:34px}
-      .hero-main{padding:26px 22px}
-      .flow{grid-template-columns:1fr}
-      .nav{gap:12px}
-      .nav a{font-size:12px}
-    }
+    @media (max-width:900px){ .grid{grid-template-columns:1fr} .flow{grid-template-columns:1fr 1fr} .version{margin-left:0} }
+    @media (max-width:560px){ main{padding-top:34px} .hero{padding:26px 22px} .flow{grid-template-columns:1fr} }
   </style>
 </head>
 <body>
 <header>
-  <nav class="nav" aria-label="功能说明书导航">
+  <div class="nav">
     <div class="brand"><span class="mark">夜</span><span>夜灵 AI Face Studio</span></div>
-    <a href="#about">它是什么</a>
-    <a href="#compose">自动合成</a>
-    <a href="#ar">AR 视频</a>
-    <a href="#perf">性能基线</a>
-    <a href="#models">本地大模型</a>
-    <a href="#start">启动与授权</a>
-    <span class="version">v4.5</span>
-  </nav>
+    <nav class="links" aria-label="功能介绍导航">
+      <a href="#about">产品介绍</a>
+      <a href="#compose">图片合成</a>
+      <a href="#video">视频处理</a>
+      <a href="#realtime">AR 实时合成</a>
+      <a href="#vcam">虚拟摄像头</a>
+      <a href="#workbench">AI 工作台</a>
+      <a href="#models">本地模型</a>
+      <a href="#cloud">云端 API</a>
+      <a href="#requirements">系统要求</a>
+      <a href="#start">安装与启动</a>
+      <a href="#privacy">隐私与数据</a>
+      <a href="#faq">常见问题</a>
+    </nav>
+    <span class="version">v7.0.0.1</span>
+  </div>
 </header>
 
 <main>
   <div class="hero">
-    <div class="hero-main">
-      <div class="note warn" style="margin-bottom:22px;padding:22px;border-radius:14px;">
-        <div style="font-size:13px;color:var(--warn);letter-spacing:1px;text-transform:uppercase;margin-bottom:10px">收费说明</div>
-        <p style="margin:0 0 10px"><b>本地化程序永久激活费 3888U</b>，激活后，程序优化更新维护永久免费。</p>
-        <p style="margin:0 0 10px"><b>云部署激活费 5888U + 每月维护费 3000U</b>（不限电脑配置）</p>
-        <p style="margin:0 0 10px"><b>单日临时激活码 100U</b>。</p>
-        <p style="margin:0">
-          联系开发者：<a href="https://t.me/lygg666" target="_blank" rel="noopener" style="color:var(--warn);text-decoration:underline">https://t.me/lygg666</a><br>
-          TRX20（TRC20）收款地址：<code style="color:var(--ok)">TJh3h5Ams7StWcKoajmjHrHrcxKFFgSrmM</code>
-        </p>
-      </div>
-      <div class="kicker">LOCAL AI MEDIA WORKSPACE</div>
-      <h1>夜灵 AI Face Studio<br>功能说明书</h1>
-      <p class="lead">
-        这是一套装在你自己的 Windows 电脑上、主要面向海外使用的本地 AI 视频与图像工作台。
-        你可以把来源人脸、目标照片或视频交给它，用一句自然语言说清楚想要的效果，
-        程序会自动分析素材、给出方案、排队执行、检查质量，并在需要时只返工有问题的片段。
-      </p>
-      <div class="tagrow">
-        <span class="tag">本地运行</span>
-        <span class="tag">自动合成</span>
-        <span class="tag">实时换脸 / 虚拟摄像头</span>
-        <span class="tag">本机大模型</span>
-        <span class="tag">离线授权</span>
-      </div>
-    </div>
-    <div class="hero-side">
-      <div class="fact"><b>版本</b><span>v7.0.0.0 · 2026-12-22：AI 工作台稳定性修复与系统完善（版本号一致性修复、CI 队列阻断修复、Workbench 任务执行与交付状态修复、异常处理和日志安全治理、测试体系完善、审计报告一致性修复）</span></div>
-      <div class="fact"><b>运行方式</b><span>Windows 10/11 x64，单文件安装程序，不需要预装 Python、OBS 或 ffmpeg。</span></div>
-      <div class="fact"><b>网络</b><span>授权完全离线；人脸模型、ffmpeg、虚拟摄像头随包，安装后断网也能换脸；基础分析 AI（Qwen3-VL-2B）首次启动自动下载，作图 AI 的 API 类型与本地大模型按需联网。</span></div>
+    <div class="kicker">LOCAL AI MEDIA WORKSPACE</div>
+    <h1>夜灵 AI Face Studio</h1>
+    <p class="lead">
+      一套安装在本机 Windows 电脑上的 AI 图像与视频处理工作台，支持人脸合成、视频处理、
+      实时合成与虚拟摄像头输出。素材与授权信息默认在本机处理，可按需要接入本地模型或你自行配置的云端 API。
+    </p>
+    <div class="tagrow">
+      <span class="tag">本地运行</span>
+      <span class="tag">图片 / 视频合成</span>
+      <span class="tag">实时换脸 / 虚拟摄像头</span>
+      <span class="tag">可接本地模型或云端 API</span>
     </div>
   </div>
 
-  <section id="developer-top">
-    <div class="section-head" style="justify-content:center; text-align:center">
-      <h2 style="font-size:40px">夜灵</h2><span>开发者</span>
-    </div>
-    <div class="card" style="text-align:center">
-      <h3 style="margin-bottom:10px">业务包含</h3>
-      <p style="margin:0 0 14px">
-        各类程序、软件、平台开发搭建；<br>
-        国际收款商户、POS 机定制代办；<br>
-        美区数据、发信、通道代收。
-      </p>
-      <p style="margin:0">
-        联系方式 TG：<a href="https://t.me/lygg666" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline">https://t.me/lygg666</a>
-      </p>
-    </div>
-  </section>
-
   <section id="about">
-    <div class="section-head"><h2>它是什么，不是什么</h2><span>先说清楚边界</span></div>
+    <div class="section-head"><h2>产品介绍</h2><span>功能与适用范围</span></div>
     <div class="grid">
       <div class="card">
-        <h3>它适合你，如果你需要</h3>
-        <p>
-          在自己的电脑上批量处理照片和短视频、给指定人物换脸、保留原片声音、
-          中断后继续跑、把结果直接推给 Telegram、Facebook、Google Chrome、WhatsApp 等软件当摄像头；
-          也适合低配电脑走 API、高配电脑跑本机模型的混合用法。
-        </p>
+        <h3>主要功能</h3>
+        <p>导入来源人脸与目标照片或视频，完成身份合成、画质增强、边缘与颜色融合，
+          并导出结果；支持批量任务排队、进度跟踪与结果登记。</p>
       </div>
       <div class="card">
-        <h3>它不是一键生成明星视频的工具</h3>
-        <p>
-          程序只处理你已获得本人授权的人脸素材；人脸合成模型（换脸 / 特征 / 修复 / 检测）、静态 ffmpeg 与虚拟摄像头 DLL 均随安装包内置，首次使用不需要再下载；
-          实时换脸的效果取决于摄像头、光线、显卡和模型，不承诺在任何机器上都达到影视级。
-        </p>
-      </div>
-      <div class="card">
-        <h3>v7.0.0 AI 工作台稳定性修复与系统完善（2026-12-22）</h3>
-        <p>
-          1. <b>AI 工作台修复</b>：补齐文件选择对话框导入（参考照片、参考视频、目标图片、目标视频与打开项目）；
-          统一执行器接口（默认执行器支持启动前取消）；取消语义与自动返工判据分离，取消镜头保持待执行而不记失败；<br>
-          2. <b>版本与 CI</b>：版本一致性门禁支持四段版本号（6.3.2.1），README、发布说明、功能说明书与安装包版本文件统一；
-          修正审计报告事实区块与自动生成的静态检查报告一致，报告门禁不再阻断测试；<br>
-          3. <b>测试与报告</b>：工作台闭环、取消契约、虚拟摄像头与界面集成测试通过；测试报告与源码清单由工具自动重新生成。
-        </p>
-      </div>
-      <div class="card">
-        <h3>v6.3.2 核心稳定性与 AI 工作台升级（2026-12-21）</h3>
-        <p>
-          1. <b>实时人脸合成稳定性</b>：跟踪状态机新增运动预测（大幅移动/快速转头仍能命中）、关键点归一化形状判据（侧脸兜底）、低置信度帧不污染可信框/关键点、连续低分转入保持、身份拒绝超限丢弃旧轨迹；每条轨迹按 track_id 保存“最后一次可信参考帧”，身份再确认不再被丢失帧背景污染；恢复后平滑收敛、超时清理平滑器与参考帧；失败原因以结构化枚举记录（<code>low_confidence / identity_mismatch / geometry_drift / rapid_motion / track_timeout / scene_change / redetect_required</code> 等）；<br>
-          2. <b>视频工作台</b>：镜头级状态 / 质量评分 / 失败原因 / 独立返工；已完成镜头不重复处理；续跑校验输入素材指纹与任务参数；断点文件损坏给出明确错误；输出完整性与音画时长一致性检查；成功后清理分段，失败保留恢复数据；任务报告记录每个镜头执行情况；<br>
-          3. <b>统一任务管理界面</b>：任务列表、优先级调整、排队/执行状态、暂停/恢复排队任务、取消、失败重试、进度、耗时、错误详情、输出位置、历史记录；运行中的任务点击暂停会明确提示不支持抢占式暂停，不显示虚假成功；<br>
-          4. <b>AI 工作台</b>：新增 <code>app/ai/workbench.py</code>，支持多张参考照片、图片+视频混合素材、多镜头、每镜头独立需求与参数、方案确认门禁、生成式与传统换脸严格区分（不可用时写明原因、不伪造结果）、失败后重新规划、项目保存/继续编辑/续跑与完整任务报告；<br>
-          5. <b>安全与数据完整性</b>：模型 SHA256 严格校验模式、卸载路径越权拦截、API 密钥日志脱敏（<code>secret_store.redact_secrets</code>）、子进程统一参数列表调用、临时文件与用户素材边界；<br>
-          6. <b>测试与工程化</b>：测试运行器支持分级（T1 轻量 / T2 重型）、超时重试与独立超时统计、测试项目标/输入/预期登记；静态检查按类别汇总警告（含 <code>except: pass</code> 吞异常检测）；新增报告一致性门禁 <code>python -m tools.verify_reports</code>；<br>
-          7. <b>版本</b>：<code>APP_VERSION = 6.3.1</code>，安装器/卸载器文件版本 6.3.1.0。
-        </p>
-      </div>
-      <div class="card">
-        <h3>v6.3.0 架构与可靠性升级（2026-12-21）</h3>
-        <p>
-          1. <b>实时跟踪状态机</b>：新增 <code>app/core/tracking.py</code>，显式管理 检测 / 跟踪 / 短暂丢失 / 重新检测 / 身份再确认 / 已恢复 / 失败 七种状态，多目标轨迹隔离、置信度动态衰减、低置信度帧安全跳过、丢失超时重置；检测器重新发现人脸后先做身份再确认（外观直方图相似度，缺失时退化为几何 IoU），确认通过才用当前观测覆盖旧轨迹，避免过期身份与过期关键点导致无法恢复；<br>
-          2. <b>视频流水线</b>：新增 <code>app/pipeline/video_task.py</code>，导出任务按分段编码、每段落盘断点、取消保留已完成分段可续跑、合片后做输出校验；任务台账记录输入/参数/模型版本/阶段/分段/失败分段/质量结果/返工记录；<br>
-          3. <b>质量闭环</b>：新增 <code>app/pipeline/quality_loop.py</code>，统一「分析→分类→修复策略→重处理→复评→报告」，带最大轮次、耗时预算、改善阈值、连续无改善与连续失败终止，绝不越修越差或无限循环；<br>
-          4. <b>统一模型服务</b>：新增 <code>app/core/model_service.py</code>，一张表列出所有模型的类型/版本/路径/哈希/来源/依赖/后端/输入输出规范/安装与可用状态/兼容性；卸载有安全边界（当前版本拒绝、先备份、仅限 Models 目录）；<br>
-          5. <b>统一任务管理</b>：新增 <code>app/core/task_status.py</code>，状态取值与旧版完全兼容，支持英文别名归一化；任务队列支持优先级、暂停/恢复/取消，运行中任务不做抢占式暂停；<br>
-          6. <b>生成式能力边界</b>：新增 <code>app/ai/generative.py</code>，生成式图片/视频必须由独立服务提供；传统换脸/修复不会被包装成生成式能力；未配置外部 API 或本地推理后端未接入时如实返回“不可用 + 原因”；<br>
-          7. <b>多镜头任务</b>：新增 <code>app/pipeline/shot_plan.py</code>，每个镜头记录 ID、起止、素材来源、目标要求、使用工具、状态、质量结果与返工次数，并与 AI 视频流水线的分段与返工同步；<br>
-          8. <b>测试与工程化</b>：统一测试入口 <code>python -m tools.test_runner --suite all|unit|integration|pipeline|ai|regression</code>，静态检查 <code>python -m tools.static_check</code>，GitHub Actions CI，报告写入 <code>reports/</code>；<br>
-          9. <b>版本</b>：<code>APP_VERSION = 6.3.0</code>，安装器/卸载器文件版本 6.3.0.0。
-        </p>
-      </div>
-      <div class="card">
-        <h3>v6.2.5 界面全面升级与性能画质优化（2026-12-21）</h3>
-        <p>
-          1. <b>界面与交互</b>：统一层级色板与 12px 以上可读字号，移除全局无差别点击弹窗改为显式操作提示；顶栏与侧栏切换真实图标与 SVG 单色图标；AI 页 API 按钮显示厂商名与内联错误；成果内容改为缩略图+明细双视图；系统设置拆分为 5 个分类页签；AR/AI 支持拖拽上传与原图/结果滑动对比；<br>
-          2. <b>安装器与授权</b>：安装器升级为双栏向导并移除过期文案（明确 Qwen3-VL-2B 与本地大模型按需下载）；启动授权窗新增一键粘贴、固定激活码 4 位自动分节与动态码 30 秒细进度条；<br>
-          3. <b>画质与流畅度</b>：修复保护遮罩改用原目标脸图并复用到修复贴回；ArcFace 校验统一原始余弦口径（默认阈值 0.35）；遮挡分析 ROI 化与去重、单次整帧拷贝、光照匹配优先采样纯皮肤、新增轻量高频颗粒匹配与修复后颜色回对齐；随包内置 Amazon Root CA 1 根证书。
-        </p>
-
-        <h3>v6.2.3 作图 AI 接口与激活修复（2026-12-21）</h3>
-        <p>
-          1. <b>新增 YL4API（alibaba 接口）</b>：面向 Alibaba MaaS（蚂蚁数科 antdigital，OpenAI 兼容），默认 Base URL <code>https://maas-api.antdigital.com/v1</code>、鉴权 <code>Authorization: Bearer &lt;API_KEY&gt;</code>、验证接口 <code>GET {Base URL}/models</code>（只读不扣费，401/403 表示密钥无效），默认模型 <code>qwen-image</code>；生成走 OpenAI 兼容的 <code>POST {Base URL}/images/generations</code>，可在「接口…」里改 Base URL / 模型 / 代理；<br>
-          2. <b>“密钥填进去以后无法激活”的原因与修复</b>：此前只有 YL1API(vidu) / YL2API(gemini) / YL3API(GPT) 三类，Alibaba MaaS 密钥填进任何一类都会收到 401/403「密钥无效或没有权限」；现在新增 YL4API，并在激活失败时明确提示「密钥必须与所点『激活』的接口类型匹配：YL1API=vidu · YL2API=gemini · YL3API=GPT · YL4API=Alibaba MaaS」，模型中心密钥框下方也常驻同一提示；<br>
-          3. <b>7 个选项</b>：作图 AI 选择列表由 6 个变为 7 个（4 个 API 接口类型 + 3 个本地 YL 模型）；AI 页的 4 个 API 按钮改为 2×2 排布，避免把左栏撑宽；<br>
-          4. <b>旧配置自动补齐</b>：升级后旧 <code>Settings/app.json</code> 自动补上 <code>image_ai_y4_api_key</code> 与 YL4API 的端点/模型/状态条目，已保存的 YL1/YL2/YL3 设置不受影响；<br>
-          5. <b>版本号</b>：程序版本与安装包文件版本更新为 6.2.3 / 6.2.3.0；未新增随包模型或第三方依赖。
-        </p>
-
-        <h3>v6.2.2 界面微调（2026-12-20）</h3>
-        <p>
-          1. <b>AR 左栏画布与窗口同宽</b>：AR 自动合成的「身份源照片选择窗口」「目标图片/视频选择窗口」选图后，画布铺满窗口内容区（1440×900 舒适密度下由 96×144 居中缩略图变为 314×237），两张卡平分左栏高度、左栏无滚动条；右侧「最终合成照片窗口」、AI 自动合成与虚拟摄像头页仍保持 2:3 舞台画框；<br>
-          2. <b>版本号</b>：程序版本与安装包文件版本更新为 6.2.2 / 6.2.2.0；功能与 v6.2.1 相同，未新增随包模型或第三方依赖。
-        </p>
-
-        <h3>v6.2.1 调度与性能补齐（2026-12-20）</h3>
-        <p>
-          1. <b>修复模型自动选择</b>：开启“自动选择修复模型”时，目标人脸清晰度 &lt;35 选 CodeFormer（保真度 0.7），否则用 GFPGAN；关闭后固定 GFPGAN，不再出现“开关一开就永远 CodeFormer”的语义错误；<br>
-          2. <b>光照匹配分级</b>：LAB 色差 ΔE &lt;2 跳过、2–6 → 0.75、6–20 → 0.85、≥20 → 1.0；设置里的“光照匹配强度”作为全局上限（0 表示跳过）；<br>
-          3. <b>实时条件触发</b>：实时画面每 4 帧轻量探测主脸，眼镜 ≥0.01 / 遮挡分 ≥0.30 / 发际线 ≥0.04 才启用解析遮罩；光照匹配按 ΔE 自动选择强度；可在设置页显式固定“实时人脸解析”；<br>
-          4. <b>视频任务调度</b>：视频流水线同样生成智能调度计划，解析/光照/修复模型选择与返工分片复用同一套参数；<br>
-          5. <b>线程与内存</b>：ORT 线程按物理核数显式设置（上限 6，本机 4 核用 4），避免超线程争抢；任务结束后可用内存低于 max(1 GB, 显存预留×2) 时自动释放引擎会话；<br>
-          6. <b>界面补齐</b>：设置页新增自动修复模型、实时人脸解析、自动 AI 超分、优先 Real-ESRGAN、多块并行、实时像素增强、实时最长边、AI 超分倍率、固定全图间隔；像素增强提示明确“不是 AI 超分（Real-ESRGAN）”；实时质量预览新增身份相似度与遮挡跳过，并同步到主窗口状态栏右侧。
-        </p>
-
-        <h3>v6.1.0 画质增强与智能调度（2026-12-20）</h3>
-        <p>
-          1. <b>人脸解析遮罩</b>：贴回时保护头发、眼镜等区域；离线默认开启，实时默认关闭。放置 <code>Models/face_parsing/bisenet_face_parsing.onnx</code> 时使用 BiSeNet 19 类解析，否则使用肤色 + 五点启发式分区（仅识别明显深色墨镜）；
-          2. <b>LAB 颜色与光照匹配</b>：按阴影/亮部分区协调肤色与亮度，减少脸和脖子色差；差异很小时自动跳过；
-          3. <b>关键点与姿态</b>：优先 MediaPipe（478 点三维关键点 + 52 表情系数），未安装依赖或模型时用五点几何估计姿态；
-          4. <b>智能工具调度</b>：根据清晰度、遮挡、眼镜、色差、分辨率、修复需求决定是否调用解析/光照匹配/修复/超分/SAM 2，并写明执行或跳过的原因；实时模式只启用轻量模块；
-          5. <b>多维度质量报告</b>：每次图片合成输出综合分（0~100）、A/B/C/D 等级、通过/需返工/失败结论，以及身份/结构/姿态/边缘/遮挡/清晰度/颜色分项评分与中文建议；报告含“详细质量报告”和“智能调度”章节；
-          6. <b>修复强度修复</b>：修复强度默认值不再静默失效；调度器按清晰度给 0.45~0.75 适度强度，已清晰素材跳过修复；
-          7. <b>可选超分/分割</b>：<code>Models/upscaler/realesrgan_x2plus.onnx</code>（缺失回退 Lanczos，明确标注非 AI 超分）；<code>Models/sam2/sam2_hiera_tiny.onnx</code>（缺失回退 GrabCut）；Pixel Boost 只提升处理分辨率，不等同于 AI 超分；
-          8. <b>实时增强</b>：跟踪短暂丢失保持（默认 6 帧）与周期重检恢复（默认每 4 帧）；虚拟摄像头页新增“实时质量预览”（检测/保持/跟踪状态/质量/姿态/模型/FPS/延迟）。
-        </p>
-
-        <h3>v6.0.1 修复与优化（2026-12-20）</h3>
-        <p>
-          1. AR 自动合成：选好素材后只自动识别人物，<b>必须点击「确认合成」</b>才开始合成（不会选完就自动跑）；合成完成仍默认优化增强；
-          2. 所有“选图后显示照片”的窗口（AI 参考照片 / 目标首帧 / 最终效果、AR 源/目标/结果、摄像头、素材卡片）统一为 <b>720×1080（2:3）画布</b>，图片完整显示不裁切；
-          3. API 接口类型（YL1API=vidu / YL2API=gemini / YL3API=GPT）按官方部署文档验证真实密钥：
-             Vidu 用 Authorization: Token 调 GET {Base}/subjects；Gemini 用 x-goog-api-key 调 GET /models；GPT 用 Bearer 调 GET /models（404 时回退 /chat/completions）；<b>只有验证通过才会显示激活成功并加密保存密钥</b>；可改 Base URL / 模型 / 代理（默认跟随系统代理）；
-          4. AI 页布局：宽屏三栏（左：参考照片 + 文字描述；中：720×1080 最终效果画布；右：做图 AI 选择 + 生成方案反馈），窄屏右栏并入左栏；页边距收紧；
-          5. AR 页进度/耗时并入画面下方的结果区，左栏只保留素材选择。
-        </p>
-
-        <h3>v6.0.0 更新要点（2026-12-20）</h3>
-        <p>
-          1. AI 自动合成工作台重构为 5 个窗口：参考照片添加识别、文字描述输入、做图 AI 选择列表、生成方案反馈、最终效果窗口；
-          2. AR 合成从手动改为自动流程：只保留身份源照片、目标图片/视频、最终合成照片 3 个窗口，选好素材自动识别人物（v6.0.1 起需点击「确认合成」才开始合成），完成后默认执行优化增强；
-          3. 内嵌 Ollama 彻底移除，改用 llama.cpp 本地推理；首次启动自动安装 Qwen3-VL-2B 作为基础分析 AI；
-          4. 作图 AI 选择列表分「API 接口类型」与「本地部署类型」两类共 6 个选项：YL1API（vidu）/ YL2API（gemini）/ YL3API（GPT）与本地 YL 模型 1/2/3（v6.2.3 起为 7 个：新增 YL4API=Alibaba MaaS）；
-          5. 项目概览与虚拟摄像头界面保持不变。
-          安装包未代码签名，首次运行可能出现 SmartScreen 提示；EULA / 隐私说明 / 第三方与模型声明随项目提供（草稿，待法务审批）。
-        </p>
+        <h3>使用边界</h3>
+        <p>请仅处理你已获得本人授权的素材。合成效果取决于素材质量、光线、姿态、遮挡与本机性能，
+          本软件不承诺在任意机器上达到特定画质水平。</p>
       </div>
     </div>
   </section>
 
   <section id="compose">
-    <div class="section-head"><h2>自动合成</h2><span>一句话说需求，程序拆步骤</span></div>
-    <p class="lead" style="font-size:15px">
-      打开「AI 自动合成工作台」，按 5 个窗口的顺序操作：① 参考照片添加识别（上传后自动识别人脸并裁出大头照，可选）→ ② 文字描述输入（必填）→ ③ 做图 AI 选择列表（API 接口类型或本地部署类型）→ ④ 生成方案反馈（可补充文字后重新分析）→ ⑤ 最终效果窗口（生成结果）。你确认方案后点「确认并生成」，程序才开始执行。
-    </p>
+    <div class="section-head"><h2>图片 AI 合成</h2><span>选素材 → 分析 → 合成 → 质检</span></div>
     <div class="flow">
-      <div class="step"><em>01 素材</em><b>导入来源与目标</b><p>照片、视频、多人合影都可以；自动识别人物。</p></div>
-      <div class="step"><em>02 理解</em><b>分析画面</b><p>检查清晰度、遮挡、运动模糊、人脸大小与数量。</p></div>
-      <div class="step"><em>03 方案</em><b>可读计划</b><p>把步骤、参数、风险写成人能看懂的话，先预览再执行。</p></div>
-      <div class="step"><em>04 执行</em><b>严格单任务</b><p>按顺序跑，不并发抢显存；进度、队列、预计时间可见。</p></div>
-      <div class="step"><em>05 质检</em><b>检查与返工</b><p>身份、清晰度、边缘、时序、表情、遮挡；只返工有问题的微片。</p></div>
+      <div class="step"><em>01 素材</em><b>导入来源与目标</b><p>照片、多人合影均可，自动识别人物。</p></div>
+      <div class="step"><em>02 理解</em><b>分析画面</b><p>检查清晰度、遮挡、模糊、人脸大小与数量。</p></div>
+      <div class="step"><em>03 执行</em><b>顺序合成</b><p>按队列处理，不并发争抢资源，进度可见。</p></div>
+      <div class="step"><em>04 融合</em><b>边缘与颜色对齐</b><p>遮罩羽化、肤色与光照协调，保留头发与眼镜等区域。</p></div>
+      <div class="step"><em>05 质检</em><b>结果检查</b><p>核对身份、清晰度、边缘与遮挡，输出独立结果文件。</p></div>
     </div>
-    <div class="grid" style="margin-top:16px">
+  </section>
+
+  <section id="video">
+    <div class="section-head"><h2>视频处理</h2><span>分片处理与断点续跑</span></div>
+    <div class="grid">
       <div class="card">
-        <h3>视频链路</h3>
-        <p>分片输出、断点续跑、原声音轨合并、成片自检；失败步骤会在台账和报告里写清楚，不假装成功。</p>
-        <span class="status">已在开发机实测</span>
+        <h3>视频流水线</h3>
+        <p>视频按分片处理，支持中断后续跑、原声音轨合并与成片自检；
+          失败步骤在任务台账与报告中明确记录，不标记为成功。</p>
       </div>
       <div class="card">
-        <h3>报告</h3>
-        <p>输出前后对比图、指标说明、阶段耗时、峰值内存、自动诊断和建议；每次导出都是独立版本。</p>
-        <span class="status">可直接交付给客户</span>
+        <h3>结果与报告</h3>
+        <p>保留处理前后对比、指标说明、阶段耗时与诊断建议；每次导出为独立版本，便于回溯。</p>
       </div>
     </div>
   </section>
 
-  <section id="ar">
-    <div class="section-head"><h2>AR 自动合成 / 虚拟摄像头</h2><span>自动识别人物，确认后合成</span></div>
-    <p class="lead" style="font-size:15px">
-      「AR 自动合成」只保留 3 个窗口：身份源照片选择窗口、目标图片/视频选择窗口、最终合成照片窗口。选好身份源照片和目标素材后，程序自动识别人物；确认无误后点击底部「<b>确认合成</b>」才开始合成（v6.0.1 起不会选完素材就自动执行）。合成完成后默认执行优化增强（画质修复 + 身份一致性校验 + 边缘融合颜色对齐，保留更好的一版）。预览画框统一为 720×1080（2:3）画布，图片完整显示不裁切。
-      「虚拟摄像头」保持不变：选择目标场景（实时摄像头或视频文件）→ 开始实时 → 勾选实时换脸 → 启动输出。
-      程序会内置一个名为 <b>OBS Virtual Camera</b> 的虚拟摄像头，不需要你另外安装 OBS；
-      然后在 Telegram、Facebook 网页、Google Chrome、WhatsApp、Zoom、Teams 等软件的视频设置里，把摄像头选成它。
-    </p>
+  <section id="realtime">
+    <div class="section-head"><h2>AR 实时合成</h2><span>跟踪与身份再确认</span></div>
     <div class="grid">
       <div class="card">
-        <h3>实际效果</h3>
-        <p>摄像头画面经过本地模型处理后，以虚拟摄像头输出；目标软件只看到一个普通摄像头，适合直播、会议、社媒视频和远程出镜。</p>
+        <h3>实时跟踪</h3>
+        <p>实时模式包含跟踪状态机、运动预测、短暂丢失保持、重新检测与身份再确认；
+          身份不确定时安全回退到原始画面，避免把旧人脸贴到错误位置。</p>
       </div>
       <div class="card">
-        <h3>使用顺序</h3>
-        <p>先启动输出，再打开目标软件；如果先打开了目标软件并看到占位画面/蓝屏，请完全退出该软件后重新打开；如果列表里没有，完全退出目标软件再重开；仍看不到时，按说明做当前用户或系统级注册。</p>
+        <h3>实时画质取舍</h3>
+        <p>实时模式优先保证画面连续与跟踪稳定，默认不逐帧执行高耗时修复；
+          分辨率、ROI 与处理线程按本机性能自适应。</p>
       </div>
-    </div>
-    <div class="note warn">
-      这里的“AR 视频”指实时摄像头合成与虚拟摄像头输出，不是手机端 AR 贴纸引擎；
-      部分 Windows 版本的“相机”设置看不到 DirectShow 虚拟摄像头，以应用内选择为准。
-      <br><b>关于“开启后是蓝色画面”</b>：虚拟摄像头输出的是“所选目标”的画面——目标类型选“实时摄像头”时，如果电脑没有真实摄像头（虚拟机里的 VirtualBox Webcam 等），输入画面本身可能只是纯蓝占位图，程序会提示并拒绝把纯色画面推给虚拟摄像头。
-      此时请把左栏「目标类型」改为「视频文件」并选择一段视频，或连接真实摄像头后重新开播。
     </div>
   </section>
 
-  <section id="perf">
-    <div class="section-head"><h2>性能与画质基线</h2><span>v4.4 / HCSP 2.0 M1</span></div>
+  <section id="vcam">
+    <div class="section-head"><h2>虚拟摄像头</h2><span>向其他软件输出画面</span></div>
     <p class="lead" style="font-size:15px">
-      这一版把“感觉快不快”改成可复跑的帧级证据：每帧记录检测、跟踪、对齐、换脸、融合、修复耗时，
-      后台每 5 秒批量写日志；实时与离线使用不同队列和分辨率策略，模型会话只在启动或参数切换时创建。
+      程序内置虚拟摄像头模块，无需另外安装 OBS。在目标软件（会议、直播、社媒视频等）
+      的视频设置中选择该摄像头即可输出处理后的画面。若目标软件看不到设备，
+      请先启动本软件的实时输出，再重新打开目标软件。
     </p>
-    <div class="grid">
-      <div class="card">
-        <h3>实时</h3>
-        <p>队列只保留最新帧，最大边 720，强制关闭 GFPGAN 修复；自适应跟踪在遮挡或低置信度时即时重检，避免每帧全图。</p>
-        <span class="status">本机合成视频 12/12 通过；P95 53ms</span>
-      </div>
-      <div class="card">
-        <h3>离线</h3>
-        <p>不丢帧，最大边 1920，修复按设置执行；逐脸推理，不默认启用 batch。GFPGAN 在 CPU 上单张约 86 秒，离线开启会明显变慢。</p>
-        <span class="status">CPU 实测；GPU 后端本机不可用</span>
-      </div>
-      <div class="card">
-        <h3>画质门禁</h3>
-        <p>遮挡分超过 0.45 时跳过 GFPGAN，避免把遮挡区域修坏；身份低分先结合姿态、遮挡、对齐和脸大小判断，只有强证据才返工。v6.1 起增加多维质量报告与智能调度，按素材条件触发增强模块；v6.2.1 补齐实时条件触发、视频调度与修复模型自动切换。</p>
-        <span class="status">遮挡门禁 4/4；身份多因子 7/7；v6.1 自检 17/17；v6.2.1 自检 16/16</span>
-      </div>
-      <div class="card">
-        <h3>执行后端</h3>
-        <p>本机只有 CPUExecutionProvider，CUDA / TensorRT / DML 均标记 BLOCKED，不冒充 GPU 加速；ORT 默认保留顺序执行，未切到并行。</p>
-        <span class="status">CPU init 0.5–2.4s；GPU 未验证</span>
-      </div>
-    </div>
     <div class="note">
-      完整指标、P50/P95 表、复跑命令和未验证边界见项目内 <code>docs/性能与画质基线.md</code>；
-      说明书只给结论，不替代实测。
+      若目标类型为“实时摄像头”而本机没有真实采集源，输入画面可能只是占位图；
+      此时可改为选择一段视频文件，或连接真实摄像头后再开播。
+    </div>
+  </section>
+
+  <section id="workbench">
+    <div class="section-head"><h2>AI 工作台</h2><span>方案预览与返工闭环</span></div>
+    <div class="grid">
+      <div class="card">
+        <h3>方案先行</h3>
+        <p>可先生成可读的处理方案，确认后再执行；多素材、多镜头可分别配置需求与参数。</p>
+      </div>
+      <div class="card">
+        <h3>返工与交付</h3>
+        <p>质检不通过的片段进入返工闭环，按轮次与耗时预算收敛，不无限重复处理；
+          最终结果登记到成果记录。</p>
+      </div>
     </div>
   </section>
 
   <section id="models">
-    <div class="section-head"><h2>本地大模型与跨设备兼容</h2><span>低配走 API，高配跑本机</span></div>
+    <div class="section-head"><h2>本地模型</h2><span>人脸模型随包，分析模型按需下载</span></div>
     <p class="lead" style="font-size:15px">
-      程序不绑定某一台主机。基础分析 AI 统一由 llama.cpp 在本机推理（Qwen3-VL-2B，首次启动自动安装），不需要安装 Ollama；作图 AI 分为「API 接口类型」（YL1API=vidu / YL2API=gemini / YL3API=GPT / YL4API=Alibaba MaaS，填写密钥并激活，密钥必须与所点「激活」的接口类型匹配）与「本地部署类型」（本地 YL 模型 1/2/3，按硬件配置提示一键下载）。
+      人脸检测、特征提取、换脸与修复模型随安装包内置，安装后离线即可完成基础换脸。
+      基础分析用本地视觉大模型在首次启动时按需下载；模型文件在安装后做大小、文件头与完整性校验。
     </p>
-    <table class="model-table">
-      <thead><tr><th>配置档位</th><th>建议用途</th><th>推荐硬件配置</th></tr></thead>
+  </section>
+
+  <section id="cloud">
+    <div class="section-head"><h2>云端 API</h2><span>使用你自己的密钥</span></div>
+    <div class="grid">
+      <div class="card">
+        <h3>预设服务</h3>
+        <p>可在设置中选择预设 API，填写密钥并测试连接；密钥经加密后保存在本机，界面不回显完整密钥。</p>
+      </div>
+      <div class="card">
+        <h3>自定义 API</h3>
+        <p>支持 OpenAI 兼容接口的自定义地址、模型名与密钥；地址末尾斜杠与路径重复追加会做规范化处理。
+          非 OpenAI 兼容的协议需要对应的独立适配。</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="requirements">
+    <div class="section-head"><h2>系统要求</h2><span>运行环境</span></div>
+    <table>
+      <thead><tr><th>项目</th><th>要求</th></tr></thead>
       <tbody>
-        <tr><td>入门级</td><td>基础办公、轻量文本处理</td><td>8 GB 内存、集成显卡、普通处理器</td></tr>
-        <tr><td>标准级</td><td>多任务办公、图像理解与查看</td><td>16 GB 内存、入门独立显卡、多核处理器</td></tr>
-        <tr><td>进阶级</td><td>图像描述、画面内容检查</td><td>16 GB 内存、中端独立显卡</td></tr>
-        <tr><td>多媒体级</td><td>视频合成、本地模型运行</td><td>32 GB 内存、高端独立显卡</td></tr>
-        <tr><td>工作站级</td><td>本地大模型、重载多任务处理</td><td>32 GB+ 内存、顶级显卡、多核工作站 CPU</td></tr>
-        <tr><td>高端工作站级</td><td>大模型推理、复杂视频处理</td><td>64 GB 内存、双显卡或专业显卡</td></tr>
-        <tr><td>服务器级</td><td>大模型训练、高并发服务部署</td><td>128 GB+ 内存、企业级显卡、多路 CPU</td></tr>
+        <tr><td>操作系统</td><td>Windows 10 / 11 x64</td></tr>
+        <tr><td>运行时</td><td>无需预装 Python；主程序与依赖随安装包提供</td></tr>
+        <tr><td>内存</td><td>建议 8 GB 以上；本地大模型与视频处理建议 16 GB 以上</td></tr>
+        <tr><td>显卡</td><td>支持 CPU 运行；独立显卡可改善处理速度，具体效果以本机实测为准</td></tr>
+        <tr><td>网络</td><td>基础换脸可离线；下载可选模型、连接云端 API 时需要联网</td></tr>
       </tbody>
     </table>
-    <div class="note">
-      所有运行工具与人脸模型都随安装包内置：换脸/特征/修复/检测模型、静态 ffmpeg、OBS 虚拟摄像头 DLL、Qt/OpenCV/ONNX Runtime 均无需额外下载；安装完成后断网也能完成换脸与音轨合并。基础分析 AI（Qwen3-VL-2B）由首次启动自动下载；作图 AI 的本地 YL 模型 1/2/3 体积较大，需用户按提示一键下载，API 类型则需联网并使用自己的密钥。
-      高配模型的真实速度取决于你的机器，说明书不替未实测的硬件下结论。
-    </div>
   </section>
 
   <section id="start">
-    <div class="section-head"><h2>启动与授权</h2><span>主程序内嵌门禁 · 固定码本机留存</span></div>
+    <div class="section-head"><h2>安装与启动</h2><span>安装过程与授权</span></div>
     <div class="grid">
       <div class="card">
-        <h3>安装阶段</h3>
-        <p>双击安装程序即可选择目录并安装，安装过程不出现验证码或激活码输入框，也没有失败锁定；授权校验只在主程序启动时进行。</p>
+        <h3>安装</h3>
+        <p>双击安装程序选择目录完成安装；安装过程不收集验证码或激活码。</p>
       </div>
       <div class="card">
-        <h3>首次启动</h3>
-        <p>主程序启动后，业务界面之上铺一层内嵌登录面板（不另开独立弹窗）：同一输入框输入 Google 动态码或内置固定激活码。固定激活码通过后在本机留存记录，后续启动自动进入、不再要求输入；Google 动态码仅本次会话有效，关闭后不落盘，下次启动需重新输入。</p>
+        <h3>启动授权</h3>
+        <p>首次启动在独立授权窗口输入动态验证码或固定激活码；固定激活码通过后本机留存记录，
+          后续启动免输入；动态码仅本次会话有效，关闭后不保留。</p>
       </div>
-    </div>
-    <div class="note">
-      固定码激活记录保存在本机 `Settings/activation.json`，不绑定设备指纹；记录被删除或内置码表升级后旧记录失效，需重新验证。动态码不产生任何本机记录。
-      安装包目前没有代码签名，全新电脑首次运行可能提示“未知发布者”，这是 Windows SmartScreen 提示，不是安装失败。
     </div>
   </section>
 
-
-  <section id="payment">
-    <div class="section-head"><h2>充值 / 激活付款</h2><span>TRON 资产 (TRC10/TRC20)</span></div>
-    <div class="card" style="text-align:center">
-      <div style="font-size:13px;color:var(--muted);margin-bottom:14px">仅支持 Tron 资产 (TRC10/TRC20)</div>
-      <img src="qrcode.png" alt="TRX20 收款二维码" style="width:260px;height:260px;border:1px solid var(--line);border-radius:16px;background:#fff;margin:0 auto 16px;display:block">
-      <div style="color:var(--muted);font-size:14px;margin-bottom:8px">钱包地址</div>
-      <div style="font-family:'Courier New',monospace;color:var(--text);font-size:16px;word-break:break-all;margin-bottom:18px">TJh3h5Ams7StWcKoajmjHrHrcxKFFgSrmM</div>
-      <p style="margin:0;color:var(--muted);font-size:13px">付款后请将截图发送给开发者 TG：<a href="https://t.me/lygg666" target="_blank" rel="noopener" style="color:var(--accent)">https://t.me/lygg666</a></p>
+  <section id="privacy">
+    <div class="section-head"><h2>隐私与数据管理</h2><span>本机数据保留说明</span></div>
+    <div class="note">
+      素材、项目、输出成果、模型与配置默认保存在本机用户数据目录。卸载时仅移除程序文件与程序专用缓存，
+      保留你的项目、成果、用户模型、普通设置、日志与备份；是否保留由你在卸载前自行备份确认。
+      仅在你显式配置云端 API 时，才会向你指定的端点发送必要的提示词与图像信息。
     </div>
+  </section>
+
+  <section id="faq" class="faq">
+    <div class="section-head"><h2>常见问题</h2><span>FAQ</span></div>
+    <details>
+      <summary>首次启动提示未知发布者怎么办？</summary>
+      <p>正式安装包在完成代码签名前，Windows 可能显示未知发布者提示；这是系统安全提示，不代表安装失败。
+        安装包内第三方组件保留原始来源与完整性校验。</p>
+    </details>
+    <details>
+      <summary>换脸效果不清晰怎么办？</summary>
+      <p>请先确认目标素材清晰度充足、光线良好、姿态与遮挡正常；可在合成后按需开启画质增强。
+        实时模式为保证流畅度，默认关闭高耗时修复。</p>
+    </details>
+    <details>
+      <summary>为什么联网后才能使用部分功能？</summary>
+      <p>可选本地模型与云端 API 依赖网络；人脸基础模型随包内置，离线可完成基础换脸。</p>
+    </details>
+    <details>
+      <summary>结果文件保存在哪里？</summary>
+      <p>成果与项目登记在本机数据目录，可在软件成果或项目页面查看位置；卸载前请按需备份。</p>
+    </details>
   </section>
 
   <div class="footer">
-    <span>夜灵 AI Face Studio · 功能说明书 · v7.0.0.0（2026-12-22）</span>
-    <span>本页面为本地离线说明，随安装包一起提供。</span>
+    <span>夜灵 AI Face Studio · 功能介绍 · v7.0.0.1（2026-12-27）</span>
+    <span>本页面为本地离线说明，随安装包提供。</span>
   </div>
 </main>
 </body>

@@ -723,8 +723,11 @@ class LiveSwapper(QThread):
         detect_frames = max(1, int(self._tracker.stats.get("frames", 0)))
         track_frames = max(1, int(self._tracker.stats.get("tracked_frames", 0)))
         rec = list(self._recovery_durations_ms)
+        # 分阶段耗时来自引擎最近一帧的 stage_ms（真实采样；无样本时为 0）
+        stage = dict(getattr(self.engine, "last_swap_info", {}) or {}).get("stage_ms") or {}
         return {
             "frames_processed": int(self._perf_count),
+            "frames_output": int(self.done_frames),
             "fps": round(float(self._fps.fps), 1),
             "avg_ms": avg_ms,
             "p95_ms": p95_ms,
@@ -733,6 +736,10 @@ class LiveSwapper(QThread):
             "track_avg_ms": round(track_total / track_frames, 2),
             "detect_ms_total": round(detect_total, 2),
             "track_ms_total": round(track_total, 2),
+            "swap_ms": round(float(stage.get("swap_ms", 0.0) or 0.0), 2),
+            "blend_ms": round(float(stage.get("blend_ms", 0.0) or 0.0), 2),
+            "align_ms": round(float(stage.get("align_ms", 0.0) or 0.0), 2),
+            "restore_ms": round(float(stage.get("restore_ms", 0.0) or 0.0), 2),
             "queue": dict(self._queue_stats),
             "redetect_requests": int(self._redetect_stats.get("requests", 0)),
             "redetect_successes": int(self._redetect_stats.get("successes", 0)),
@@ -933,6 +940,7 @@ class VirtualCamera:
         self.error = ""
         self.backend = ""
         self._sent = 0
+        self._last_push_ms = 0.0
 
     @property
     def active(self) -> bool:
@@ -942,6 +950,12 @@ class VirtualCamera:
     def frames(self) -> int:
         with self._lock:
             return self._sent
+
+    @property
+    def push_ms(self) -> float:
+        """上一次写虚拟摄像头共享内存/后端发送的耗时（毫秒，真实采样，无运行时为 0）。"""
+        with self._lock:
+            return round(float(self._last_push_ms), 2)
 
     def available(self) -> tuple[bool, str]:
         """返回（能否使用，中文说明）。"""
@@ -1026,9 +1040,12 @@ class VirtualCamera:
             return False
         shared = self._shared
         if shared is not None:
+            t_push = time.perf_counter()
             shared.push(bgr)
+            push_ms = (time.perf_counter() - t_push) * 1000.0
             with self._lock:
                 self._sent += 1
+                self._last_push_ms = push_ms
             return True
         cam = self._cam
         if cam is None:
@@ -1038,10 +1055,12 @@ class VirtualCamera:
         if (w, h) != (self.width, self.height):
             bgr = cv2.resize(bgr, (self.width, self.height), interpolation=cv2.INTER_AREA)
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        t_push = time.perf_counter()
         with self._lock:
             try:
                 cam.send(rgb)
                 self._sent += 1
+                self._last_push_ms = (time.perf_counter() - t_push) * 1000.0
             except Exception as exc:
                 self.error = f"推流失败：{exc}"
                 return False

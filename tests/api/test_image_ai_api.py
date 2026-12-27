@@ -92,6 +92,62 @@ class ApiConfigTest(unittest.TestCase):
         self.assertEqual(item.base_url, "https://dashscope.aliyuncs.com/api/v1")
         self.assertIn("aliyuncs", item.base_url)
 
+    def test_custom_provider_registered(self):
+        item = image_ai.get_api("YLCUSTOM")
+        self.assertIsNotNone(item)
+        self.assertEqual(item.provider, "openai_custom")
+        self.assertEqual(item.auth, "bearer")
+        self.assertEqual(item.key_setting, "image_ai_custom_api_key")
+        self.assertIn("openai_custom", image_ai.OPENAI_COMPATIBLE_PROVIDERS)
+
+    def test_normalize_base_url(self):
+        self.assertEqual(image_ai.normalize_base_url("https://api.x.com/v1/"),
+                         "https://api.x.com/v1")
+        self.assertEqual(image_ai.normalize_base_url("https://api.x.com/v1/v1"),
+                         "https://api.x.com/v1")
+        self.assertEqual(image_ai.normalize_base_url("https://api.x.com/v1/v1/"),
+                         "https://api.x.com/v1")
+        # 非相邻重复段保留
+        self.assertEqual(image_ai.normalize_base_url("https://api.x.com/v1/models/v1"),
+                         "https://api.x.com/v1/models/v1")
+        # 完整端点不被改写路径语义
+        self.assertEqual(image_ai.normalize_base_url("https://api.x.com/images/generations"),
+                         "https://api.x.com/images/generations")
+        self.assertEqual(image_ai.normalize_base_url(""), "")
+
+    def test_validate_base_url_normalizes(self):
+        self.assertEqual(image_ai.validate_base_url("https://api.x.com/v1/v1/"), "")
+
+    def test_custom_probe_ok(self):
+        body = json.dumps({"data": [{"id": "custom-model"}]}).encode("utf-8")
+        with _patch_urlopen(_MockResponse(body, status=200)):
+            res = image_ai.probe_api("YLCUSTOM", "sk-custom",
+                                     base_url="https://api.example.com/v1", model="m-model")
+        self.assertTrue(res["ok"], res["message"])
+        self.assertEqual(res["kind"], "ok")
+
+    def test_custom_probe_dns_network(self):
+        with patch.object(image_ai, "_open_json", return_value={
+                "status": 0, "body": b"", "error": "DNS 解析失败：getaddrinfo failed",
+                "reason": "dns"}):
+            res = image_ai.probe_api("YLCUSTOM", "sk-custom",
+                                     base_url="https://api.example.com/v1")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["kind"], "network")
+        self.assertIn("DNS", res["message"])
+
+    def test_custom_generate_gpt_compatible(self):
+        body = json.dumps({
+            "data": [{"b64_json": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}]
+        }).encode("utf-8")
+        with _patch_urlopen(_MockResponse(body, status=200)):
+            ok, msg = image_ai._generate_gpt(
+                "https://api.example.com/v1",
+                image_ai.get_api("YLCUSTOM"),
+                "m-model", "A cat", "/tmp/test_output_custom", "sk-custom", 120.0)
+        self.assertTrue(ok, msg)
+        self.assertTrue(msg.endswith(".png"))
+
     def test_y4_not_y5(self):
         y4 = image_ai.get_api("YL4API")
         y5 = image_ai.get_api("YL5API")

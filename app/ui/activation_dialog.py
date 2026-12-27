@@ -18,9 +18,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from ..core import branding, help_doc
+from ..core import help_doc
 from ..core import login_auth
-from ..core.paths import APP_NAME, APP_VERSION, resource_path
+from ..core.paths import APP_NAME, APP_SUBTITLE, APP_VERSION, resource_path
 
 _PROMPTED = False
 
@@ -32,9 +32,10 @@ def _format_status(text: str) -> str:
 class ActivationDialog(QDialog):
     """本地授权对话框：TOTP 动态码 或 固定激活码，二选一验证。"""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, fixed_only: bool = False) -> None:
         super().__init__(parent)
         self._info: Optional[dict] = None
+        self._fixed_only = bool(fixed_only)
         self.setWindowTitle(f"本地授权 · {APP_NAME}")
         self.setMinimumSize(620, 420)
         self.resize(700, 500)
@@ -42,11 +43,36 @@ class ActivationDialog(QDialog):
         icon = resource_path("icon.png")
         if icon.exists():
             self.setWindowIcon(QIcon(str(icon)))
+        if self._fixed_only:
+            self.hint.setText("本次为重装激活：仅支持固定激活码，动态验证码不可用。")
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(30, 24, 30, 24)
         root.setSpacing(16)
+
+        # 品牌区：图标 + 产品名 + 副标题 + 版本号（离线本地信息，不含外部联系方式）。
+        brand_row = QHBoxLayout()
+        logo = QLabel()
+        logo.setFixedSize(44, 44)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo_pm = resource_path("icon_256.png")
+        if logo_pm.exists():
+            logo.setPixmap(QPixmap(str(logo_pm)).scaled(
+                40, 40, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation))
+        brand_col = QVBoxLayout()
+        brand_col.setSpacing(2)
+        name = QLabel(APP_NAME)
+        name.setObjectName("AuthHeading")
+        sub_name = QLabel(APP_SUBTITLE)
+        sub_name.setObjectName("AuthMuted")
+        brand_col.addWidget(name)
+        brand_col.addWidget(sub_name)
+        brand_row.addWidget(logo)
+        brand_row.addLayout(brand_col)
+        brand_row.addStretch(1)
+        root.addLayout(brand_row)
 
         heading = QLabel("本地授权验证")
         heading.setObjectName("AuthHeading")
@@ -94,7 +120,18 @@ class ActivationDialog(QDialog):
         self.status.setMinimumHeight(40)
         root.addWidget(self.status)
 
+        # 功能入口（离线本地功能概览，不联网拉取推广内容）。
+        feature = QLabel("图片 AI 合成 · 视频处理 · AR 实时合成 · 虚拟摄像头")
+        feature.setObjectName("AuthMuted")
+        feature.setWordWrap(True)
+        root.addWidget(feature)
+
         buttons = QHBoxLayout()
+        self.manual_btn = QPushButton("查看完整功能介绍")
+        self.manual_btn.setObjectName("GhostButton")
+        self.manual_btn.setMinimumHeight(42)
+        self.manual_btn.clicked.connect(self._open_manual)
+        buttons.addWidget(self.manual_btn)
         buttons.addStretch(1)
         self.ok_btn = QPushButton("确认验证")
         self.ok_btn.setObjectName("PrimaryButton")
@@ -137,6 +174,7 @@ class ActivationDialog(QDialog):
         if not code:
             self._set_status("请输入验证码。", "err")
             return
+        from ..core import install_lifecycle
         from ..core.login_auth import (
             verify_activation_code, verify_totp, normalize_activation_code,
             persist_activation, has_persisted_activation,
@@ -145,18 +183,27 @@ class ActivationDialog(QDialog):
             normalized = normalize_activation_code(code)
             ok = persist_activation(normalized)
             if ok and has_persisted_activation():
+                # 固定激活成功：清除“重装需固定激活”的生命周期限制。
+                install_lifecycle.clear_reinstall_requirement()
                 self._info = {"code": normalized, "method": "fixed"}
                 self._set_status("✓ 固定激活码验证通过，进入主界面。", "ok")
                 self.accept()
             else:
                 self._set_status("✗ 激活记录保存失败，请重试。", "err")
         elif verify_totp(code):
+            if self._fixed_only:
+                self._set_status("重装后必须使用固定激活码，动态码不能用于本次激活。", "err")
+                return
             # 动态码仅本次会话有效，不落盘激活记录。
             self._info = {"method": "totp"}
             self._set_status("✓ 动态码验证通过，进入主界面。", "ok")
             self.accept()
         else:
             self._set_status("✗ 验证码无效或已过期，请重新输入。", "err")
+
+    def result_info(self) -> Optional[dict]:
+        """返回本次放行方式（fixed / totp）；未放行时为 None。"""
+        return self._info
 
     def _open_manual(self) -> None:
         if help_doc.open_manual():

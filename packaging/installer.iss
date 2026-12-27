@@ -5,7 +5,7 @@
 #define AppName "夜灵 AI Face Studio"
 #define AppPublisher "NightSpirit Studio"
 #ifndef AppVersion
-  #define AppVersion "7.0.0.0"
+  #define AppVersion "7.0.0.1"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "C:\HCSP_build\payload"
@@ -28,7 +28,10 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 DisableProgramGroupPage=no
 DisableStartupPrompt=yes
-LicenseFile=D:\A\HCSP\EULA.md
+; 许可协议与产品信息使用 Inno 可识别的 RTF（由 packaging/make_installer_rtf.py 从干净文本生成），
+; 不再直接展示 Markdown 源码。路径相对本 .iss 所在目录解析。
+LicenseFile=license.rtf
+InfoBeforeFile=install_info.rtf
 ; 输出
 OutputDir={#ReleaseDir}
 OutputBaseFilename=HCSP-Setup-v{#AppVersion}-x64
@@ -65,7 +68,16 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\夜灵 AI Face Studio.exe"; T
 [Run]
 ; 仅在用户于完成页勾选后启动；静默安装不自动拉起
 Filename: "{app}\夜灵 AI Face Studio.exe"; Description: "安装完成后启动 {#AppName}"; Flags: nowait postinstall skipifsilent
+; 完成页提供“查看完整功能介绍”入口，用系统默认浏览器打开随包离线 HTML 说明书
+Filename: "{app}\_internal\app\resources\功能说明书.html"; Description: "查看完整功能介绍"; Flags: shellexec postinstall skipifsilent
+
+[UninstallRun]
+; 卸载阶段先调用主程序清理：清除固定激活记录并写入“重装需固定激活”标记；
+; 不删除 Projects/Outputs/用户模型/普通设置/日志/备份。
+Filename: "{app}\夜灵 AI Face Studio.exe"; Parameters: "--uninstall-cleanup"; Flags: runhidden; RunOnceId: "hcsp-activation-cleanup"
 
 [UninstallDelete]
-; 卸载只清理程序侧空目录；显式保留用户数据目录（存在内容时不删除）
+; 卸载只清理程序侧空目录与固定激活记录；显式保留用户数据目录（存在内容时不删除）。
 Type: filesandordirs; Name: "{app}\manifests"
+; 兜底：激活记录若未被卸载清理参数删除，显式移除该单文件（不删除整个 Settings 目录）。
+Type: files; Name: "{app}\Settings\activation.json"

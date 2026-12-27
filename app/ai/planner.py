@@ -176,8 +176,11 @@ def background_step(request: str) -> PlanStep | None:
     return PlanStep("replace_background", why, params)
 
 
-def _user_questions(facts: MaterialFacts) -> list[str]:
-    """信息不足或素材风险高时，先问用户，不替用户猜。"""
+def _blocking_questions(facts: MaterialFacts) -> list[str]:
+    """素材级阻断项：没有可换的身份源或目标人脸，必须先确认或更换素材。
+
+    这类问题才允许阻断执行；普通描述、风格偏好、额外要求都不在此列。
+    """
     out: list[str] = []
     if not facts.source_suitable:
         out.append("来源照片" + ("、".join(facts.source_tips) or "质量一般")
@@ -186,11 +189,16 @@ def _user_questions(facts: MaterialFacts) -> list[str]:
         out.append("目标画面里没有检测到可换的人脸；要换一张目标素材吗？")
     if facts.kind == "video" and facts.face_frames <= 0:
         out.append("抽样帧里没有检测到人脸；要换一段目标视频吗？")
+    return out
+
+
+def _advisory_risks(facts: MaterialFacts) -> list[str]:
+    """质量风险提示：只在方案风险区展示，不阻断执行、不隐藏执行按钮。"""
+    out: list[str] = []
     if facts.kind == "video" and facts.occlusion_ratio >= 0.3:
-        out.append(f"约 {facts.occlusion_ratio:.0%} 样帧疑似有遮挡，换脸可能不自然；"
-                   "仍继续，还是换一段遮挡更少的视频？")
+        out.append(f"约 {facts.occlusion_ratio:.0%} 样帧疑似有遮挡，换脸边缘可能不自然")
     if facts.kind == "video" and facts.motion_blur_type in ("global", "mixed"):
-        out.append("画面有较强运动/相机抖动，换脸边缘可能不稳；仍继续吗？")
+        out.append("画面有较强运动/相机抖动，换脸边缘可能不稳")
     return out
 
 
@@ -257,8 +265,9 @@ def _rule_plan(request: str, facts: MaterialFacts) -> Plan:
         analysis=facts.as_text(),
         expected=("输出一张换脸后的图片" if facts.kind != "video"
                   else "输出一段换脸后的视频，原音轨尽量保留"),
-        risks=list(facts.target_notes or []),
-        questions=_user_questions(facts)))
+        risks=list(dict.fromkeys((list(facts.target_notes or [])
+                                  + _advisory_risks(facts)))),
+        questions=_blocking_questions(facts)))
 
 
 def _catalog() -> str:

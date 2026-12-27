@@ -340,6 +340,11 @@ class RealtimeService:
             "frames_processed": 0,
             "camera_frames": 0,
             "queue": {},
+            "swap_ms": 0.0,
+            "blend_ms": 0.0,
+            "frames_output": 0,
+            "virtual_frames": 0,
+            "virtual_push_ms": 0.0,
             "virtual_active": bool(self._virtual is not None and self._virtual.active),
         }
         if self._capture is not None:
@@ -358,8 +363,18 @@ class RealtimeService:
                         "avg_ms": float(perf.get("avg_ms", 0.0) or 0.0),
                         "p95_ms": float(perf.get("p95_ms", 0.0) or 0.0),
                         "frames_processed": int(perf.get("frames_processed", 0) or 0),
+                        "frames_output": int(perf.get("frames_output", 0) or 0),
+                        "swap_ms": float(perf.get("swap_ms", 0.0) or 0.0),
+                        "blend_ms": float(perf.get("blend_ms", 0.0) or 0.0),
                         "queue": dict(perf.get("queue") or {}),
                     })
+        if self._virtual is not None:
+            try:
+                stats["virtual_frames"] = int(self._virtual.frames)
+                stats["virtual_push_ms"] = float(self._virtual.push_ms)
+            except Exception as exc:
+                note_swallowed("app/application/realtime_service.py:get_stats",
+                               exc, level="warning")
         return stats
 
     def shutdown(self) -> None:
