@@ -66,7 +66,7 @@ def main() -> int:
     make_demo.main()
     app = QApplication(sys.argv)
     apply_theme(app)
-    win = MainWindow()
+    win = MainWindow(authorized=True)
     win.resize(1500, 950)
     win.show()
     app_process()

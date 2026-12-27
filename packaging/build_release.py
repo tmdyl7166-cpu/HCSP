@@ -1,4 +1,21 @@
-"""构建 Windows 安装包：主程序 + 卸载器 + TOTP 安装器。"""
+r"""统一发布构建入口：PyInstaller onedir 主程序 + Inno Setup 单文件安装包。
+
+流程（与任务书对齐）：
+  源码 → 独立 .venv-build → 预检门禁 → PyInstaller onedir → 载荷暂存 →
+  模型/文件清单与 SHA256 → Inno Setup 编译 → releases/HCSP-Setup-<version>-x64.exe
+
+用法：
+    .\.venv-build\Scripts\python.exe packaging\build_release.py --preflight-only
+    .\.venv-build\Scripts\python.exe packaging\build_release.py --build-installer
+    .\.venv-build\Scripts\python.exe packaging\build_release.py --verify-package
+    .\.venv-build\Scripts\python.exe packaging\build_release.py --clean-build
+
+说明：
+- 主程序 EXE 与公开安装程序是两个不同产物；安装向导由 Inno Setup 提供，
+  本脚本不再用 PyInstaller onefile 包裹主程序充当安装器。
+- 构建中间产物默认落在独立工作目录 HCSP_BUILD_WORK（默认 C:\HCSP_build），
+  不污染源码树与用户数据。
+"""
 from __future__ import annotations
 
 import argparse
@@ -13,28 +30,34 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGING = ROOT / "packaging"
-PAYLOAD = ROOT / "build_payload"
-DIST = ROOT / "dist"
-BUILD = ROOT / "build"
+DIST = ROOT / "releases"
+WORK = Path(os.environ.get("HCSP_BUILD_WORK", r"C:\HCSP_build"))
+PAYLOAD = WORK / "payload"
+WORK_DIST = WORK / "dist"
+WORK_BUILD = WORK / "build"
 
-# 随安装包内置的人脸合成资源；基础分析 AI（Qwen3-VL-2B）与本地生成型大模型不在其中。
-MODEL_BUNDLE_FILES = (
-    "Models/versions.json",
-    "Models/face_detection_yunet_2023mar.onnx",
-    "Models/insightface/arcface_w600k_r50.onnx",
-    "Models/inswapper_128.onnx",
-    "Models/inswapper_emap.npy",
-    "Models/gfpgan_1.4.onnx",
-    "Models/opencv_faces/deploy.prototxt",
-    "Models/opencv_faces/res10_300x300_ssd_iter_140000.caffemodel",
-)
-MODEL_REQUIRED_FILES = (
-    "Models/face_detection_yunet_2023mar.onnx",
-    "Models/insightface/arcface_w600k_r50.onnx",
-    "Models/inswapper_128.onnx",
-    "Models/inswapper_emap.npy",
-    "Models/gfpgan_1.4.onnx",
-)
+MANIFEST_PATH = PACKAGING / "model_manifest.json"
+APP_EXE_NAME = "夜灵 AI Face Studio.exe"
+APP_NAME = "夜灵 AI Face Studio"
+APP_ORG = "NightSpirit Studio"
+
+# 公开安装程序文件名（唯一对普通用户提供的安装入口）
+SETUP_NAME_TEMPLATE = "HCSP-Setup-v{version}-x64.exe"
+
+
+def _load_manifest() -> list[dict]:
+    try:
+        data = json.loads(MANIFEST_PATH.read_text("utf-8"))
+    except Exception as exc:
+        raise SystemExit(f"无法读取模型清单 {MANIFEST_PATH}：{exc}")
+    return list(data.get("models") or [])
+
+
+_MAN = _load_manifest()
+MODEL_BUNDLE_FILES = tuple(
+    str(entry["relative_path"]) for entry in _MAN if entry.get("bundled"))
+MODEL_REQUIRED_FILES = tuple(
+    str(entry["relative_path"]) for entry in _MAN if entry.get("required"))
 
 
 def _sha256(path: Path) -> str:
@@ -45,16 +68,23 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def verify_versions() -> None:
-    """构建前版本一致性门禁：运行时常量、三个 Windows 版本资源必须一致。"""
+def _version() -> str:
     import re
-
-    paths_py = (ROOT / "app" / "core" / "paths.py").read_text("utf-8")
-    match = re.search(
-        r'APP_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)"', paths_py)
-    if not match:
+    text = (ROOT / "app" / "core" / "paths.py").read_text("utf-8")
+    m = re.search(r'APP_VERSION\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)"', text)
+    if not m:
         raise SystemExit("无法从 app/core/paths.py 解析 APP_VERSION")
-    version = match.group(1)
+    return m.group(1)
+
+
+# ---------------------------------------------------------------------------
+# 预检门禁（保留既有实现，供 build_release 与 quality_gates 复用）
+# ---------------------------------------------------------------------------
+
+def verify_versions() -> None:
+    """构建前版本一致性门禁：运行时常量与三个 Windows 版本资源一致。"""
+    import re
+    version = _version()
     parts = [int(x) for x in version.split(".")]
     if len(parts) not in (3, 4):
         raise SystemExit(f"APP_VERSION 必须为 x.y.z 或 x.y.z.w：{version}")
@@ -63,11 +93,11 @@ def verify_versions() -> None:
     expected_text = ".".join(str(x) for x in parts)
     problems: list[str] = []
     for name in ("version_app.txt", "version_installer.txt", "version_uninstaller.txt"):
-        path = PACKAGING / name
-        if not path.is_file():
+        p = PACKAGING / name
+        if not p.is_file():
             problems.append(f"{name}: 文件缺失")
             continue
-        text = path.read_text("utf-8")
+        text = p.read_text("utf-8")
         if expected_tuple not in text:
             problems.append(f"{name}: 缺少版本元组 {expected_tuple}")
         if f"'{expected_text}'" not in text:
@@ -78,46 +108,34 @@ def verify_versions() -> None:
 
 
 def verify_bundled_assets() -> None:
-    """构建前硬门禁：随包模型、哈希、ffmpeg、虚拟摄像头必须齐全。
-
-    发布版不在运行时下载模型；如果这里的哈希为空或与文件不一致，
-    安装包就无法证明模型完整性，直接停止构建。
-    """
-    print("[0/5] 随包资源预检", flush=True)
+    """随包模型/哈希/ffmpeg/虚拟摄像头/内置资源预检。"""
+    print("[预检] 随包资源", flush=True)
     missing = [rel for rel in MODEL_BUNDLE_FILES if not (ROOT / rel).is_file()]
     if missing:
-        raise SystemExit("缺少随包资源（构建已停止）：\n  " + "\n  ".join(missing) +
-                         "\n开发机可先运行： .\\.venv\\Scripts\\python.exe -m tools.fetch_models --all")
+        raise SystemExit("缺少随包资源（构建已停止）：\n  " + "\n  ".join(missing))
 
-    manifest_path = ROOT / "Models" / "versions.json"
-    try:
-        manifest = json.loads(manifest_path.read_text("utf-8"))
-    except Exception as exc:
-        raise SystemExit(f"无法读取 {manifest_path}：{exc}")
     problems: list[str] = []
-    for key, block in sorted((manifest.get("models") or {}).items()):
-        for ver in block.get("versions") or []:
-            rel = str(ver.get("path") or "")
-            normalized = rel.replace("\\", "/").removeprefix("Models/")
-            path = (ROOT / "Models" / normalized).resolve()
-            if not path.is_relative_to((ROOT / "Models").resolve()):
-                problems.append(f"{key}: 版本路径越出 Models 目录：{rel}")
-                continue
-            if not path.is_file():
-                problems.append(f"{key}: 文件缺失 {rel}")
-                continue
-            expected = str(ver.get("sha256") or "")
-            if not expected:
-                problems.append(f"{key}: sha256 为空")
-                continue
-            got = _sha256(path)
-            if got.lower() != expected.lower():
-                problems.append(f"{key}: sha256 不一致（清单 {expected[:12]}…，"
-                                f"实际 {got[:12]}…）")
-            size = int(ver.get("size") or 0)
-            if size and size != path.stat().st_size:
-                problems.append(f"{key}: size 不一致（清单 {size}，"
-                                f"实际 {path.stat().st_size}）")
+    for entry in _MAN:
+        if not entry.get("bundled"):
+            continue
+        rel = str(entry["relative_path"])
+        path = (ROOT / rel).resolve()
+        if not path.is_relative_to((ROOT / "Models").resolve()):
+            problems.append(f"{entry.get('model_id')}: 路径越出 Models 目录：{rel}")
+            continue
+        if not path.is_file():
+            problems.append(f"{entry.get('model_id')}: 文件缺失 {rel}")
+            continue
+        expected = str(entry.get("sha256") or "")
+        if not expected:
+            problems.append(f"{entry.get('model_id')}: sha256 为空")
+            continue
+        got = _sha256(path)
+        if got.lower() != expected.lower():
+            problems.append(f"{entry.get('model_id')}: sha256 不一致")
+        size = int(entry.get("size") or 0)
+        if size and size != path.stat().st_size:
+            problems.append(f"{entry.get('model_id')}: size 不一致")
 
     try:
         import imageio_ffmpeg
@@ -127,6 +145,7 @@ def verify_bundled_assets() -> None:
         problems.append(f"imageio-ffmpeg 不可用：{exc}")
     if not ffmpeg or not Path(ffmpeg).is_file():
         problems.append("随包 ffmpeg 二进制缺失")
+
     dll = ROOT / "vendor" / "obs-virtualcam" / "obs-virtualcam-module64.dll"
     if not dll.is_file():
         problems.append("OBS 虚拟摄像头 DLL 缺失")
@@ -142,10 +161,10 @@ def verify_bundled_assets() -> None:
         except Exception:
             declared = ""
         if not declared:
-            problems.append("虚拟摄像头哈希清单缺失或未登记（vendor/obs-virtualcam/sha256.txt）")
+            problems.append("虚拟摄像头哈希清单缺失")
         elif _sha256(dll) != declared:
-            problems.append(
-                "虚拟摄像头 DLL 哈希不一致（请运行 tools/stamp_vendor_hash.py 重建清单）")
+            problems.append("虚拟摄像头 DLL 哈希不一致")
+
     for rel in ("app/resources/功能说明书.html",
                 "app/resources/certs/AmazonRootCA1.pem",
                 "app/resources/licenses/manifest.json",
@@ -154,138 +173,205 @@ def verify_bundled_assets() -> None:
             problems.append(f"内置资源缺失：{rel}")
 
     if problems:
-        raise SystemExit("随包资源预检未通过（构建已停止）：\n  " + "\n  ".join(problems) +
-                         "\n请先运行： .\\.venv\\Scripts\\python.exe -m tools.stamp_model_hashes")
-    print(f"      模型 {len(MODEL_BUNDLE_FILES)} 个、ffmpeg、虚拟摄像头、内置文档均已就绪",
-          flush=True)
+        raise SystemExit("随包资源预检未通过：\n  " + "\n  ".join(problems))
+    print(f"      模型 {len(MODEL_BUNDLE_FILES)} 个、ffmpeg、虚拟摄像头、内置资源就绪", flush=True)
 
 
-def stage_models() -> None:
-    """把源目录 Models 中的已知人脸模型复制到安装载荷。
+# ---------------------------------------------------------------------------
+# 构建与载荷暂存
+# ---------------------------------------------------------------------------
 
-    只复制固定清单，避免把用户自选/测试模型误打进发布包；
-    缺少必需模型时直接失败，防止出现“界面能开但换脸不可用”的包。
-    """
-    missing = [rel for rel in MODEL_REQUIRED_FILES if not (ROOT / rel).is_file()]
-    if missing:
-        raise SystemExit(
-            "缺少随包人脸模型：\n  " + "\n  ".join(missing) +
-            "\n开发机请先运行： .\\.venv\\Scripts\\python.exe -m tools.fetch_models --all")
-    dst_root = PAYLOAD / "Models"
-    total = 0
+def _run(cmd: list[str], log: Path, cwd: Path = ROOT) -> subprocess.CompletedProcess:
+    print(">", " ".join(cmd), flush=True)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a", encoding="utf-8") as f:
+        f.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {' '.join(cmd)}\n")
+        f.flush()
+        result = subprocess.run(cmd, cwd=str(cwd), stdout=f, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise RuntimeError(f"命令失败 rc={result.returncode}：{cmd}")
+    return result
+
+
+def build_onedir(log: Path) -> None:
+    print("[1/4] 构建 onedir 主程序", flush=True)
+    WORK_DIST.mkdir(parents=True, exist_ok=True)
+    WORK_BUILD.mkdir(parents=True, exist_ok=True)
+    _run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
+          "--distpath", str(WORK_DIST), "--workpath", str(WORK_BUILD),
+          str(PACKAGING / "app_onedir.spec")], log)
+    staged = list(WORK_DIST.iterdir())
+    if not staged:
+        raise SystemExit("onedir 构建产物目录缺失")
+    exe = WORK_DIST / staged[0].name / APP_EXE_NAME
+    if not exe.is_file():
+        raise SystemExit(f"主程序产物缺失：{exe}")
+
+
+def stage_payload(log: Path) -> Path:
+    print("[2/4] 暂存安装载荷（主程序 + 随包模型）", flush=True)
+    if PAYLOAD.exists():
+        shutil.rmtree(PAYLOAD)
+    PAYLOAD.mkdir(parents=True)
+    src_dir = next(WORK_DIST.iterdir())
+    for item in src_dir.iterdir():
+        shutil.move(str(item), str(PAYLOAD / item.name))
+
+    models_dst = PAYLOAD / "Models"
+    models_dst.mkdir(parents=True, exist_ok=True)
+    registry = ROOT / "Models" / "versions.json"
+    if registry.is_file():
+        shutil.copy2(registry, models_dst / "versions.json")
     for rel in MODEL_BUNDLE_FILES:
         src = ROOT / rel
         if not src.is_file():
             continue
-        dst = dst_root / Path(rel).relative_to("Models")
+        dst = PAYLOAD / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
-        total += src.stat().st_size
-    print(f"      人脸模型已随包：{total / 1024 / 1024:.1f} MB", flush=True)
+    total = sum(p.stat().st_size for p in PAYLOAD.rglob("*") if p.is_file())
+    print(f"      载荷合计：{total / 1024 / 1024:.1f} MB", flush=True)
+    return PAYLOAD
 
 
-def run(args: list[str], log_path: Path) -> None:
-    cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean"] + args
-    print(">", " ".join(cmd), flush=True)
-    with log_path.open("a", encoding="utf-8") as log:
-        log.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {' '.join(cmd)}\n")
-        log.flush()
-        result = subprocess.run(cmd, cwd=str(ROOT), stdout=log, stderr=subprocess.STDOUT)
-    if result.returncode:
-        raise RuntimeError(f"PyInstaller 失败：{args[-1]}，日志见 {log_path}")
+def gen_manifests(version: str) -> None:
+    print("[3/4] 生成清单与 SHA256", flush=True)
+    manifests = PAYLOAD / "manifests"
+    manifests.mkdir(parents=True, exist_ok=True)
+
+    files: list[dict] = []
+    sums: list[str] = []
+    for p in sorted(PAYLOAD.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(PAYLOAD).as_posix()
+        if rel.startswith("manifests/"):
+            continue
+        digest = _sha256(p)
+        files.append({"rel": rel, "size": p.stat().st_size, "sha256": digest})
+        sums.append(f"{digest}  {rel}")
+
+    models_manifest = json.loads(MANIFEST_PATH.read_text("utf-8"))
+    (manifests / "models_manifest.json").write_text(
+        json.dumps(models_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    package = {
+        "schema": 1,
+        "app_name": APP_NAME,
+        "app_version": version,
+        "app_org": APP_ORG,
+        "python_runtime": f"Python {sys.version.split()[0]}",
+        "payload_root": ".",
+        "total_files": len(files),
+        "total_bytes": sum(f["size"] for f in files),
+        "files": files,
+    }
+    (manifests / "package_manifest.json").write_text(
+        json.dumps(package, ensure_ascii=False, indent=2), encoding="utf-8")
+    (manifests / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="utf-8")
+    print(f"      清单条目：{len(files)}", flush=True)
 
 
-def _flatten_onedir() -> None:
-    """把 PyInstaller onedir 产物平铺到 PAYLOAD 根。
-
-    onedir 输出在 ``build_payload/夜灵 AI Face Studio/``（exe + _internal/）；
-    平铺后安装器 ``payload_dir()`` 仍按根目录查找 APP_EXE，安装后布局与
-    onefile 一致（exe 在安装目录根，``APP_ROOT`` 不变）。
-    """
-    onedir_dir = PAYLOAD / "夜灵 AI Face Studio"
-    if not onedir_dir.is_dir():
-        raise SystemExit("onedir 构建产物目录缺失")
-    for item in onedir_dir.iterdir():
-        dst = PAYLOAD / item.name
-        if dst.exists():
-            if dst.is_dir():
-                shutil.rmtree(dst, ignore_errors=True)
-            else:
-                dst.unlink()
-        shutil.move(str(item), str(dst))
-    shutil.rmtree(onedir_dir, ignore_errors=True)
-    internal = PAYLOAD / "_internal"
-    if not internal.is_dir():
-        raise SystemExit("onedir 构建缺少 _internal 依赖目录")
-    print(f"      onedir 依赖目录已平铺：{internal.name}", flush=True)
+def _find_iscc() -> Path:
+    candidates = [
+        os.environ.get("HCSP_ISCC", ""),
+        r"C:\Users\Y\AppData\Local\Programs\InnoSetup\ISCC.exe",
+        r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        r"C:\Program Files\Inno Setup 6\ISCC.exe",
+    ]
+    for cand in candidates:
+        if cand and Path(cand).is_file():
+            return Path(cand)
+    raise SystemExit("未找到 Inno Setup 编译器 ISCC.exe（可设置 HCSP_ISCC 环境变量）")
 
 
-def _prepare_output_dir(path: Path) -> Path | None:
-    """Preserve any prior build output instead of recursively deleting it."""
-    backup = None
-    if path.exists():
-        backup = path.with_name(f"{path.name}.previous_{time.time_ns()}")
-        path.replace(backup)
-    path.mkdir(parents=True, exist_ok=True)
-    return backup
+def compile_installer(version: str, log: Path) -> Path:
+    print("[4/4] Inno Setup 编译安装包", flush=True)
+    iscc = _find_iscc()
+    DIST.mkdir(parents=True, exist_ok=True)
+    iss = PACKAGING / "installer.iss"
+    out = DIST / SETUP_NAME_TEMPLATE.format(version=version)
+    if out.exists():
+        out.unlink()
+    _run([str(iscc), f"/DAppVersion={version}", f"/DPayloadDir={PAYLOAD}",
+          f"/DReleaseDir={DIST}", str(iss)], log)
+    if not out.is_file():
+        raise SystemExit(f"安装程序产物缺失：{out}")
+    return out
+
+
+def verify_package(version: str) -> dict:
+    """校验最终安装包存在、体积、SHA256，并回读载荷清单。"""
+    out = DIST / SETUP_NAME_TEMPLATE.format(version=version)
+    if not out.is_file():
+        raise SystemExit(f"未找到安装包：{out}")
+    digest = _sha256(out)
+    size = out.stat().st_size
+    sums = DIST / "SHA256SUMS.txt"
+    sums.write_text(f"{digest}  {out.name}\n", encoding="utf-8")
+    result = {
+        "setup": out.name,
+        "size_bytes": size,
+        "size_mb": round(size / 1024 / 1024, 2),
+        "sha256": digest,
+    }
+    print(f"安装包：{out.name} ({result['size_mb']} MB)", flush=True)
+    print(f"SHA256：{digest}", flush=True)
+    return result
+
+
+def clean_build() -> None:
+    """受控清理构建中间产物；绝不触碰用户数据目录。"""
+    for rel in (WORK_BUILD, WORK_DIST, PAYLOAD, WORK / "smoke_home"):
+        if rel.exists():
+            shutil.rmtree(rel, ignore_errors=True)
+            print(f"已清理：{rel}", flush=True)
+    for name in ("build", "build_payload", "dist", "release_work"):
+        rel = ROOT / name
+        if rel.exists():
+            shutil.rmtree(rel, ignore_errors=True)
+            print(f"已清理：{rel}", flush=True)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="构建 Windows 安装包")
-    parser.add_argument("--layout", choices=("onefile", "onedir"), default="onefile",
-                        help="主程序打包形态：onefile（单文件，默认）或 onedir（文件夹）")
+    parser = argparse.ArgumentParser(description="HCSP 统一发布构建")
     parser.add_argument("--preflight-only", action="store_true",
-                        help="只做随包资源预检，不清理目录、不构建")
+                        help="只执行预检门禁，不构建")
+    parser.add_argument("--build-installer", action="store_true",
+                        help="构建 onedir 并编译 Inno Setup 安装包")
+    parser.add_argument("--verify-package", action="store_true",
+                        help="校验既有安装包并生成 SHA256")
+    parser.add_argument("--clean-build", action="store_true",
+                        help="清理经确认的构建中间产物")
+    parser.add_argument("--layout", choices=("onedir",), default="onedir")
     args = parser.parse_args()
-    if shutil.which("powershell") is None and os.name != "nt":
+
+    if os.name != "nt":
         raise SystemExit("当前构建脚本仅支持 Windows")
+
+    if args.clean_build:
+        clean_build()
+        return 0
+
     verify_versions()
     verify_bundled_assets()
+
+    version = _version()
     if args.preflight_only:
         print("预检通过；未执行构建。", flush=True)
         return 0
-    for path in (BUILD, PAYLOAD, DIST):
-        _prepare_output_dir(path)
-    log = BUILD / "release.log"
-    log.write_text("NightSpirit AI Face Studio build log\n", encoding="utf-8")
 
-    print("[1/4] 生成图标", flush=True)
-    subprocess.run([sys.executable, "-m", "tools.make_icon"], cwd=str(ROOT), check=True)
+    if args.verify_package:
+        verify_package(version)
+        return 0
 
-    spec_file = PACKAGING / ("app_onedir.spec" if args.layout == "onedir" else "app.spec")
-    print(f"[2/4] 构建主程序（{args.layout}）", flush=True)
-    run(["--distpath", str(PAYLOAD), "--workpath", str(BUILD / "app"),
-         str(spec_file)], log)
-    if args.layout == "onedir":
-        _flatten_onedir()
-    app_exe = PAYLOAD / "夜灵 AI Face Studio.exe"
-    if not app_exe.exists():
-        raise SystemExit("主程序构建产物缺失")
-
-    print("[3/4] 构建卸载器", flush=True)
-    run(["--distpath", str(PAYLOAD), "--workpath", str(BUILD / "uninstaller"),
-         str(PACKAGING / "uninstaller.spec")], log)
-    uninstall_exe = PAYLOAD / "卸载.exe"
-    if not uninstall_exe.exists():
-        raise SystemExit("卸载器构建产物缺失")
-
-    print("[4/4] 构建安装程序", flush=True)
-    # 人脸合成模型作为安装载荷随包，安装在 Models 目录；不塞进主程序 onefile，
-    # 避免每次启动都解包近 1 GB 模型。
-    print("      暂存人脸合成模型", flush=True)
-    stage_models()
-    run(["--distpath", str(DIST), "--workpath", str(BUILD / "installer"),
-         str(PACKAGING / "installer.spec")], log)
-    installer = DIST / "夜灵 AI Face Studio 安装程序.exe"
-    if not installer.exists():
-        raise SystemExit("安装程序构建产物缺失")
-
-    digest = hashlib.sha256(installer.read_bytes()).hexdigest()
-    (DIST / "SHA256.txt").write_text(f"{digest}  {installer.name}\n", encoding="utf-8")
-    print(f"完成：{installer.relative_to(ROOT)}")
-    print(f"打包形态：{args.layout}")
-    print(f"大小：{installer.stat().st_size / 1024 / 1024:.1f} MB")
-    print(f"SHA256：{digest}")
+    log = WORK_BUILD / "release.log"
+    build_onedir(log)
+    stage_payload(log)
+    gen_manifests(version)
+    compile_installer(version, log)
+    verify_package(version)
+    print("发布构建完成。", flush=True)
     return 0
 
 

@@ -104,6 +104,21 @@ class ServiceContainer:
                 self._scheduler.shutdown()
             except Exception as exc:
                 note_swallowed("app/application/service_container.py:shutdown.scheduler", exc)
+        # 释放换脸引擎持有的 ORT 会话，让 ModelManager 卸载全部已加载模型；
+        # 调度器已停、不再有 worker 使用会话，此时回收最安全。
+        try:
+            from app.engines import registry as _engine_registry
+            eng = _engine_registry.engine()
+            if hasattr(eng, "release_sessions"):
+                eng.release_sessions()
+        except Exception as exc:
+            note_swallowed("app/application/service_container.py:shutdown.engine_sessions", exc)
+        # 释放独立的人脸解析会话（BiSeNet）。
+        try:
+            from app.core import face_parsing
+            face_parsing.release_session()
+        except Exception as exc:
+            note_swallowed("app/application/service_container.py:shutdown.face_parsing", exc)
         # 关闭项目与成果服务
         for svc in (self._project_service, self._artifact_service):
             if svc is not None:

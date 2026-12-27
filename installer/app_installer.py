@@ -421,6 +421,12 @@ def install(target: Path, shortcuts: bool = True, registry: bool = True,
     # 授权由主程序第一次启动时的本地 TOTP / 固定激活码界面完成，
     # 安装器不修改本地激活记录，不另行建立授权状态。
     report(99, "安装文件写入完成。")
+    return {
+        "target": str(target),
+        "layout": layout,
+        "models_bundled": models_bundled,
+        "shortcuts": shortcuts,
+    }
 
 
 def launch(target: Path) -> bool:
@@ -1011,16 +1017,6 @@ class InstallerUI:
             self._launched = False
         return ok
 
-    def _auto_launch(self, result: dict) -> None:
-        if not self._launch_once(Path(result["target"])):
-            self.status.configure(text="程序启动失败，请点击“启动程序”或到安装目录手动打开。", fg=ERR)
-            return
-        if hasattr(self, "_start_button"):
-            self._start_button.configure(state="disabled", text="程序已启动")
-        # 启动成功后立即收起安装器，避免安装器与主程序两个窗口叠在一起。
-        self.root.withdraw()
-        self.root.after(400, self.root.destroy)
-
     def _manual_launch(self, target: Path) -> None:
         """手动点「启动程序」：成功启动后同样收起安装器，只留主程序窗口。"""
         if not self._launch_once(target):
@@ -1037,7 +1033,7 @@ class InstallerUI:
         self.tk.Frame(shell, bg="#232C38", width=1).pack(side="left", fill="y")
         outer = self.tk.Frame(shell, bg=BG)
         outer.pack(side="left", fill="both", expand=True, padx=34, pady=28)
-        self.tk.Label(outer, text="安装完成，正在启动程序…", bg=BG, fg=TEXT,
+        self.tk.Label(outer, text="安装完成", bg=BG, fg=TEXT,
                       font=("Microsoft YaHei UI", 18, "bold")).pack(anchor="w", pady=(16, 4))
         self.status = self.tk.Label(outer, text=f"已安装到：{result['target']}", bg=BG, fg=MUTED,
                                     justify="left", wraplength=500,
@@ -1063,8 +1059,7 @@ class InstallerUI:
                        bg="#1A222D", fg=TEXT, activebackground="#253143",
                        relief="flat", bd=0, padx=18, pady=9,
                        font=("Microsoft YaHei UI", 9)).pack(side="left", padx=(10, 0))
-        # 安装完成后自动启动程序；只允许启动一次，避免重复点开多个实例。
-        self.root.after(250, lambda: self._auto_launch(result))
+        # 不自动启动：由用户在完成页面点击“启动程序”后再拉起主程序。
 
     def run(self) -> int:
         self.root.mainloop()
@@ -1072,22 +1067,26 @@ class InstallerUI:
 
 
 def cli(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=f"{APP_NAME} 安装器")
+    parser = argparse.ArgumentParser(description=f"{APP_NAME} 安装程序")
     parser.add_argument("--target", help="安装目录")
     parser.add_argument("--no-shortcuts", action="store_true")
     parser.add_argument("--no-registry", action="store_true")
-    parser.add_argument("--launch", action="store_true")
-    parser.add_argument("--ui", action="store_true")
+    parser.add_argument("--no-launch", action="store_true",
+                        help="静默安装后不自动启动主程序")
+    parser.add_argument("--silent", action="store_true",
+                        help="静默安装（无向导窗口）；缺省双击默认进入 GUI 安装向导")
     args = parser.parse_args(argv)
     if not _acquire_single_instance():
         return 0
-    if args.ui:
-        return InstallerUI().run()
+    # 普通用户双击安装程序：默认进入 GUI 向导；CLI 仅在显式 --silent 时静默安装。
+    if not args.silent:
+        auto_target = Path(args.target) if args.target else None
+        return InstallerUI(auto_target=auto_target).run()
     target = Path(args.target) if args.target else default_target()
     result = install(target, shortcuts=not args.no_shortcuts,
-                     registry=not args.no_registry, gate=None)
+                    registry=not args.no_registry, gate=None)
     print(json.dumps(result, ensure_ascii=False))
-    if args.launch:
+    if not args.no_launch:
         launch(Path(result["target"]))
     return 0
 

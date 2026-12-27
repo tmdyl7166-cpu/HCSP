@@ -65,6 +65,16 @@ Logs/
 Outputs/
 Projects/
 Backup/
+Backups/
+
+# 发布产物与构建暂存（不入库）
+releases/
+release_work/
+build_payload/
+dist/
+build/
+.venv-build/
+*.exe
 
 # 源码树内的临时备份与未合并草稿
 *.bak

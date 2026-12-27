@@ -10,8 +10,8 @@
 用法：
     python packaging/build_source_release.py
 产物：
-    releases/HCSP-Windows-Final-<version>-source.zip
-    releases/staging/<name>/MANIFEST.sha256.csv
+    releases/HCSP-Source-<version>.zip
+    release_work/staging/<name>/MANIFEST.sha256.csv
 """
 from __future__ import annotations
 
@@ -23,23 +23,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASES = ROOT / "releases"
+# 暂存目录放在独立构建工作区（release_work/，已被 .gitignore 忽略），
+# 不落在会被提交的源码树里；构建结束后只把成品 ZIP 写入 releases/。
+STAGING_ROOT = ROOT / "release_work" / "staging"
 
 INCLUDE_DIRS = (
     "app", "assets", "docs", "installer", "packaging", "tests", "tools",
-    "vendor", "validation", "Models", ".github", ".cursor", ".kilo",
-    ".vscode", "skills",
+    "vendor", "validation", "Models",
 )
 INCLUDE_ROOT_FILES = (
     "requirements.txt", "README.md", "START_HERE_CN.md", "EULA.md", "LICENSE",
     "AGENTS.md", "CLAUDE.md", "GEMINI.md", "run.bat", "run_console.bat",
     "run_tests.bat", "setup.bat", ".gitignore", ".gitattributes",
-    ".windsurfrules",
 )
 EXCLUDE_DIR_NAMES = {
     "__pycache__", ".venv", "venv", "Cache", "Logs", "Outputs", "Projects",
-    "Backups", "Backup", "releases", "DELIVERY", ".tmp", "reports", "Settings",
-    "build", "build_onedir", "build_payload", "dist", ".pytest_cache",
-    ".mypy_cache", ".ruff_cache", "htmlcov", ".git",
+    "Backups", "Backup", "releases", "release_work", "DELIVERY", ".tmp",
+    "reports", "Settings", "build", "build_onedir", "build_payload", "dist",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", "htmlcov", ".git",
+    # 开发 AI / 编辑器工作区文件不随源码分发包发给最终用户
+    ".cursor", ".kilo", ".vscode", ".agents", "skills",
 }
 EXCLUDE_SUFFIX = {
     ".pyc", ".pyo", ".pyd", ".bak", ".old", ".new", ".log", ".err", ".out",
@@ -62,7 +65,7 @@ def _rel(root: Path, path: Path) -> str:
 
 
 def collect(version: str) -> tuple[Path, list[tuple[Path, str]]]:
-    stage = RELEASES / "staging" / f"HCSP-v{version}"
+    stage = STAGING_ROOT / f"HCSP-v{version}"
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True, exist_ok=True)
@@ -116,7 +119,7 @@ def main() -> int:
             total_bytes += size
             f.write(f"{rel},{size},{_sha256(dst)}\n")
 
-    zip_path = RELEASES / f"HCSP-Windows-Final-v{version}-source.zip"
+    zip_path = RELEASES / f"HCSP-Source-v{version}.zip"
     if zip_path.exists():
         zip_path.unlink()
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:

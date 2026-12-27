@@ -745,3 +745,32 @@
 - 回滚: 删除 `packaging/build_source_release.py` 与 `docs/archive/root-scatter/`；`git checkout -- app/main.py README.md`；删除激活记录即恢复每次启动验证。
 - 状态: DONE（离线代码级 + 单元/契约/静态门禁 + 源码包解压校验）；真实推理/真机/EXE NOT CLOSED，结论 NOT_READY。
 - 执行者: ai
+
+## OP-0040 · 2026-12-27 · repair/打包 · 退出资源释放接线、门禁契约对齐、模型哈希回填、源码/EXE 包构建与发布验收报告
+- 目标: v7.0.0.0 最终工程化收尾：补齐退出阶段引擎会话释放，对齐测试驱动与门禁契约，回填模型哈希与后备模型，复跑全量测试，产出源码包与 onedir EXE 包，并以真实证据出具发布验收报告。
+- 变更:
+  - `app/application/service_container.py`｜修改｜shutdown 在调度器停止后接入 `engine.release_sessions()` 与 `face_parsing.release_session()`，释放 ORT 换脸会话与 BiSeNet 会话；失败走 note_swallowed，不阻断退出。
+  - `tools/diagnostics/environment/smoke_test.py`｜修改｜裸 `MainWindow()` 改为 `MainWindow(authorized=True)`，对齐主程序门禁契约。
+  - `tools/selftest_ai_page.py`｜修改｜同上 `authorized=True`；消除离屏门禁覆盖层导致的退出清理原生崩溃（0xC0000409）。
+  - `tools/verification/current/_verify_ai_workbench.py`｜修改｜`_prewarm_timer` 增加 None 防护后再 `.stop()`。
+  - `Models/versions.json`｜修改｜4 个 ONNX 回填真实 SHA256 与体积（原文件备份 `Models/versions.json.bak`）。
+  - `Models/opencv_faces/deploy.prototxt`、`res10_300x300_ssd_iter_140000.caffemodel`｜新增｜GitHub 拉取的后备检测模型。
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜REPORT_FACTS `static_check_files` 316→317（与 static_check.json 一致）。
+  - `reports/final_release/`｜新增｜13 份发布验收报告（基线/功能/架构/UI/模型依赖/真实回归/性能/测试/EXE/离线/内容审计/干净验收/交付结论）与 results_*.json、run_*.log。
+  - `releases/HCSP-Windows-Final-v7.0.0.0-source.zip`、`releases/HCSP-v7.0.0.0-Windows-x64.zip`｜新增｜源码包与 onedir EXE 包（见 FINAL_DELIVERY_REPORT 第 5 节）。
+- 验证（离线 offscreen，CPU-only Win10 3.12.10 venv）:
+  - `tools.test_runner --suite unit` → 40/40 PASS，452 用例，0 FAIL/ERR/SKIP。
+  - `--suite pipeline` → 15 PASS / 1 FAIL(`selftest_pipeline` 合成夹具边界值) / 1 SKIP(`selftest_micro` 超时)，240 用例。
+  - `--suite integration` → 15 PASS / 1 FAIL(`verify_v601` 遗留 WONTFIX)，583 用例；`smoke_test`、`selftest_ai_page` 修复后 PASS。
+  - `--suite ai` → 16/16 PASS，202 用例；`selftest_analysis` 本轮 PASS（间歇性）。
+  - `--suite regression` → 12 PASS / 1 FAIL(`verify_v601`) / 3 SKIP(无摄像头/需网络)，241 用例；`verify_ai_workbench` 16/16 PASS。
+  - 门禁：`verify_versions` PASS；`static_check` 317 文件 / 0 错误 / 42 警告；`verify_reports` PASS；`compileall` app/tools/packaging rc=0。
+  - 构建：PyInstaller 6.22.3 onedir rc=0，产物 419.3 MB / 310 文件；EXE 于独立目录 `D:\A\HCSP_ACCEPTANCE\HCSP-v7.0.0.0` 离屏启动存活 18s，日志到门禁面板，无崩溃。
+  - 源码 ZIP 全新解压 734 文件，compileall rc=0；两 ZIP `testzip` 无损坏，无 .pyc/venv/密钥/激活记录。
+- 边界与未闭合:
+  - packaged 形态真实推理/出图/成果登记/重启恢复 NOT RUN；离线完整模型包受 D 盘空间 BLOCKED；安装器/卸载器 EXE 本轮未重建。
+  - 摄像头/OBS、云端真实调用、本地 llama 推理、长视频/4K/高帧率为 BLOCKED/NOT RUN，未计通过。
+  - `verify_v601` 旧 v6 竖版断言与现行 fill 横版不符，定性 WONTFIX，保留脚本不删；`selftest_pipeline` 夹具边界阈值建议后续校准。
+- 回滚: `git checkout -- app/application/service_container.py tools/diagnostics/environment/smoke_test.py tools/selftest_ai_page.py tools/verification/current/_verify_ai_workbench.py docs/audit/FINAL_AUDIT_REPORT.md`；`Models/versions.json` 由 `.bak` 还原；删除两个 releases ZIP 与 `reports/final_release/` 即回到本轮前状态。
+- 状态: DONE（离线代码级 + 五套测试 + 静态/版本/报告门禁 + 源码包 + onedir 启动冒烟 + 独立目录启动）；真实端到端、离线模型包、安装器产物、真机链路 NOT CLOSED，交付结论 NOT_READY。
+- 执行者: ai

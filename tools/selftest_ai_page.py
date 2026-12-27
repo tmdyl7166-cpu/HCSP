@@ -29,7 +29,7 @@ def main() -> int:
     _stub_message_boxes()
     app = QApplication(sys.argv)
     apply_theme(app)
-    win = MainWindow()
+    win = MainWindow(authorized=True)
     win.resize(1600, 1000)
     win.show()
     QApplication.processEvents()

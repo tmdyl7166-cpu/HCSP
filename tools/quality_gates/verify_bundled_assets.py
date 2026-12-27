@@ -171,12 +171,15 @@ def check_packaging() -> None:
 
     ns = runpy.run_path(str(ROOT / "packaging" / "build_release.py"))
     bundled = set(ns.get("MODEL_BUNDLE_FILES") or ())
-    expected = {"Models/versions.json", "Models/inswapper_emap.npy"}
-    expected |= {f"Models/{rel}" for rel in EXPECTED_MODELS}
-    expected |= {f"Models/{rel}" for rel in EXPECTED_EXTRA if rel.startswith("opencv_faces/")}
+    manifest = json.loads((ROOT / "packaging" / "model_manifest.json").read_text("utf-8"))
+    expected = {str(e["relative_path"]) for e in manifest.get("models", [])
+                if e.get("bundled")}
     missing = sorted(expected - bundled)
-    check(not missing, "build_release 随包清单",
-          "齐全" if not missing else "缺少：" + "、".join(missing))
+    extra = sorted(bundled - expected - {"Models/versions.json"})
+    check(not missing, "build_release 随包清单与 manifest 一致",
+          "一致" if not missing else "缺少：" + "、".join(missing))
+    check(not extra, "build_release 随包清单无多余条目",
+          "无多余" if not extra else "多余：" + "、".join(extra))
 
 
 def check_runtime_policy() -> None:

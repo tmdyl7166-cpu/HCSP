@@ -80,8 +80,9 @@ def main() -> int:
     # 回归脚本立即开始预览；后台模型预热会与本进程争用同一模型锁/CPU，
     # 在低配机上可能让首屏预览超过等待阈值。这里显式停掉预热计时器，
     # 只验证 AI 工作台本身的规划/执行链路。
-    if hasattr(win, "_prewarm_timer"):
-        win._prewarm_timer.stop()
+    timer = getattr(win, "_prewarm_timer", None)
+    if timer is not None:
+        timer.stop()
     win.resize(1600, 1000)
     win.show()
     app.processEvents()
