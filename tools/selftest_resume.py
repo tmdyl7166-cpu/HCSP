@@ -65,8 +65,18 @@ def read_state(out_dir: str) -> tuple[str, dict] | tuple[None, None]:
     if not files:
         return None, None
     path = files[-1]
-    with open(path, "r", encoding="utf-8") as f:
-        return path, json.load(f)
+    # Windows 上原子替换/杀毒索引器会瞬态占用刚落盘的状态文件，读取侧短暂退避重试；
+    # 重试耗尽仍按原异常抛出，不掩盖真实损坏。
+    last_exc: Exception | None = None
+    for i in range(6):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return path, json.load(f)
+        except PermissionError as exc:
+            last_exc = exc
+            time.sleep(0.05 * (i + 1))
+    assert last_exc is not None
+    raise last_exc
 
 
 def test_fresh() -> None:

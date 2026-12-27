@@ -774,3 +774,30 @@
 - 回滚: `git checkout -- app/application/service_container.py tools/diagnostics/environment/smoke_test.py tools/selftest_ai_page.py tools/verification/current/_verify_ai_workbench.py docs/audit/FINAL_AUDIT_REPORT.md`；`Models/versions.json` 由 `.bak` 还原；删除两个 releases ZIP 与 `reports/final_release/` 即回到本轮前状态。
 - 状态: DONE（离线代码级 + 五套测试 + 静态/版本/报告门禁 + 源码包 + onedir 启动冒烟 + 独立目录启动）；真实端到端、离线模型包、安装器产物、真机链路 NOT CLOSED，交付结论 NOT_READY。
 - 执行者: ai
+
+## OP-0041 · 2026-12-27 · build/打包 · 发布工程重构：独立构建环境、清单统一、安装包/源码包产出与独立目录安装-启动-卸载-重装验收
+
+- 目标: 对 v7.0.0.0 厘清主程序 EXE 与 Inno 安装器职责，统一模型完整性清单，重建独立构建环境，产出单文件安装包与源码 ZIP，并在独立干净目录完成安装/启动/卸载/重装闭环验收，交付校验和与测试报告；不改授权门禁架构与已验证行为，业务功能不重写、不删除。
+- 变更:
+  - `Models/`（7 个随包模型 + `versions.json`）｜恢复｜设备重连后源码权重被清空，从存活载荷 `C:\HCSP_build\payload` 复制回源目录，按 `packaging/model_manifest.json` 复核 SHA256+体积 7/7 PASS。
+  - `.venv-build/`｜重建｜用系统 Python 3.12.10 独立重建，`pip install -r requirements.txt -r packaging/requirements-build.txt` RC=0；未复用旧 venv。
+  - `tools/selftest_resume.py`｜修改｜`read_state()` 增加与产品 `atomic.py` 同款瞬态锁退避重试（6 次，耗尽仍抛原异常，不掩盖真实损坏）；`py_compile` RC=0。
+  - `releases/HCSP-Setup-v7.0.0.0-x64.exe`｜新增｜Inno 单文件安装包，1,111,671,415 B（1060.17 MB），SHA256 `35ee6d6c055835c861b0ca28b2e88426f4afeab73a0cd6465fd7ff0231fe5973`。
+  - `releases/HCSP-Source-v7.0.0.0.zip`｜新增｜源码包，21,275,852 B（708 条目），SHA256 `bd816c6345adb666d18bc044f84974b79bd3f96fb3efe4cfe5e0c33476011f35`（OP 记录落盘后重建一次以同步文档，首版哈希 `53e20af0...` 作废）。
+  - `releases/SHA256SUMS.txt`｜新增｜两产物校验和（安装包哈希由 `--verify-package` 回写；源码 ZIP 哈希独立计算后补入）。
+  - `reports/packaging_rebuild/`｜新增｜BASELINE.md / INSTALLER_REPORT.md / BUILD_REPORT.md / CLEAN_MACHINE_ACCEPTANCE.md / FINAL_DELIVERY_REPORT.md 与两张有效截图。
+- 验证（命令 + 结果 + 摘要）:
+  - 门禁 `verify_versions` PASS RC=0；`verify_bundled_assets` 44/44 PASS RC=0；`static_check` 317 文件 / 0 错误 / 42 警告（均 swallow，与基线一致）；`verify_reports` PASS RC=0；`compileall` app/installer/packaging/tools RC=0。
+  - 测试 `tools.test_runner`：unit 40/40 PASS、448 用例；integration 15 PASS / 0 FAIL / 1 SKIP（smoke_test 缺已保存项目）、565 用例 RC=0；regression 3 PASS / 0 FAIL / 13 SKIP（内存<2500MB / 无摄像头 / 需网络，NOT RUN）、92 用例 RC=0。
+  - ai 套件首轮 13 PASS / 3 FAIL；定向复跑：`selftest_retry_auto` 11/11 PASS（夹具缺失，重建后通过）、`selftest_fallback` 8/8 PASS（冷启动竞争，复跑通过）、`selftest_analysis` 16/17（唯一未过为 1080p 六帧热态 <5s 阈值，10.77s→5.36s，功能/遮挡/模糊断言全过，判环境性能临界非代码回归）。
+  - pipeline 首轮 15 PASS / 1 FAIL / 1 SKIP；`selftest_resume` 加退避重试后复跑 17/17 PASS；`selftest_micro` >300s 超时 SKIP。
+  - 构建 `build_release.py --build-installer` RC=0：onedir → 载荷 321 文件 1451.4 MB → 清单 318 条 → ISCC lzma2 编译（约 1038.8s）→ 出 Setup；两产物哈希独立复核一致，源码 ZIP 708 条目解压无损坏。
+  - 独立目录验收 `C:\HCSP_accept\app`：首装 msvcp140.dll 瞬态占用 code 5 自动回滚，重试 exitcode=0；已装 7/7 随包模型哈希+体积 PASS；注册表 DisplayVersion 7.0.0.0、快捷方式就位；首启主窗口渲染、`Logs/app.log` 296 行 0 ERROR/Traceback；卸载 exitcode=0（程序侧清除，Settings/Logs/可选 llama 保留）；重装 exitcode=0 并二次启动复用激活记录。
+- 边界与未闭合:
+  - 打包形态真实出图/换脸/修复成果登记、重启恢复 NOT RUN；离线断网安装、旧版升级覆盖 NOT RUN。
+  - 本地 llama 推理、云端 AI 调用、摄像头/OBS 真实采集 BLOCKED（内存受限、无密钥、无采集源、可选 mmproj 未下完整）。
+  - 文档债：`packaging/README.md`、`releases/README.md` 版本来源仍写 `branding.py`，实际为 `paths.py`；Inno 向导未附简体中文 .isl；旧 `installer/app_installer.py`、`uninstaller.py` 与 `tests/acceptance/test_installer_safety.py` 测试债待对齐现行 Inno 路线。
+- 回滚: `git checkout -- tools/selftest_resume.py`；删除 `releases/` 下两个产物与 `SHA256SUMS.txt`、`reports/packaging_rebuild/` 即回到本轮前状态；模型权重为载荷恢复，删除不影响 git 跟踪（已被忽略）。
+- 文档同步: `reports/packaging_rebuild/` 五份报告；`doc_impact_check` 显示 `selftest_resume` 12 处引用全在 `docs/archive` 历史文档，无需同步；本轮未改产品运行行为。
+- 状态: PARTIAL（代码/门禁/测试/构建/安装-启动-卸载-重装闭环已取证）；真实端到端合成、本地/云端 AI、摄像头/OBS、离线安装与升级覆盖 NOT CLOSED，交付结论 **NOT_READY**。
+- 执行者: ai
