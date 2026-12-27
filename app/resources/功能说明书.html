@@ -59,6 +59,11 @@
     .note{border-left:3px solid var(--accent);background:rgba(124,153,255,.07);
       padding:16px 18px;border-radius:0 12px 12px 0;color:#c7d3e4;margin-top:16px}
     .note.warn{border-left-color:var(--warn);background:rgba(251,191,36,.07)}
+    .slogan{font-size:clamp(16px,2.2vw,21px);color:var(--accent2);letter-spacing:2px;margin:6px 0 0}
+    .contact-row{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;align-items:center;font-size:14px;color:var(--muted)}
+    .contact-row a{color:var(--accent);text-decoration:underline}
+    .biz-list{margin:8px 0 0;padding-left:18px;color:var(--muted)}
+    .biz-list li{margin:4px 0}
     table{width:100%;border-collapse:collapse;margin-top:12px;font-size:14px}
     th,td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left}
     th{color:var(--accent);font-weight:600} td{color:var(--muted)}
@@ -98,6 +103,7 @@
   <div class="hero">
     <div class="kicker">LOCAL AI MEDIA WORKSPACE</div>
     <h1>夜灵 AI Face Studio</h1>
+    <p class="slogan">夜深孤人醉，灵归万重楼</p>
     <p class="lead">
       一套安装在本机 Windows 电脑上的 AI 图像与视频处理工作台，支持人脸合成、视频处理、
       实时合成与虚拟摄像头输出。素材与授权信息默认在本机处理，可按需要接入本地模型或你自行配置的云端 API。
@@ -107,6 +113,10 @@
       <span class="tag">图片 / 视频合成</span>
       <span class="tag">实时换脸 / 虚拟摄像头</span>
       <span class="tag">可接本地模型或云端 API</span>
+    </div>
+    <div class="contact-row">
+      <span>开发者：夜灵</span>
+      <a href="http://t.me/lygg999" target="_blank" rel="noopener">Telegram：@lygg999</a>
     </div>
   </div>
 
@@ -122,6 +132,16 @@
         <h3>使用边界</h3>
         <p>请仅处理你已获得本人授权的素材。合成效果取决于素材质量、光线、姿态、遮挡与本机性能，
           本软件不承诺在任意机器上达到特定画质水平。</p>
+      </div>
+      <div class="card">
+        <h3>开发者与业务</h3>
+        <p>开发者：夜灵</p>
+        <ul class="biz-list">
+          <li>各类程序，软件，平台开发搭建</li>
+          <li>国际收款商户，POS机定制代办</li>
+          <li>美区数据，发信，通道代收</li>
+        </ul>
+        <p>联系：<a href="http://t.me/lygg999" target="_blank" rel="noopener">Telegram @lygg999</a></p>
       </div>
     </div>
   </section>
@@ -280,8 +300,8 @@
   </section>
 
   <div class="footer">
-    <span>夜灵 AI Face Studio · 功能介绍 · v7.0.0.1（2026-12-27）</span>
-    <span>本页面为本地离线说明，随安装包提供。</span>
+    <span>夜灵 AI Face Studio · 开发者：夜灵 · v7.0.0.1（2026-12-27）</span>
+    <span><a href="http://t.me/lygg999" target="_blank" rel="noopener">Telegram @lygg999</a> · © 2026 夜灵 · NightSpirit Studio</span>
   </div>
 </main>
 </body>

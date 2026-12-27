@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget, QScrollArea, QMenu,
 )
 
-from ..core import gpu, health, result_log
+from ..core import branding, gpu, health, result_log
 from ..core.faces import FaceDetector, analyze_source, analyze_target, best_face
 from ..core.jobs import JobOptions, write_sidecar
 from ..core.media import imread_unicode, imwrite_unicode, make_thumbnail, probe
@@ -558,15 +558,27 @@ class MainWindow(QMainWindow):
 
         brand = QVBoxLayout()
         brand.setSpacing(0)
-        b1 = QLabel("夜灵 AI Face Studio")
+        b1 = QLabel(APP_NAME)
         b1.setObjectName("Brand")
         b1.setStyleSheet("font-size:17px;font-weight:700;")
-        # 品牌名下方为产品副标题（离线本地工作台），不展示外部联系方式。
+        # 副标题为离线本地工作台；宣传语与开发者署名取自统一品牌资料。
         b2 = QLabel(APP_SUBTITLE)
         b2.setObjectName("BrandSub")
         b2.setStyleSheet("font-size:12px;color:#7C8AA0;")
+        b3 = QLabel(branding.SLOGAN)
+        b3.setObjectName("BrandSlogan")
+        b3.setStyleSheet("font-size:11px;color:#C084FC;letter-spacing:1px;")
+        contact = QLabel(
+            f"开发者：{branding.DEVELOPER}　·　"
+            f"<a href=\"{branding.TELEGRAM_URL}\" style=\"color:#7C99FF\">"
+            f"{branding.TELEGRAM_LABEL}</a>")
+        contact.setOpenExternalLinks(True)
+        contact.setObjectName("BrandContact")
+        contact.setStyleSheet("font-size:11px;color:#7C8AA0;")
         brand.addWidget(b1)
         brand.addWidget(b2)
+        brand.addWidget(b3)
+        brand.addWidget(contact)
         h.addLayout(brand)
         h.addSpacing(T.SPACE_S)
 

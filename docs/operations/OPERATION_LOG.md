@@ -825,3 +825,50 @@
 - 文档同步: `reports/postinstall_fix/` 六份（BASELINE/CODE_REVIEW/FIX_REPORT/TEST_REPORT/WINDOWS_ACCEPTANCE/FINAL_DELIVERY_REPORT）；`PROJECT_EXECUTION_TRACKER.md` 追加本轮 section；`doc_impact_check` 引用多为 `docs/archive` 历史文档，无需联动改写。
 - 状态: PARTIAL。离线代码/契约/门禁/测试/重打包已取证；真实安装版端到端、本地/云端 AI 出图、Qwen 真实下载推理、摄像头/OBS 长稳、卸载-重装真机闭环、Defender 历史与签名 NOT CLOSED；交付结论 **NOT_READY**。
 - 执行者: ai
+
+## OP-0043 · 2026-12-27 · fix/refactor · TASK-POSTINSTALL-FUNCTIONAL-FIX-002：简介版工作台闭环与品牌信息落地，视频/授权链路取证待真机闭环
+
+- 目标: 修复 v7.0.0.1 安装版暴露的五项后续问题——简介版方案后强制补充信息且无执行按钮、高级模式视频分析失败、AR 视频无法合成、卸载重装免验、开发者/宣传信息缺失；离线证据为准，未闭合项如实标注，不假实现。
+- 落位（新增/修改）:
+  - `app/ai/planner.py`｜修改｜拆分 `_blocking_questions`（来源不可用/目标无人脸才阻断）与 `_advisory_risks`（遮挡、运动抖动进风险区不阻断）；规则计划 risks 合并去重。
+  - `app/ui/ai_page.py`｜修改｜空描述仅纯文字 API 模式阻断；新增 `_regenerate_preview`；就绪态显示“开始合成”、主按钮改“重新生成方案”；执行走 `_execute_preview` 真实入队，`deepcopy(plan)` 快照，三处 `register_output` 回写成果。
+  - `app/core/branding.py`｜修改（重写为统一单一来源）｜开发者“夜灵”、宣传语“夜深孤人醉，灵归万重楼”、TG `http://t.me/lygg999`、业务三项、真实功能描述、版权；`product_profile()` dict，官网/邮箱留空由展示层隐藏。
+  - `app/resources/功能说明书.html`｜修改｜hero 宣传语/开发者/TG，“开发者与业务”卡片与业务清单，页脚联系与版权，新增对应样式。
+  - `app/ui/main_window.py`｜修改｜品牌区接入宣传语、开发者与可点击 TG 链接。
+  - `tests/unit/test_planner_questions.py`｜新增｜6 例：合格素材无阻断、遮挡/抖动仅提示、来源不可用阻断、图片/视频无人脸阻断、helper 与规则计划一致。
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜静态文件数事实区块 323→324（与 `reports/static_check.json` 对齐）。
+  - 报告 `reports/postinstall_functional_fix/`｜新增｜BASELINE/CODE_TRACE/FIX_REPORT/TEST_REPORT/WINDOWS_ACCEPTANCE/INSTALLER_REPORT/KNOWN_ISSUES 七份；`PROJECT_EXECUTION_TRACKER.md` 追加第 7 节。
+- 验证（命令 + 结果 + 判读）:
+  - 门禁 `verify_versions` PASS RC=0（7.0.0.1 一致，未做版本 bump）；`verify_bundled_assets` 44/44 PASS；`static_check` 324 文件 / 错误 0 / 警告 39；`verify_reports --strict-tests` PASS RC=0。
+  - 定向单测 `python -m unittest tests.unit.test_planner_questions tests.unit.test_source_target_cache tests.unit.test_swap_fusion tests.unit.test_install_lifecycle tests.unit.test_login_auth`：Ran 48 tests OK，RC=0。
+  - 编译探针 `py_compile` 四个改动模块 RC=0；`branding.product_profile()` 导入断言通过；`installer/app_installer.py` 引用品牌属性均可解析。
+  - 未运行：全量 `test_runner`（既有网络/模型 NOT RUN 项挂起现象）、真实素材 E2E、视频合成、卸载重装 16 步、安装版出包；均标 NOT RUN/BLOCKED。
+- 回滚: `git checkout --` 已跟踪改动（planner.py、ai_page.py、branding.py、功能说明书.html、main_window.py、FINAL_AUDIT_REPORT.md、tracker、OPERATION_LOG）；删除新增 `tests/unit/test_planner_questions.py` 与本轮 `reports/postinstall_functional_fix/` 报告；备份 `Backups\postinstall_functional_fix_20261227_233047\` 保留改动前快照。
+- 文档同步: 七份报告落 `reports/postinstall_functional_fix/`；台账追加第 7 节；OP-0043 本条。未联动改写 `docs/archive` 历史文档。
+- 状态: PARTIAL。问题 1、5 代码层落地并过定向单测；问题 2/3/4 完成调用链取证，视频解码/抽帧根因需真实素材、卸载重装闭环需受控干净目录复现；版本 bump 7.0.0.2、重打包与安装版真机验收 NOT RUN。交付结论 **NOT_READY**。
+- 编号来源: 上一条为 OP-0042。
+- 执行者: ai
+
+## OP-0044 · 2026-12-28 · accept/hardening · TASK-HCSP-SP-ACCEPTANCE-CLEAN-BUILD-003：sp 真实素材离线验收取证 + 台账序列化加固（出包/安装版验收 NOT RUN）
+
+- 目标: 基于 `sp/` 真实素材完成简介版/高级模式/AR 图片与视频合成离线验收、授权生命周期状态级复验、模型/DLL/配置/泄露审计与清理清单；存在未闭合项不判 READY。
+- 落位（新增/修改）:
+  - `app/pipeline/ledger.py`｜修改｜`Ledger.save()` 的 `json.dump` 增加 `default=str`，修复台账 inputs/outputs/meta 含 WindowsPath 等非 JSON 安全类型时在“执行”阶段抛 `WindowsPath is not JSON serializable` 的潜在崩溃（D-01）。
+  - `reports/sp_acceptance_clean_build/`｜新增｜01–15 验收报告 + SP_INVENTORY.json/SP_HASHES.csv/SP_MEDIA_PROBE.json/03_SP_MEDIA_PROBE.json/SP_TEST_SELECTION.md/BASELINE_HASHES.csv/SHA256SUMS.txt。
+  - `Cache/sp_acceptance/`｜新增（可重建临时证据）｜只读盘点探针、引擎/图片/视频/生命周期/资源审计 harness 与 `out/` 实测台账、输出图/片段/抽检帧。
+- 验证（命令 + 结果 + 判读）:
+  - `verify_versions` PASS（7.0.0.1 一致）；`verify_bundled_assets` 44/44；`static_check` 324 文件 错误 0 警告 39；`verify_reports --strict-tests` PASS。
+  - 定向 `unittest test_install_lifecycle test_login_auth test_source_target_cache`：32 tests OK。
+  - 图片合成 S-05→S-04：pass，综合 0.901/A，身份 0.616，输出 jpg 可解码。
+  - 视频抽检：S-02 pass（8 帧 716×716/30fps 无声）；S-01 retry（偏软，12 帧 720×888 无声）；S-03 retry（身份 0.318–0.353 偏低，AAC 48kHz 音轨保留）。
+  - 授权生命周期受控临时目录 11 步状态级全 PASS（固定码持久化/重启复读/卸载清记录/重装标记/TOTP 不落盘不可替代固定码/解除限制）。
+  - 模型四枚主模型 SHA256 与 `Models/versions.json` 一致；OBS 虚摄 DLL 哈希与 `sha256.txt` 一致；打包/资源目录未发现密钥、测试账号、废弃 TG 与开发绝对路径入包。
+- 未闭合（NOT RUN/BLOCKED/NOT_AVAILABLE）:
+  - 干净构建 v7.0.0.2、安装版 20 步真机验收、卸载-重装磁盘级用户数据保留：NOT RUN（未出包）。
+  - 实时/虚拟摄像头：BLOCKED（本机无设备）；侧脸/遮挡/快速运动/离画再入：NOT_AVAILABLE（sp 无样本）。
+  - S-03 身份偏低、S-01 偏软、restore 指标缺失为待跟进质量缺陷；DLL 签名复核、全帧量产 NOT RUN。
+- 回滚: `git checkout -- app/pipeline/ledger.py`；删除本轮 `reports/sp_acceptance_clean_build/` 报告集与 `Cache/sp_acceptance/` 临时证据；未改 TOTP/固定码规则、未改模型哈希、未删保护数据。
+- 文档同步: 报告集落 `reports/sp_acceptance_clean_build/`；`PROJECT_EXECUTION_TRACKER.md` 追加本轮小节；本条 OP-0044。
+- 状态: PARTIAL / **NOT_READY**。离线助手-引擎链路与授权状态级、资源/品牌代码级取证完成；出包、安装版闭环、摄像头与质量缺陷修复未闭合，不得判 READY。
+- 编号来源: 上一条为 OP-0043。
+- 执行者: ai

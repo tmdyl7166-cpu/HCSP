@@ -132,7 +132,7 @@ class Ledger:
                            for s in self.stages]}
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+            json.dump(data, f, ensure_ascii=False, indent=2, default=str)
         replace_with_retry(tmp, self.path)
 
     def summary(self) -> dict:

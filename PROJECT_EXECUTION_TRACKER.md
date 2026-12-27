@@ -290,3 +290,57 @@
 ### 6.3 交付结论
 - 离线代码/契约/门禁/测试/重打包可取证；规格 §14 十二条完成标准中第 4、5、7、8、12 项 NOT CLOSED，第 9 项 PARTIAL。
 - **最终状态 NOT_READY（PARTIAL 实现）**；需在受控干净 Windows 环境（可用摄像头/OBS、内存充足、必要密钥与网络）复跑后再判 READY。
+
+## 7. TASK-POSTINSTALL-FUNCTIONAL-FIX-002（v7.0.0.1→待 7.0.0.2）· 2026-12-27
+
+> 承接 PIF-001 后五项安装版问题：简介版工作台闭环、高级/AR 视频链路、卸载重装授权复验、产品信息恢复。基线 HEAD `4c80a8eb`；备份 `Backups\postinstall_functional_fix_20261227_233047\`。证据见 `reports/postinstall_functional_fix/` 七份报告；操作记录 OP-0043。
+> 状态口径沿用：IMPLEMENTED/CODE-DONE ≠ VERIFIED；真机与真实素材项标 BLOCKED / NOT RUN。
+
+### 7.1 任务清单
+
+| ID | 事项 | 代码实现 | 离线测试 | 真机/端到端 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| PFF-01 | 简介版方案后强制补充信息、无执行按钮 | CODE-DONE | 定向单测 6 + 回归 48 例 OK | AWAITING-E2E | planner 阻断/风险分级；空描述仅 API 模式阻断；就绪态显“开始合成”；`deepcopy` 快照 + 真实入队 + 成果回写 |
+| PFF-02 | 高级模式视频素材分析失败 | 未改码（链路取证） | — | BLOCKED | probe/sample_frames 失败不分级、检测异常被吞已定位；待真实素材定位解码依赖与失败阶段 |
+| PFF-03 | AR 自动合成视频无法合成 | 未改码（链路取证） | — | BLOCKED | 已确认 AR 按扩展名正确分流 run_video/run_image，未误传图片函数；与 AiPage 共用底层探测/抽帧/引擎 |
+| PFF-04 | 卸载重装后仍不弹验证窗口 | 未改码（来源已查清） | 生命周期/授权 22 例 OK | BLOCKED | 门禁只读 login_auth + install_lifecycle；清理是否在打包版真正执行、目录外残留待受控目录 16 步实测 |
+| PFF-05 | 开发者/联系方式/广告词/产品信息缺失 | CODE-DONE | 导入与断言通过 | AWAITING-E2E | `branding.py` 统一资料；HTML 联系/业务卡片；主界面品牌区；空字段隐藏不打占位符 |
+| PFF-06 | 门禁与资源完整性 | 复用既有 | verify_versions / assets 44/44 / static 0 error / reports strict 全绿 | — | 静态文件数 323→324 已同步审计报告 |
+
+### 7.2 本轮未闭合项
+- 视频链路（高级/AR）真实素材探测→抽帧→分析→合成→输出；输出时长/帧率/帧顺序/音轨；运动/遮挡/离画再入跟踪稳定性。
+- 卸载重装 16 步受控目录闭环、目录外授权残留排查、清理函数在打包版是否执行。
+- 简介版真实素材 E2E 与成果回看；主界面品牌区真机启动与链接点击；说明 HTML 离线浏览目视。
+- 版本 bump 7.0.0.2、重打包、安装版 SHA256 与真机验收（阶段 8，NOT RUN）。
+
+### 7.3 交付结论
+- 本轮仅问题 1、5 完成代码层落地并通过定向单测；问题 2、3、4 完成调用链取证，根因需真实素材/干净环境复现，未做无证据改动。
+- **最终状态 NOT_READY（PARTIAL）**；视频闭环、授权重装闭环、安装版真机验收未闭合前不得标 READY。
+
+## 8. TASK-HCSP-SP-ACCEPTANCE-CLEAN-BUILD-003（2026-12-28）sp 真实素材离线验收 + 台账加固
+
+> 基线 HEAD `cef9d223`，版本 7.0.0.1，离线 CPU-only。证据目录 `reports/sp_acceptance_clean_build/`、`Cache/sp_acceptance/out/`。
+
+### 8.1 本轮实测结果
+
+| 模块 | 离线/助手层 | 真机/界面 | 备注 |
+| --- | --- | --- | --- |
+| 图片合成 S-05→S-04 | VERIFIED：pass，0.901/A，身份 0.616，输出 jpg 可解码 | AWAITING-E2E | GUI 交互/成果回看 NOT RUN |
+| 视频 S-01 单人无声 | PARTIAL：12 帧，输出有效，偏软 retry | NOT RUN 全帧 | 修复链路待复核 |
+| 视频 S-02 双人脸无声 | VERIFIED：8 帧 pass，716×716/30fps | NOT RUN 全帧 | 多人脸检测通过 |
+| 视频 S-03 单人 AAC | PARTIAL：8 帧，音轨保留；身份 0.318–0.353 偏低 retry | NOT RUN 全帧 | Q-01 待跟进 |
+| AR 图片/视频 | 助手层等价 VERIFIED（共用 run_image/run_video） | AWAITING-E2E | AR 缩略点选/面板 NOT RUN |
+| 授权生命周期 | 状态级 11 步 PASS | BLOCKED 安装器闭环 | 受控临时目录，未碰正式数据 |
+| 模型/DLL/品牌审计 | 代码级 VERIFIED；模型哈希与 manifest 一致 | NOT RUN 签名复核/安装后扫描 | 无密钥/测试账号/废弃 TG 入包 |
+| 摄像头/虚摄 | BLOCKED | BLOCKED | 本机无设备 |
+
+### 8.2 本轮改动
+- D-01：`app/pipeline/ledger.py` `save()` 序列化加 `default=str`，避免非 JSON 安全类型崩溃；定向 32 单测 OK，四门禁全绿。
+
+### 8.3 未闭合项
+- 干净构建 v7.0.0.2、安装版 20 步真机验收、卸载-重装磁盘级用户数据保留：NOT RUN（未出包）。
+- Q-01 S-03 身份偏低；Q-02 S-01 偏软与 restore 指标缺失；DLL 签名复核；全帧量产。
+- 侧脸/遮挡/快速运动/离画再入样本 NOT_AVAILABLE；摄像头 BLOCKED。
+
+### 8.4 交付结论
+- **NOT_READY（PARTIAL）**。离线链路取证完成，出包、安装版闭环、摄像头与质量缺陷修复闭合前不得标 READY。详见 `reports/sp_acceptance_clean_build/15_FINAL_ACCEPTANCE.md`。

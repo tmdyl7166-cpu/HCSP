@@ -14,7 +14,7 @@
 ## 0. 报告事实（机器校验，禁止手抄）
 
 <!-- REPORT_FACTS_BEGIN -->
-- static_check_files: 323
+- static_check_files: 324
 - static_check_errors: 0
 - static_check_warnings: 39
 - test_items: 81
