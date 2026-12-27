@@ -872,3 +872,43 @@
 - 状态: PARTIAL / **NOT_READY**。离线助手-引擎链路与授权状态级、资源/品牌代码级取证完成；出包、安装版闭环、摄像头与质量缺陷修复未闭合，不得判 READY。
 - 编号来源: 上一条为 OP-0043。
 - 执行者: ai
+
+## OP-0045 · 2026-12-28 · docs · TASK-HCSP-VIDEO-QUALITY-FIX-004 视频身份/清晰度缺陷根因定位与基线取证
+
+- 目标: 承接上轮 NOT_READY(PARTIAL)，定位 S-03 身份偏低(Q-01)与 S-01 偏软/restore 缺失(Q-02)的真实环节，冻结证据；本轮不打包、不 bump、不改授权规则。
+- 变更（本轮未改产品代码，仅新增报告与诊断脚本/证据）:
+  - eports/video_quality_fix_004/BASELINE.md 新增 — 基线/证据保护/边界
+  - eports/video_quality_fix_004/EVIDENCE_INVENTORY.json 新增 — 素材/历史输出/报告哈希清单
+  - eports/video_quality_fix_004/SOURCE_HASHES.csv 新增 — sp 素材 SHA256
+  - eports/video_quality_fix_004/Q01_ROOT_CAUSE.md / Q01_BEFORE_AFTER.json 新增 — S-03 分阶段身份取证与根因 R1/R2/R3
+  - eports/video_quality_fix_004/Q02_ROOT_CAUSE.md / Q02_BEFORE_AFTER.json 新增 — S-01 人脸区清晰度/高频取证与根因
+  - eports/video_quality_fix_004/FULL_FRAME_S01/S02/S03.json、VIDEO_OUTPUT_VALIDATION.json 新增 — 全帧/音轨验证记录（NOT_RUN）
+  - eports/video_quality_fix_004/FUNCTION_REGRESSION.md、TEST_REPORT.md、BUILD_READINESS.md、SHA256SUMS 新增
+  - Cache/vqfix_004/ 新增 — 诊断 harness 与中间图（可重建临时产物）
+- 验证:
+  - python -m tools.quality_gates.verify_versions PASS（7.0.0.1 一致，exit 0）
+  - python -m tools.quality_gates.verify_bundled_assets PASS（44/44，exit 0）
+  - python -m tools.quality_gates.static_check PASS（324 文件 0 错误 39 警告，exit 0）
+  - python -m tools.quality_gates.verify_reports --strict-tests PASS（exit 0）
+  - python -m unittest tests.unit.test_install_lifecycle tests.unit.test_login_auth tests.unit.test_source_target_cache Ran 32 tests OK（3.571s）
+  - 引擎级抽样：S-03 swap 身份 0.777–0.931，外层融合+修复后降至 0.245–0.644；S-01 人脸区修复后 Laplacian 33.5–81.0；图片 S-05→S-04 复现 0.616/0.901/A pass。
+- 回滚: 产品代码无改动；删除本轮 eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 TOTP/固定码、模型哈希、保护数据。
+- 文档同步: 见本报告集；PROJECT_EXECUTION_TRACKER.md 追加本轮小节。
+- 状态: **PARTIAL / NOT_READY**。根因已定位取证，但 F1–F5 修复未落地、无 A/B 前后对照；三段视频全帧、音轨有效性、AR/面板级回归 NOT RUN；摄像头 BLOCKED。
+- 编号来源: 上一条为 OP-0044。
+- 执行者: ai
+
+## OP-0046 · 2026-12-28 · docs · TASK-HCSP-VIDEO-QUALITY-FIX-005 章程固化（F1–F5 独立开关/A/B/全帧准入）
+
+- 目标: 把 004 已定位的两个质量缺陷转成下一轮可执行的 005 章程：F1–F5 定义、独立开关要求、硬性准入条件与六阶段执行顺序；本轮不改动产品代码、不打包、不 bump。
+- 变更:
+  - `reports/video_quality_fix_005/CHARTER.md` 新增 — 005 范围/F1–F5 落点与 A/B 证据/准入条件/执行顺序
+  - `PROJECT_EXECUTION_TRACKER.md` 修改 — 追加第 10 节 005 PLANNED 计划；修正第 9 节两处路径前缀笔误
+- 验证:
+  - 代码落点已对照真实源码复核：外层融合 `assistant.py` 图片 ~959-962 / 视频 ~2256-2259，实现 `registry.py` `_blend` 236-293（回填公式 292）；修复强度 `registry.py` `_restore` 178-230；光照键 `settings.py` 208-209。
+  - 本轮未跑门禁（用户要求不重复已通过的基础门禁）；产品代码零改动。
+- 回滚: 删除 `reports/video_quality_fix_005/`，回退 tracker 第 10 节与第 9 节笔误修正；无代码/资源/授权改动。
+- 文档同步: 本章程与 tracker 第 10 节；005 执行阶段的报告与证据将落 `reports/video_quality_fix_005/`、临时产物落 `Cache/`。
+- 状态: **PLANNED / PARTIAL**。005 未开工；F1–F5 修复、全帧、音轨、AR/面板回归均 NOT RUN；摄像头 BLOCKED。
+- 编号来源: 上一条为 OP-0045。
+- 执行者: ai
