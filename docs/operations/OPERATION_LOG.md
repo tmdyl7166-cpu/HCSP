@@ -912,3 +912,90 @@
 - 状态: **PLANNED / PARTIAL**。005 未开工；F1–F5 修复、全帧、音轨、AR/面板回归均 NOT RUN；摄像头 BLOCKED。
 - 编号来源: 上一条为 OP-0045。
 - 执行者: ai
+
+## OP-0047 · 2026-12-28 · docs · TASK-HCSP-VIDEO-QUALITY-FIX-005 阶段一基线冻结（环境/仓库/素材/模型哈希 + 基线指标）
+
+- 目标: 005 开工前冻结可恢复基线：核对仓库与环境、固化素材/模型/历史输出清单与 SHA256、记录当前代码抽样基线指标；不改动产品代码、模型、用户数据与历史输出。
+- 变更:
+  - `reports/video_quality_fix_005/01_BASELINE/` 新增 — BASELINE.md / ENVIRONMENT.json / GIT_STATE.json / SOURCE_HASHES.csv / MODEL_HASHES.csv / INPUT_MEDIA_MANIFEST.csv / ORIGINAL_OUTPUTS.csv / BASELINE_METRICS.json
+  - `Cache/vqfix_005/baseline_inventory.py`、`extract_baseline_metrics.py`、`inspect_schema.py` 新增 — 只读盘点与指标抽取（临时产物，可重建）
+  - 隔离分支 `fix/vqfix-005` 从 `4a7cda7` 切出；当前仍在 `main`
+- 验证:
+  - 仓库：main / HEAD 4a7cda7 / origin 一致 / 工作区 clean / 版本 7.0.0.1（GIT_STATE.json）。
+  - 依赖：Python 3.12.10、onnxruntime 1.32.0(CPU)、cv2 4.14.0、numpy 2.5.5；应用模块导入成功（ENVIRONMENT.json）。
+  - 模型：4 个已注册模型哈希/尺寸与 `Models/versions.json` 一致；3 个未注册辅助模型（emap.npy、opencv prototxt/caffemodel）已登记。
+  - 基线抽样：S-03 身份 0.353/36.0/retry；S-01 0.473/10.9/retry；S-02 0.08/68.2/pass；IMG 0.616/564.1/pass（BASELINE_METRICS.json，sample 模式，非全帧）。
+- 回滚: 删除 `reports/video_quality_fix_005/01_BASELINE/` 与 `Cache/vqfix_005/`；`git branch -D fix/vqfix-005`；无代码/资源/授权改动。
+- 文档同步: 台账追加 005 阶段一状态；004 记录未改动。
+- 状态: **PARTIAL**（阶段一完成；F1–F5、全帧、音轨、AR/面板回归仍 NOT RUN；摄像头 BLOCKED）。
+- 编号来源: 上一条为 OP-0046。
+- 执行者: ai
+
+## OP-0048 · 2026-12-28 · code · TASK-HCSP-VIDEO-QUALITY-FIX-005 F1 冗余外层二次融合旁路开关 + 引擎/图片 A/B（PARTIAL，未放行 F2）
+
+- 目标: 落地 F1 独立开关，旁路引擎内部贴回之后叠加的通用椭圆二次融合；图片/视频两路共用同一语义，默认保持旧行为；先只动 F1，不混入 F2/F3。
+- 变更（隔离分支 `fix/vqfix-005`，未提交）:
+  - `app/core/settings.py` 修改 — DEFAULTS 新增 `redundant_outer_blend_enabled: True`（bool，非布尔按 bool 收敛，缺省回退 True）。
+  - `app/ai/assistant.py` 修改 — 新增 `_outer_blend_enabled()`；图片初始融合块与视频 `_process_segments` 主融合按开关旁路；图片旁路记 `ledger.skip("blend", …)`，视频旁路写 `state["outer_blend_enabled"]` 留痕。
+  - `tests/unit/test_f1_outer_blend.py` 新增 — 默认值/默认启用/可关闭/非布尔收敛 4 例。
+  - `reports/video_quality_fix_005/02_F1/` 新增 — F1_REPORT.md、f1_ab.json（引擎层）、f1_product_ab.json（图片链路）、f1_product_video_ab.json（视频前 12 帧）、分阶段留图。
+  - `Cache/vqfix_005/f1_ab.py`、`f1_ab_product.py`、`f1_ab_product_video.py` 新增 — 离线 A/B harness（临时产物，可重建）。
+- 验证:
+  - 引擎层抽样（restore=False）：S-03 swap 身份均值 0.8631 → blend 0.5949（侧脸 f40 0.8033→0.2825 掉幅最大）；S-02 两阶段人脸数一致、未见合并/串脸（近零身份源于来源-目标本就不像，非 F1 缺陷）。
+  - 产品图片链路（S-05→S-04）：ON 0.616/564.1/A pass → OFF 0.870/561.6/A pass，身份 +0.254，清晰度无损失；OFF 臂 swap 与 blend 产物字节一致，目检边缘/肤色自然。
+  - 产品视频链路（S-05→S-03，前 12 帧正脸区段）：ON 0.372/34.2/D retry → OFF 0.355/34.6/D retry，基本持平、无回退；未复现引擎层增益（损伤集中在侧脸/偏移帧）。
+  - 单测：4 例新测 + 既有 install_lifecycle/login_auth/source_target_cache 共 36 例 OK；`static_check` 325 文件 0 错误 39 警告（改动文件无新增告警）；`verify_versions` 7.0.0.1 一致。
+  - 测试隔离：A/B harness 改为替换 `assistant._outer_blend_enabled` 注入实验值，不写 `settings._data`、不调用 `.set`；`Settings/app.json` 中该键仅以默认 True 落盘（与其他 DEFAULTS 键一致，保存全量回写默认值），无任何非默认实验覆盖；无 UI 绑定该键。
+- 未闭合（诚实记录）:
+  - 视频产品链路侧脸/偏移帧 A/B、S-02 双人脸全帧回归未做；F1 视频侧尚未判通过，按硬性顺序**未放行 F2**。
+  - 重试/返工融合暂保留为补救措施，是否纳入开关语义待组合阶段判定；视频阶段级 skip 记录可在 F5 补齐。
+- 回滚: 回退 `settings.py`/`assistant.py`/`test_f1_outer_blend.py`，删除 `02_F1/` 与 `Cache/vqfix_005/` 本轮产物；未 bump 版本、未打包、未覆盖旧安装包、未改模型/授权/用户数据/历史输出。
+- 文档同步: F1_REPORT.md；台账本条；004 记录未改动。
+- 状态: **PARTIAL / NOT_READY**。F1 开关落地且图片/引擎 A/B 正向，视频侧侧脸与双脸全帧验收未闭合；F2/F3/F4/F5、全帧、音轨、AR/面板回归 NOT RUN；摄像头 BLOCKED。
+- 编号来源: 上一条为 OP-0047。
+- 执行者: ai
+
+## OP-0049 · 2026-12-28 · evidence · TASK-005-F1-VIDEO-ACCEPTANCE F1 视频侧脸/偏移帧与 S-02 双脸 A/B（PARTIAL，未闭合，不放行 F2）
+
+- 目标: 在不进入 F2、不改 F1 设计、不改正式默认行为前提下，补齐 F1 视频链路缺失证据；ON=旧外层融合，OFF=旁路外层融合，两臂除外层 blend 外参数一致。
+- 变更（隔离分支 `fix/vqfix-005`，未提交；本轮未新增产品代码）:
+  - `reports/video_quality_fix_005/02_F1/video_acceptance/` 新增 — BASELINE.md、SOURCE_TRACE.md、CONFIG_SNAPSHOT.json、GIT_STATUS.txt、SOURCE_MEDIA_SHA256.csv、FRAME_STATUS_ON/OFF.csv、S03/S02_AB_COMPARISON.csv、ANOMALY_FRAMES.csv、QUALITY_METRICS.json、VIDEO_CONTINUITY_REPORT.md、F1_VIDEO_ACCEPTANCE_REPORT.md、EVIDENCE_INDEX.md、SOURCE_DIFFS.patch、SHA256SUMS、figures/38 张关键帧。
+  - `Cache/vqfix_005/f1_video_acceptance.py` 修改 — 无人脸帧也留状态行、补齐时间戳/人脸数/融合状态/输出路径字段、双臂人脸数一致性检查；`f1_video_baseline.py` 阶段一基线采集（临时 harness，可重建）。
+  - 产品代码 `app/ai/assistant.py`、`app/core/settings.py`、`tests/unit/test_f1_outer_blend.py` 本轮未再改动（沿用 OP-0048）。
+- 验证:
+  - S-03 抽样 15/161：身份 OFF 0.9048 / ON 0.6979（Δ −0.2069），15/15 ON 更低；侧脸/偏移 f26 −0.519、f40 −0.4865 掉幅最大；连续性 OFF 0.0357/0.1392、ON 0.1198/0.4670（OFF 更稳）；目检 ON 额头接缝、面部偏平。
+  - S-02 全帧 139/139：身份 OFF 0.1340 / ON 0.1268（Δ −0.0072）持平；双脸 39、单脸 100、无人脸 9（f59/60/76/77/78/91/93/106/113，登记 no_face，0 错误）；双臂人脸数零不一致、双脸框中心偏移 0px，无串脸/交换/互染指标证据。
+  - 38 张关键帧 JPEG 逐张 OpenCV 解码校验非空；SHA256SUMS 53 文件复核 0 不一致。
+  - 门禁复测：`verify_versions` 7.0.0.1 一致 PASS；`static_check` 325 文件 0 错误 39 存量警告 PASS；定向单测 `test_f1_outer_blend`+install_lifecycle+login_auth+source_target_cache 共 36 例 OK。
+  - 隔离：harness 替换进程内函数注入实验值，不写 `settings._data`、不调 `.set`；`app.json` 无非默认实验覆盖；未改默认值/授权/模型/打包。
+- 未闭合（诚实记录）:
+  - S-03 仅抽样 15 帧，全帧 161 帧未做；产品 assistant 链路（USM/选择性恢复/重试返工）侧脸/偏移未复跑；成片视频未产出，S-03 AAC 完整解码与播放 NOT RUN；图片/AR/成果/失败重试回归 NOT RUN；门禁准入 NOT RUN。
+  - 第二检测框弱检（颈肩区）为检测层观察项，不归因 F1；S-02 近零身份源于来源-目标不像。
+- 回滚: 删除 `02_F1/video_acceptance/` 与本轮 `Cache/vqfix_005/` 改动；产品代码回退见 OP-0048；未 bump 版本、未打包、未覆盖旧安装包、未删历史证据。
+- 状态: **PARTIAL / NOT COMPLETE**。F1 视频侧证据补强方向与引擎层一致，但全帧/产品链路/音轨/回归未闭合；**F2 继续冻结，不进入正式变更评审**。
+- 编号来源: 上一条为 OP-0048。
+- 执行者: ai
+
+## OP-0050 · 2026-12-28 · evidence · TASK-005-F1-S03-FULLFRAME S-03 全帧/产品链路/成片 AAC 验收（PARTIAL，未闭合，不放行 F2）
+
+- 目标: 在不进入 F2、不改 F1 设计、不改正式默认行为前提下，补齐 S-03 161 帧引擎层全帧 A/B、assistant 真实产品链路 A/B、成片与 AAC 解码实播证据；引擎层与产品层分层报告，四维同时达标。
+- 变更（隔离分支 `fix/vqfix-005`，未提交；本轮未新增/修改产品代码）:
+  - `reports/video_quality_fix_005/02_F1/s03_fullframe_acceptance/` 新增 — 01 基线/源码链路、02 媒体工具、03 引擎层全帧 CSV/对照/异常/身份与连续性分析、04 产品链路结果/追踪/双臂报告/逐帧 CSV/返工轨迹、05 成片探测与解码记录、06 AAC 解码与实播清单、07 四维判定/指标/最差帧/目视索引、08 测试与门禁记录、SHA256SUMS、EVIDENCE_INDEX、figures/40 张关键帧。
+  - `Cache/vqfix_005/` 新增临时 harness（可重建，不进版本库）：引擎全帧、产品链路、关键帧抽取、媒体验收、收口、丢帧诊断、清单生成/复核脚本及运行日志。
+  - 产品代码 `app/ai/assistant.py`、`app/core/settings.py`、`tests/unit/test_f1_outer_blend.py` 本轮未再改动（沿用 OP-0048）。
+- 验证:
+  - 引擎层 161/161：身份 OFF 0.9064 / ON 0.7074；侧脸/偏移 31 帧 OFF 0.7967 / ON 0.4634；正脸 130 帧 OFF 0.9325 / ON 0.7656；f26 Δ−0.519、f40 Δ−0.4865 与 OP-0049 一致；漂移 OFF 0.0192 / ON 0.0582。
+  - 产品链路双臂 `run_video` 真实入口：成片 157/161（尾部 4 帧 mux `-shortest` 丢失，独立缺陷）；质评两臂 D/retry；成片复算身份 OFF 0.4288 / ON 0.4196（未复现引擎优势）；f20 OFF 退化帧 0.0056。
+  - 媒体：imageio_ffmpeg 9.0.2 绝对路径；视频解码 rc=0 无错误行；三臂 AAC→PCM 7.955s/rc=0/无错误行；人工实播 NOT RUN（自动化无法代听）。
+  - 门禁：36 定向单测 OK；verify_versions 7.0.0.1 PASS；static_check 325 文件 0 错误 39 存量警告；verify_bundled_assets 44/44；verify_reports --strict-tests 存量 FAIL（计数 324 vs 325，历史遗留）；app.json/DEFAULTS/运行时 F1 键均 True。
+  - 隔离：OFF 实验值仅进程内替换函数注入，不写 settings._data、不调 `.set`、不落 app.json；未改默认值/授权/模型/打包/版本。
+- 未闭合（诚实记录）:
+  - 产品链路未复现引擎层 OFF 身份优势，f20 OFF 出现退化帧；产品层自然度 FAIL、身份两臂持平。
+  - 成片 157/161，尾部 4 帧在音轨合并阶段丢失，`_output_check` 未逐帧计数拦截。
+  - Windows 播放器人工实播（有声、同步、音频不中断）NOT RUN。
+  - 返工路径未走 F1 开关，OFF 成片非纯旁路结果；图片/AR/成果/重试回归、组合实验 NOT RUN。
+- 回滚: 删除 `02_F1/s03_fullframe_acceptance/` 与本轮 `Cache/vqfix_005/` 改动；产品代码回退见 OP-0048；未 bump 版本、未打包、未覆盖旧安装包、未删历史证据。
+- 文档同步: `PROJECT_EXECUTION_TRACKER.md` §10.8；本日志；004 与 OP-0049 证据未改动。
+- 状态: **PARTIAL / NOT COMPLETE**。F1 引擎层侧脸有正向迹象，但产品链路全场景未证明更可靠；**F2 继续冻结，不进入正式变更评审**；默认仍保持外层融合 True，不得全局关闭。
+- 编号来源: 上一条为 OP-0049。
+- 执行者: ai

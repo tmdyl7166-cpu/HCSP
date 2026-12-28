@@ -208,6 +208,10 @@ DEFAULTS: dict[str, Any] = {
     "illumination_match_enabled": True,         # 换脸融合时使用 LAB 颜色与光照匹配
     "illumination_match_strength": 1.0,         # 光照匹配强度 0~1
     "illumination_shadow_aware": True,          # 阴影区分区亮度协调
+    # F1：换脸引擎内部已做解析遮罩+羽化+光照+颗粒贴回；离线链路其后又叠加一次通用
+    # 椭圆二次融合（冗余）。True=保留该外层二次融合（旧行为）；False=旁路外层二次融合，
+    # 直接采用引擎内部合成结果。图片/视频两路共用同一语义。
+    "redundant_outer_blend_enabled": True,
     "smart_scheduler_enabled": True,            # 智能工具调度：按素材条件决定是否调用增强模块
     "quality_report_enabled": True,             # 输出多维度质量报告（写入任务报告）
     "restore_auto_select": True,                # True=按人脸清晰度自动选择 CodeFormer(<35)/GFPGAN
