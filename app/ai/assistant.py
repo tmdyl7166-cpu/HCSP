@@ -374,6 +374,16 @@ def _step_params(plan: Plan, engine_id: str) -> dict:
     return {}
 
 
+def _outer_blend_enabled() -> bool:
+    """F1：是否启用冗余的外层通用二次融合（图片/视频两路共用同一语义）。
+
+    引擎内部 `_paste_back` 已完成遮罩 + 羽化 + 光照 + 颗粒贴回；外层通用椭圆二次
+    融合为冗余步骤，侧脸/框偏移时会把原目标脸二次回填、稀释身份。默认 True 保留
+    旧行为；False 时跳过该外层融合，直接采用引擎内部合成结果。
+    """
+    return bool(settings.get("redundant_outer_blend_enabled", True))
+
+
 def _only_largest(swap_p: dict, plan: Plan, embs: dict | None = None) -> bool:
     """统一“只换最大脸”的判定，避免计划参数与执行层各说各话。
 
@@ -955,13 +965,21 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
               pose=swap_info.get("pose") or {},
               note=degrade)
 
-    lead = ledger.start("blend", feather=float(blend_p.get("feather", 0.22)))
-    blended = registry.get("blend_fusion").run(
-        before=img, after=raw, box=None,
-        color=bool(blend_p.get("color", True)),
-        feather=float(blend_p.get("feather", 0.22)))["image"]
-    blend_path = _save_image(os.path.join(art, "02_blend.jpg"), blended)
-    ledger.ok(lead, artifact=blend_path)
+    if _outer_blend_enabled():
+        lead = ledger.start("blend", feather=float(blend_p.get("feather", 0.22)))
+        blended = registry.get("blend_fusion").run(
+            before=img, after=raw, box=None,
+            color=bool(blend_p.get("color", True)),
+            feather=float(blend_p.get("feather", 0.22)))["image"]
+        blend_path = _save_image(os.path.join(art, "02_blend.jpg"), blended)
+        ledger.ok(lead, artifact=blend_path)
+    else:
+        # F1：旁路冗余外层二次融合，直接采用引擎内部合成结果（raw）。
+        blended = raw
+        blend_path = _save_image(os.path.join(art, "02_blend.jpg"), blended)
+        rec = ledger.skip("blend", "外层二次融合已按设置旁路（redundant_outer_blend_enabled=False）")
+        rec["outputs"]["artifact"] = blend_path
+        ledger.save()
 
     if restore_usm:
         lead = ledger.start("restore_usm", strength=float(restore_p.get("strength", 1.0)))
@@ -2191,6 +2209,7 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
     """按 segment_frames 分片写入；每片结束落盘一次状态，进程被杀也能续。"""
     eng = registry.engine()          # 整段只取一次，避免每帧查单例
     sched_args = dict(sched_args or {})
+    state["outer_blend_enabled"] = _outer_blend_enabled()
     key_every = (0 if bool(settings.get("perf_adaptive_tracking", True))
                  else max(1, int(settings.get("tracking_key_every", 8) or 8)))
     tracker = TrackedDetector(lambda f: eng.detect(f), key_every=key_every)
@@ -2253,10 +2272,12 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
                               faces=faces,
                               face_parsing=sched_args.get("face_parsing"),
                               illumination_strength=sched_args.get("illumination_strength"))
-            out = registry.get("blend_fusion").run(
-                before=frame, after=out, box=None,
-                color=bool(blend_p.get("color", True)),
-                feather=float(blend_p.get("feather", 0.22)))["image"]
+            if _outer_blend_enabled():
+                out = registry.get("blend_fusion").run(
+                    before=frame, after=out, box=None,
+                    color=bool(blend_p.get("color", True)),
+                    feather=float(blend_p.get("feather", 0.22)))["image"]
+            # F1：旁路冗余外层二次融合时，out 保持引擎内部合成结果，不再回填原目标脸
             if bool((_step_params(plan, "restore_faces") or {}).get("usm")):
                 out = registry.get("restore_faces").run(
                     image=out, strength=1.0, usm=True)["image"]

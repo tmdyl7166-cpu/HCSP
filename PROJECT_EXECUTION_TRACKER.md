@@ -379,4 +379,40 @@
 阶段一 冻结基线+隔离分支；阶段二 逐项 F1–F5 单独改单独测；阶段三 图片 A/B；阶段四 视频 A/B 与全帧；阶段五 完整功能回归；阶段六 门禁复跑与准入判定。
 
 ### 10.4 当前结论
-- 004 结论 NOT_READY(PARTIAL) 维持；005 未开工。下一轮从阶段一基线冻结与 F1 开关落点复核开始。
+- 004 结论 NOT_READY(PARTIAL) 维持；005 阶段一完成、F1 落地但视频侧 A/B 未闭合（PARTIAL）。F2–F5、全帧、音轨、AR/面板回归 NOT RUN，摄像头 BLOCKED。
+
+### 10.5 阶段一完成记录（2026-12-28，OP-0047）
+- 基线 HEAD `4a7cda7`（任务书记 9b13e776，差异：其上仅多 005 计划文档，代码一致）；main/origin 一致，工作区 clean，版本 7.0.0.1。
+- 环境：Python 3.12.10 / onnxruntime 1.32.0 CPU-only / cv2 4.14.0 / numpy 2.5.5；6C6T，空闲内存约 3.7GB，D 盘空闲 93.4GB；ffmpeg/ffprobe 不在 PATH，仅 imageio_ffmpeg v9.0.2。
+- 清单哈希：sp 5 项、Models 7 项、历史输出 170 项；4 个已注册模型与 versions.json 哈希/尺寸一致。
+- 抽样基线：S-03 身份 0.353/36.0/retry；S-01 0.473/10.9/retry；S-02 0.08/68.2/pass；IMG 0.616/564.1/pass（sample，非全帧）。
+- 隔离分支 `fix/vqfix-005` 已切出，当前仍在 main；F1–F5、全帧、音轨、AR/面板回归 NOT RUN，摄像头 BLOCKED。
+- 产物：`reports/video_quality_fix_005/01_BASELINE/` 八份；下一步阶段二 F1 独立开关 A/B。
+
+### 10.6 F1 旁路冗余外层二次融合（2026-12-28，OP-0048，PARTIAL）
+- 落地：`redundant_outer_blend_enabled`（默认 True，保旧行为），图片/视频两路共用；`settings.py`、`assistant.py`（`_outer_blend_enabled()` + 两处旁路 + 留痕）；单测 `test_f1_outer_blend.py` 4 例。
+- 引擎层抽样：S-03 swap 身份均值 0.8631→blend 0.5949（侧脸 f40 0.8033→0.2825）；S-02 人脸数一致、无串脸（近零身份源于来源-目标不像，非 F1 缺陷）。
+- 图片产品链路：ON 0.616/564.1/A → OFF 0.870/561.6/A，身份 +0.254，清晰度无损失，目检边缘/肤色自然。
+- 视频产品链路前 12 帧（正脸区段）：ON 0.372/34.2/D → OFF 0.355/34.6/D，持平无回退；侧脸/偏移帧与 S-02 双脸全帧未验证。
+- 门禁：36 定向单测 OK；static_check 0 错误；verify_versions 7.0.0.1 一致。
+- **未放行 F2**：视频侧 F1 A/B 未闭合前不实施 F2。重试/返工融合暂保留为补救措施；未 bump、未打包、未覆盖旧包。
+
+### 10.7 F1 视频补充验收（2026-12-28，OP-0049，PARTIAL / NOT COMPLETE）
+- 子任务 TASK-005-F1-VIDEO-ACCEPTANCE：只补 F1 视频链路缺失证据，未启动 F2/F3/F4/F5，未改正式默认值。
+- S-03 抽样 15/161（均匀+锚点 f26/f40）：身份 OFF 0.9048 / ON 0.6979（Δ −0.2069），15/15 ON 更低；侧脸/偏移 f26 −0.519、f40 −0.4865 掉幅最大；目检 ON 额头接缝、面部偏平，OFF 轮廓自然；连续性 OFF 漂移 0.0357/0.1392，ON 0.1198/0.4670（OFF 更稳）。
+- S-02 全帧 139/139：身份 OFF 0.1340 / ON 0.1268（Δ −0.0072）持平；双脸 39、单脸 100、无人脸 9（已登记 no_face，0 错误）；双臂人脸数零不一致、双脸框中心偏移 0px，无串脸/交换/互染指标证据；近零身份源于来源-目标不像。
+- 证据：`reports/video_quality_fix_005/02_F1/video_acceptance/`（逐帧 CSV/对照 CSV/异常/JSON/连续性报告/38 张可解码关键帧/补丁/SHA256 53 文件 0 不一致）。
+- 门禁复测：36 定向单测 OK；static_check 0 错误 39 存量警告；verify_versions 7.0.0.1 一致。
+- **未闭合**：S-03 全帧、产品链路侧脸/偏移复跑、成片视频与 AAC 完整解码播放、图片/AR/成果/重试回归、门禁准入均 NOT RUN；S-03 为抽样非全帧。**F1 不放行，F2 继续冻结。**
+
+### 10.8 F1 S-03 全帧 + 产品链路 + 成片/AAC 验收（2026-12-28，OP-0050，PARTIAL / NOT COMPLETE）
+- 子任务 TASK-HCSP-VIDEO-QUALITY-FIX-005-F1-S03-FULLFRAME：只补 F1，未启动 F2/F3/F4/F5，未改正式默认值、未 bump 版本、未打包。
+- **引擎层全帧 161/161**（离线 harness，CPU-only）：身份 OFF 0.9064 / ON 0.7074（Δ −0.199）；侧脸/偏移 31 帧 OFF 0.7967 / ON 0.4634（Δ −0.3333）；正脸 130 帧 OFF 0.9325 / ON 0.7656；f26 Δ−0.519、f40 Δ−0.4865 与 OP-0049 逐位一致可重复；连续性漂移 OFF 0.0192 / ON 0.0582，>0.10 跳变 9 vs 32；OFF Lap 10.87 偏软于 ON 13.42。
+- **产品链路双臂**（真实 `assistant.run_video` 入口；OFF 仅进程内替换函数注入，不写 settings/_data/.set/app.json）：两臂各 2 次 micro 返工；成片 157/161（尾部 4 帧在 `mux_audio -shortest` 阶段丢失，独立缺陷）；内置质评两臂均 D / retry。成片复算身份 OFF 0.4288 / ON 0.4196（仅 +0.0093，**未复现引擎层优势**）；漂移 OFF 0.0802 / ON 0.0835，>0.10 各 44 帧；f20 OFF 左颊/下颌纹理破碎、色彩边溢（退化帧，身份 0.0056，同帧 ON 干净 0.7591）。
+- **媒体验收**：imageio_ffmpeg 9.0.2 自带二进制（PATH 无 ffmpeg，用绝对路径）；视频解码 rc=0 无损坏行；三臂 AAC 解码 PCM 均 7.955s/rc=0/无错误行；**Windows 播放器人工实播 NOT RUN**（自动化无法代听，不得用探测/WAV 生成代替）。
+- 门禁复测：36 定向单测 OK；verify_versions 7.0.0.1 PASS；static_check 325 文件 0 错误 39 存量警告；verify_bundled_assets 44/44；verify_reports --strict-tests 存量 FAIL（static_check 计数 324 vs 325，历史遗留）；app.json/DEFAULTS/运行时 F1 键均 True。
+- 证据：`reports/video_quality_fix_005/02_F1/s03_fullframe_acceptance/`（分层四维判定、逐帧/对照 CSV、最差帧、关键帧 40 张、探测/解码记录、SHA256 85 项 0 不一致、EVIDENCE_INDEX）。
+- 独立缺陷（非 F1 因子，留待后续）：①成片 157/161，`_output_check` 只比时长容差未逐帧计数；②返工路径 `_rework_micro`/`_rework_segments` 未走 F1 开关，OFF 成片非纯旁路结果。
+- **判定**：F1 **PARTIAL / NOT COMPLETE**；**F2 继续冻结，不进入正式变更评审**。OFF 仅在引擎层侧脸场景有正向迹象，产品链路未证明更可靠；默认仍保持外层融合 True，不得全局关闭。
+
+
