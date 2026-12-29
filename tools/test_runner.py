@@ -115,7 +115,14 @@ ENTRIES: list[Entry] = [
                  "小 ROI 自动降级级别、形状不匹配抛 ValueError、_pyramid_plan 开关与 384px 上限、"
                  "_paste_back 多尺度真实改变像素且关闭/超限/工具不可用/适配器异常四种回退逐像素一致",
        inputs="合成基底/补丁/遮罩、帧→脸仿射、强迫回退的适配器替身",
-       expected="所有断言通过（15 用例），真实换脸 A/B 由 tools/verification/p4_pyramid_check.py 承担"),
+       expected="所有断言通过（17 用例，含出厂默认 off 断言），真实换脸 A/B 由 tools/verification/p4_pyramid_check.py 承担"),
+    _e("test_parsing_mask_cache", "tests.tools.test_parsing_mask_cache", "unittest",
+       ["unit", "pipeline"], note="dis_flow 解析遮罩跨帧复用契约（P4-B）",
+       objective="验证复用开关关闭时逐帧解析且与无缓存调用逐像素一致、开启后 3 帧复用后重解析、"
+                 "IoU 0.90 / 裁切尺寸变化 / 缺少轨迹键 / DIS 不可用 / 传播抛错五类失效、"
+                 "缓存与光流按线程隔离、关键帧光流合成的遮罩 IoU 不低于链式重采样",
+       inputs="合成裁切图与帧→脸仿射、伪造解析函数、DIS 适配器替身",
+       expected="所有断言通过（14 用例），真实 BiSeNet + 真实 DIS 证据由 tools/verification/p4_dis_flow_check.py 承担"),
     _e("test_tracking_fsm", "tests.unit.test_tracking_fsm", "unittest",
        ["unit", "pipeline"], note="实时跟踪状态机",
        objective="验证跟踪状态机 7 状态流转、身份再确认、低置信度策略、超时清理与结构化原因",
@@ -765,3 +772,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

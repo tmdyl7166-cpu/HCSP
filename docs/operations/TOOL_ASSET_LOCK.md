@@ -148,10 +148,31 @@
 | 工具 ID | `pyramid_blender`（纯 OpenCV 算法，`files=()`、`auto_install=False`、`asset_state` 无权重条目、**无授权门禁**） |
 | 许可 | `OpenCV/NumPy 现有依赖`（不额外分发第三方权重） |
 | 落位 | 无资产；运行时用 `cv2.pyrDown/pyrUp`，能力判定 `available()` |
-| 接入 | `app/core/swap.py::_paste_back` 唯一主贴回入口；判定见 `_pyramid_plan`：`pyramid_blend=auto|on|off` + ROI 上限 `pyramid_blend_max_roi=384` + `pyramid_blend_levels=4` |
+| 接入 | `app/core/swap.py::_paste_back` 唯一主贴回入口；判定见 `_pyramid_plan`：`pyramid_blend=off\|on\|auto`（**默认 off**，OP-0058）+ ROI 上限 `pyramid_blend_max_roi=384` + `pyramid_blend_levels=4` |
 | 透出 | `SwapEngine.last_swap_info["pyramid"]` = `{backend: tool|single|fallback, levels, roi, reason, ms}` |
 | 回退 | 开关 off / ROI 超限 / `available()` False / 适配器抛错 → 原单尺度羽化贴回，输出与关闭态**逐像素一致**（真实注入 RuntimeError 验证过） |
 | 真实性能 | CPU：ROI 166×166 单次 1.76 ms；ROI 285×311 单次 20.7 ms（贴回阶段总耗时由 BiSeNet 解析主导，不可作对比） |
 | 画质（真实换脸 A/B） | `seam_index` 1.69→1.65（降 0.04，低于阈值）、`color_step` 0.014→0.016、`edge_stop` 0.436→0.570、细节拉普拉斯 204.7→196.7 → **无可测量的整体改善**，不宣称画质提升 |
-| 已知限制 | 差异集中在人脸轮廓环带（>4 灰度仅 0.18% 像素）；ROI 放大到 285×311 仍无层次性改善；默认值保持 `auto`（按已批准 384 上限），是否改 `off` 待用户决策 |
+| 已知限制 | 差异集中在人脸轮廓环带（>4 灰度仅 0.18% 像素）；ROI 放大到 285×311 仍无层次性改善；默认值已按实测改为 `off`（2026-12-30 用户决定，OP-0058）；`on` 手动启用、`auto` 兼容模式均保留 |
 | 验收证据 | `tools/verification/p4_pyramid_check.py` → `reports/p4_pyramid/`（report.json 20/20 PASS、compare_single_vs_pyramid.jpg、diff_heatmap.jpg）+ `docs/operations/P4_PYRAMID_EVIDENCE.md` |
+
+
+## 11. DIS 光流遮罩传播（P4-B 落地，2026-12-30）
+
+| 项目 | 事实 |
+|---|---|
+| 工具 ID | `dis_flow`（纯 OpenCV 算法，`files=()`、`auto_install=False`、无权重、**无授权门禁**） |
+| 许可 | `OpenCV/NumPy 现有依赖`（不额外分发第三方权重） |
+| 落位 | 无资产；`app/core/tools/adapters/dis_flow.py` 新增常驻 `MaskPropagator`（DIS + 网格缓存 + 累积流合成） |
+| 接入 | `app/core/parsing_mask_cache.py` 按线程维护轨迹遮罩缓存；`swap._paste_back` 在 `use_parsing` 分支先查缓存、未命中再真实解析；`_swap_one/_swap_impl` 透传轨迹键与人脸框 |
+| 设置 | `parsing_mask_reuse=on|off`（默认 on）、`parsing_mask_reuse_frames=3`、`parsing_mask_reuse_iou=0.90` |
+| 透出 | `SwapEngine.last_swap_info["parsing_cache"]` = `{reuse, parse, dis_ms}`；逐脸 `parsing` 增加 `cache/age/iou/dis_ms` |
+| 失效条件 | 开关 off / 缺轨迹键 / 裁切尺寸变化 / 人脸框 IoU < 0.90 / 复用满 3 帧 / 帧序变化 / DIS 不可用 / 传播失败 / 异常 |
+| 尺寸映射 | 只在 `size×size` 对齐裁切上做光流（整帧 DIS 1600×900 实测 766.6 ms 不可用）；尺寸不一致返回 None 并重解析，不缩放硬套 |
+| 线程安全 | 缓存、DIS 实例、统计量全在 `threading.local`；视频线程与实时线程互不共享；视频任务/实时启动各自 `reset()` |
+| 真实性能（CPU，512 裁切） | DIS 单步 40.8–157.9 ms；BiSeNet 解析单次 240.5–763.5 ms → 3 帧复用后解析次数 −66.7%、解析累计 3135→1168 ms |
+| 遮罩保真（真实 BiSeNet 真值对照） | 最小 IoU 0.9483 / 平均 0.9663；保护面积占比偏差 0.0003（关键帧累积流合成，避免链式漂移 0.887→0.948） |
+| 画质（真实换脸 A/B） | seam 1.51→1.50、color_step 0.048→0.048、edge_stop 0.646→0.641、细节 112.2→111.2；全帧 >4 灰度占比 ≤0.017% → **画质无感**，仅宣称解析开销下降 |
+| 回退 | 关闭复用/框突移/DIS 不可用/光流抛错 四类均逐像素回到关闭态；原有 BiSeNet→启发式解析链、SAM2/GrabCut、金字塔、GFPGAN/CodeFormer 均未改动 |
+| 已知限制 | 遮罩“语义变化”（撩头发、戴/摘眼镜）在最多 3 帧内沿用旧遮罩；大角度转头 IoU 跌破门禁即回逐帧解析；本阶段不宣称整段视频更快（换脸推理占主导） |
+| 验收证据 | `tools/verification/p4_dis_flow_check.py` → `reports/p4_dis_flow/`（17/17 PASS、compare_parse_vs_reuse.jpg、mask_truth_vs_propagated.jpg、diff_heatmap.jpg）+ `docs/operations/P4_DIS_FLOW_EVIDENCE.md` |

@@ -168,6 +168,7 @@
 | `operations/RUNTIME_DATA_DIRS.md` | 运行数据目录 | 已有 |
 | `docs/operations/P4_TOOLS_AUDIT.md` | P4 四项工具（金字塔融合/光流/跟踪/3DDFA）只读审计与分阶段实施计划 | 新增 2026-12-30（只读审计，业务代码零改动） |
 | `docs/operations/P4_PYRAMID_EVIDENCE.md` | P4-A 金字塔融合接入证据（开关语义/回退/真实换脸 A/B 画质） | 新增 2026-12-30（真实链路 + 20/20 验收） |
+| `docs/operations/P4_DIS_FLOW_EVIDENCE.md` | P4-B DIS 光流解析遮罩跨帧复用证据（失效条件/线程安全/遮罩保真/四类回退） | 新增 2026-12-30（真实引擎 A/B + 17/17 验收） |
 | `operations/P2_MODNET_EVIDENCE.md` | P2 MODNet 分割接入证据 | 已有 |
 | `operations/P3_REALESRGAN_NAFNET_EVIDENCE.md` | P3 超分/降噪接入证据 | 已有 |
 | 操作记录各 Phase/Phase 记录 | 阶段修复与回归记录 | 历史，保留 |

@@ -2397,6 +2397,13 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
         sample_at.add(limit)
     seg_dir = os.path.join(_artifact_dir(out_dir, stamp), "segments")
     os.makedirs(seg_dir, exist_ok=True)
+    # P4-B：每个视频任务在所在线程内重置解析遮罩缓存，避免上一任务的轨迹/遮罩残留
+    try:
+        from app.core import parsing_mask_cache
+
+        parsing_mask_cache.reset()
+    except Exception as exc:
+        note_swallowed("app/ai/assistant.py:_process_segments:parsing_cache_reset", exc)
     seg_idx = len(state["segments"])
     size = (int(meta["width"]), int(meta["height"]))
     fps = max(1.0, float(meta["fps"]))

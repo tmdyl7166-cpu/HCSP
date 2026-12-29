@@ -4,8 +4,11 @@
 - 审计范围：`pyramid_blender`、`dis_flow`、`bytetrack`、`three_ddfa`
 - 审计性质：**只读**。本报告落盘前后未修改任何业务代码；`git status --porcelain` 为空（审计开始时与结束时均为 0 改动）
 - 结论用途：作为 P4-A / P4-B / P5 / P6 的准入依据，**任何代码改动需用户逐阶段批准**
-- 实施进度：**P4-A 已落地（2026-12-30，OP-0057）** —— 见 `docs/operations/P4_PYRAMID_EVIDENCE.md`
-  与 `reports/p4_pyramid/`（20/20 PASS，真实换脸 A/B 判定“无可测量的整体改善”）；P4-B / P5 / P6 仍未授权改代码
+- 实施进度：**P4-A 已落地（2026-12-30，OP-0057/OP-0058）** —— 见 `docs/operations/P4_PYRAMID_EVIDENCE.md`
+  与 `reports/p4_pyramid/`（21/21 PASS，真实换脸 A/B 判定“无可测量的整体改善”，默认已收紧为 off）；
+  **P4-B 已落地（2026-12-30，OP-0059）** —— 见 `docs/operations/P4_DIS_FLOW_EVIDENCE.md`
+  与 `reports/p4_dis_flow/`（17/17 PASS：真实引擎解析次数 −66.7%、遮罩真值 IoU ≥0.948、四类回退逐像素一致）；
+  P5 / P6 仍未授权改代码
 
 ---
 

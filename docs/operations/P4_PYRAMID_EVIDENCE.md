@@ -20,10 +20,10 @@
 | 文件 | 改动 | 说明 |
 |---|---|---|
 | `app/core/tools/adapters/pyramid_blender.py` | 修改 | 新增 `available()`（`cv2.pyrDown/pyrUp` 能力判定）；修正 `:45` 级别下采样条件运算符优先级并 `lv=max(1,lv)`；`selftest()` 增加“半透明遮罩必须落在 base/patch 区间内”判据（权重金字塔退化会立刻暴露） |
-| `app/core/settings.py` | 修改 | `pyramid_blend` 语义定为 `auto|on|off`（默认 `auto`）；新增 `pyramid_blend_max_roi=384`、`pyramid_blend_levels=4` |
+| `app/core/settings.py` | 修改 | `pyramid_blend` 语义定为 `off\|on\|auto`（**默认 `off`**，OP-0058 按实测决定）；新增 `pyramid_blend_max_roi=384`、`pyramid_blend_levels=4` |
 | `app/core/swap.py` | 修改 | 新增 `_pyramid_plan(rw, rh, force=None)` 判定（强制单/多尺度、开关、ROI 上限、能力缺失）；`_paste_back` 增加 `pyramid` 参数与门控段，成功后写 `stats["pyramid"]`，异常走 `note_swallowed` 回退；`_swap_one/_swap_impl/swap()` 透出 `pyramid` 字段（只增不改） |
 | `tools/selftest_perf_p0.py` | 修改（仅测试） | `_paste_back` 等价性用例显式 `pyramid=False`，继续守住“与 legacy 逐像素等价”这条既有门禁 |
-| `tests/tools/test_pyramid_blender_backend.py` | 新增 | 15 用例：清单契约、适配器语义、`_pyramid_plan` 五种门控、`_paste_back` 开关/超限/异常回退一致性 |
+| `tests/tools/test_pyramid_blender_backend.py` | 新增 | 17 用例：清单契约（含默认 off 断言）、适配器语义、`_pyramid_plan` 五种门控、`_paste_back` 开关/超限/异常回退一致性 |
 | `tools/verification/p4_pyramid_check.py` | 新增 | 一键真实验收（本报告全部数据来源） |
 | `reports/p4_pyramid/` | 新增 | `report.json`、`summary.md`、`compare_single_vs_pyramid.jpg`、`diff_heatmap.jpg`、`full_single.jpg`、`full_pyramid.jpg` |
 
@@ -62,14 +62,15 @@
 | ROI 超限（3× 放大图，ROI 489×490） | `backend="single"`、`reason="ROI 489x490 超过上限 384"` |
 | 与原实现等价 | `tools.selftest_perf_p0.test_paste_equivalence`（`pyramid=False` 固定）独立进程 FAILS 0 |
 
-## 6. 已知限制与待决策
+## 6. 默认值与已知限制（2026-12-30 用户决定：默认 off）
 
-1. **无可测画质收益**：166×166 与 285×311 两种 ROI 下，除接缝梯度比微降外，色阶差、边缘截断比、细节能量均变差。
-   当前 `pyramid_blend` 默认仍为 `auto`（按已批准的 384px 上限实现）；若以画质优先，建议把默认改为 `off`，
-   由用户决定——本阶段不擅自改默认，也不宣称提升。
-2. 小 ROI（<200px）下多尺度与单尺度差异极小（>4 灰度仅 0.18% 像素），属算法特性。
-3. `settings.set` 会写入用户设置（本验收在进程内改回 `auto`，未触碰 `Settings/app.json` 之外的文件）。
-4. 外层 `app/engines/registry.py::_blend`（视频 `blend_fusion`）本轮未改，是否接入待真实证据后单独决定。
+1. **默认已改为 `off`**（OP-0058）：`pyramid_blend` 出厂默认 `off` → 默认走原单尺度羽化贴回，画质与旧版本一致；
+   `on` 保留手动启用（仍受 384px ROI 上限约束），`auto` 保留为兼容模式（按 ROI 上限自动判定），算法与回退链全保留。
+2. **无可测画质收益**：166×166 与 285×311 两种 ROI 下，除接缝梯度比微降（0.04，低于 0.05 阈值）外，
+   色阶差、边缘截断比、细节能量均变差——这是默认改成 `off` 的直接依据。
+3. 小 ROI（<200px）下多尺度与单尺度差异极小（>4 灰度仅 0.18% 像素），属算法特性。
+4. `settings.set` 会写入 `Settings/app.json`；验收脚本按进入时的值回填，测试用 `tearDown` 还原原值。
+5. 外层 `app/engines/registry.py::_blend`（视频 `blend_fusion`）本轮未改，是否接入待真实证据后单独决定。
 
 ## 7. 复现命令
 
@@ -81,3 +82,4 @@
 # 既有等价门禁（回归套件条目）
 .\.venv-build\Scripts\python.exe -c "import numpy as np, tools.selftest_perf_p0 as m; m.FAILS.clear(); m.test_paste_equivalence(np.random.default_rng(2024)); print(m.FAILS)"
 ```
+

@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 from app.core import quality_assessment as qa                        # noqa: E402
 from app.core.media import imread_unicode                           # noqa: E402
-from app.core.settings import settings                              # noqa: E402
+from app.core.settings import DEFAULTS, settings                    # noqa: E402
 from app.core.swap import _pyramid_plan                            # noqa: E402
 from app.core.tools.adapters import pyramid_blender                 # noqa: E402
 from app.core.tools.tool_manifest import get as get_tool            # noqa: E402
@@ -93,12 +93,15 @@ def main() -> int:
     report: dict = {"tool": "pyramid_blender", "phase": "P4-A",
                     "generated": time.strftime("%Y-%m-%d %H:%M:%S")}
     spec = get_tool("pyramid_blender")
-    orig_mode = settings.get("pyramid_blend", "auto")
+    orig_mode = settings.get("pyramid_blend", "off")
     orig_cap = settings.get("pyramid_blend_max_roi", 384)
     orig_levels = settings.get("pyramid_blend_levels", 4)
     report["settings"] = {"pyramid_blend": orig_mode, "max_roi": orig_cap, "levels": orig_levels}
     show("spec_pure_algorithm", len(spec.files) == 0 and not spec.auto_install,
          f"files={len(spec.files)} auto_install={spec.auto_install} license={spec.license_id}")
+    show("default_off", DEFAULTS["pyramid_blend"] == "off",
+         f"出厂默认 pyramid_blend={DEFAULTS['pyramid_blend']}（实测无可测改善后的决定），"
+         f"运行态当前={orig_mode}")
 
     # 1. 适配器
     ok, msg = pyramid_blender.selftest()
@@ -106,7 +109,8 @@ def main() -> int:
     show("adapter_available", pyramid_blender.available(),
          "OpenCV pyrDown/pyrUp 可用（纯算法工具，无需权重）")
 
-    # 2. 判定表
+    # 2. 判定表（默认值已改为 off，这里显式切到 auto 验证兼容模式）
+    settings.set("pyramid_blend", "auto")
     plan_auto = _pyramid_plan(122, 164)
     plan_cap = _pyramid_plan(600, 420)
     settings.set("pyramid_blend", "off")
@@ -313,5 +317,6 @@ def finish(report: dict, orig_mode: str) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
 

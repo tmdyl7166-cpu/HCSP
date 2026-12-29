@@ -479,6 +479,13 @@ class LiveSwapper(QThread):
             TrackingConfig.from_settings(), matcher=self._identity_matcher)
         self._track_refs.clear()
         self._fuser.reset()
+        # P4-B：实时线程启动时清空解析遮罩缓存（线程内状态，避免上次预览残留）
+        try:
+            from . import parsing_mask_cache
+
+            parsing_mask_cache.reset()
+        except Exception as exc:
+            note_swallowed("app/core/realtime.py:run:parsing_cache_reset", exc)
         # 重新开始预览：清掉上一次遗留的重新检测状态
         self._redetect_state = RedetectState.IDLE
         self._redetect_attempt_count = 0

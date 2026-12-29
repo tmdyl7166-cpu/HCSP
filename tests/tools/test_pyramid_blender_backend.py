@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 
 from app.core import swap as swap_mod
-from app.core.settings import settings
+from app.core.settings import DEFAULTS, settings
 from app.core.tools.adapters import pyramid_blender
 from app.core.tools.tool_manifest import get as get_tool
 
@@ -76,8 +76,17 @@ class TestAdapter(unittest.TestCase):
 
 
 class TestPyramidPlan(unittest.TestCase):
+    def setUp(self) -> None:
+        self._orig = settings.get("pyramid_blend", "off")
+
     def tearDown(self) -> None:
-        settings.set("pyramid_blend", "auto")
+        settings.set("pyramid_blend", self._orig)
+
+    def test_default_is_off(self) -> None:
+        """P4-A 实测无可测改善 → 出厂默认必须是单尺度（off）。"""
+        self.assertEqual(DEFAULTS["pyramid_blend"], "off")
+        self.assertEqual(DEFAULTS["pyramid_blend_max_roi"], 384)
+        self.assertEqual(DEFAULTS["pyramid_blend_levels"], 4)
 
     def test_force_off_always_single(self) -> None:
         self.assertEqual(swap_mod._pyramid_plan(120, 140, force=False)[:2], (False, 1))
@@ -86,18 +95,25 @@ class TestPyramidPlan(unittest.TestCase):
         settings.set("pyramid_blend", "off")
         self.assertFalse(swap_mod._pyramid_plan(120, 140)[0])
 
+    def test_setting_on_under_cap_enables(self) -> None:
+        settings.set("pyramid_blend", "on")
+        use, levels, _ = swap_mod._pyramid_plan(120, 140)
+        self.assertTrue(use, "on + ROI≤384 应启用多尺度")
+        self.assertGreaterEqual(levels, 2)
+
+    def test_setting_auto_under_cap_enables(self) -> None:
+        settings.set("pyramid_blend", "auto")
+        self.assertTrue(swap_mod._pyramid_plan(120, 140)[0], "auto 兼容模式按 ROI 上限判定")
+
     def test_roi_over_cap_falls_back(self) -> None:
+        settings.set("pyramid_blend", "on")
         use, levels, reason = swap_mod._pyramid_plan(900, 520)
         self.assertFalse(use)
         self.assertEqual(levels, 1)
         self.assertIn("超过上限", reason)
 
-    def test_roi_under_cap_enables_levels(self) -> None:
-        use, levels, _ = swap_mod._pyramid_plan(120, 140)
-        self.assertTrue(use, "auto + ROI≤384 应启用多尺度")
-        self.assertGreaterEqual(levels, 2)
-
     def test_unavailable_tool_falls_back(self) -> None:
+        settings.set("pyramid_blend", "on")
         original = pyramid_blender.available
         pyramid_blender.available = lambda: False
         try:
@@ -133,13 +149,19 @@ class TestPasteBackGate(unittest.TestCase):
         mat = cv2.getAffineTransform(
             np.float32([[x, y], [x + w, y], [x, y + h]]),
             np.float32([[0, 0], [size, 0], [0, size]]))
-        s_auto, s_off = {}, {}
-        auto = swap_mod._paste_back(base, patch, mat, size, 0.22, color=False, stats=s_auto)
+        s_on, s_off = {}, {}
+        original = settings.get("pyramid_blend", "off")
+        settings.set("pyramid_blend", "on")     # 显式开，验证超限后自动退化（不依赖出厂默认）
+        try:
+            on_path = swap_mod._paste_back(base, patch, mat, size, 0.22, color=False,
+                                           stats=s_on)
+        finally:
+            settings.set("pyramid_blend", original)
         off = swap_mod._paste_back(base, patch, mat, size, 0.22, color=False,
                                    stats=s_off, pyramid=False)
-        self.assertEqual(s_auto["pyramid"]["backend"], "single")
-        self.assertIn("超过上限", s_auto["pyramid"]["reason"])
-        self.assertTrue(np.array_equal(auto, off))
+        self.assertEqual(s_on["pyramid"]["backend"], "single")
+        self.assertIn("超过上限", s_on["pyramid"]["reason"])
+        self.assertTrue(np.array_equal(on_path, off))
 
     def test_adapter_error_falls_back_without_changing_result(self) -> None:
         base, patch, mat, size = _paste_fixture()

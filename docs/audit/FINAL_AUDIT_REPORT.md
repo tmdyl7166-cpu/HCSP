@@ -14,15 +14,15 @@
 ## 0. 报告事实（机器校验，禁止手抄）
 
 <!-- REPORT_FACTS_BEGIN -->
-- static_check_files: 367
+- static_check_files: 370
 - static_check_errors: 0
 - static_check_warnings: 42
-- test_items: 56
-- test_passed: 49
+- test_items: 57
+- test_passed: 50
 - test_failed: 0
 - test_error: 0
 - test_not_run: 7
-- test_cases: 586
+- test_cases: 602
 <!-- REPORT_FACTS_END -->
 
 > 以上数字由 `python -m tools.verify_reports` 与 `reports/static_check.json`、
@@ -354,4 +354,6 @@ UI 未暴露暂停/恢复/优先级；新配置项无界面控件；`planner` �
 2. 真实模型（YuNet/ArcFace/Inswapper/GFPGAN）加载与推理、本地 FLUX/Wan 生成未在本环境执行；报告中对应测试为“未执行”，不记为通过。
 3. 默认工作台执行器只能在引擎启动前响应取消；`assistant.run_image/run_video` 尚无帧级取消入口，已在代码注释与文档中如实说明。
 4. 37 项未执行测试保持未执行状态，需在具备模型/摄像头/Windows/外部 API 的验收环境单独执行并记录证据。
+
+
 

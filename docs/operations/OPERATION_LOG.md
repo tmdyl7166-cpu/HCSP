@@ -1263,3 +1263,59 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: `git checkout -- app/core/swap.py app/core/settings.py app/core/tools/adapters/pyramid_blender.py tools/selftest_perf_p0.py tools/test_runner.py docs/README.md docs/api/前后端接口文档.md docs/audit/FINAL_AUDIT_REPORT.md docs/operations/TOOL_ASSET_LOCK.md docs/operations/OPERATION_LOG.md`；删除 `tests/tools/test_pyramid_blender_backend.py`、`tools/verification/p4_pyramid_check.py`、`docs/operations/P4_PYRAMID_EVIDENCE.md`、`reports/p4_pyramid/`；无模型资产与数据库改动
 - 状态: DONE（P4-A 已接入并有真实证据）｜未授权：P4-B（dis_flow）、P5（bytetrack）、P6（three_ddfa）代码改动；外层 `registry._blend` 未动
 - 执行者: ai
+
+## OP-0058 · 2026-12-30 · config+test+docs · P4-A 默认策略收紧（pyramid_blend 默认 off，保留 on/auto 与全部算法）
+
+- 目标: 按用户验收结论（P4-A 通过，但默认不建议开启：seam 改善未达 0.05 阈值、edge_stop 0.436→0.570 恶化、细节 204.7→196.7 下降）把 `pyramid_blend` 出厂默认改为 `off`；保留 `on` 手动启用与 `auto` 兼容模式，不删除金字塔算法与回退链。
+- 变更（路径｜新增·修改·删除｜说明）:
+  - `app/core/settings.py`｜修改｜`DEFAULTS["pyramid_blend"]` 由 `auto` 改为 `off`（注释写明依据）；`pyramid_blend_max_roi=384`、`pyramid_blend_levels=4` 不变
+  - `tests/tools/test_pyramid_blender_backend.py`｜修改｜新增 `test_default_is_off`（断言 DEFAULTS 三键）；`_pyramid_plan` 用例改为显式 `on`/`auto`/`off` 三态并 `tearDown` 还原本进程进入时的设置值（17 用例）
+  - `tools/verification/p4_pyramid_check.py`｜修改｜新增 `default_off` 检查；判定表在 `auto` 态下取样本；`orig_mode` 缺省值改 `off`（验收结束回填进入时的真实值）
+  - `tools/test_runner.py`｜修改｜登记期望同步为 17 用例
+  - `Settings/app.json`（用户运行数据）｜修改｜`pyramid_blend` 由验收遗留的 `auto` 回填为 `off`，与新默认一致
+  - `docs/operations/P4_PYRAMID_EVIDENCE.md`｜修改｜§2/§6 改为“默认 off + 依据 + 保留 on/auto”，用例数 17
+  - `docs/operations/TOOL_ASSET_LOCK.md`｜修改｜§10 接入/已知限制同步默认 off
+  - `docs/api/前后端接口文档.md`｜修改｜配置键默认值 `off`
+  - `reports/p4_pyramid/`｜重跑｜按新默认态重新生成（report.json/summary.md 与对比图）
+- 验证（命令｜结果｜摘要）:
+  - `python -m unittest tests.tools.test_pyramid_blender_backend`｜PASS｜17/17
+  - `python tools/verification/p4_pyramid_check.py`｜PASS｜21/21（新增 `default_off` 检查；真实换脸 off/on、2× ROI、不可用、异常、3× 超限 + legacy 等价 FAILS 0）
+  - `python -m tools.test_runner --suite unit`｜PASS｜56 项 / 通过 49 / 失败 0 / 错误 0 / 未执行 7 / 588 用例
+  - `python -m tools.quality_gates.static_check`｜PASS｜367 文件 · 错误 0 · 警告 42
+  - `python -m tools.quality_gates.verify_tool_contracts`（dev）｜PASS｜48/48 · 警告 1（dist 不存在）
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块同步为 367/56/49/588 后吻合
+- 回滚: `git checkout -- app/core/settings.py tests/tools/test_pyramid_blender_backend.py tools/verification/p4_pyramid_check.py tools/test_runner.py docs/operations/P4_PYRAMID_EVIDENCE.md docs/operations/TOOL_ASSET_LOCK.md docs/api/前后端接口文档.md`；`Settings/app.json` 手动改回 `"pyramid_blend": "auto"`；代码与算法未删除，仅默认值变化
+- 状态: DONE（默认 off 已生效；on/auto 与回退链保留；P4-B/P5/P6 仍未授权）
+- 执行者: ai
+
+
+## OP-0059 · 2026-12-30 · feat · P4-B dis_flow 解析遮罩跨帧复用接入
+- 目标: 把 dis_flow（OpenCV DIS）接入真实换脸链路，服务唯一真实收益场景——“人脸解析遮罩跨帧传播”：关键帧真实 BiSeNet 解析，其后按 DIS 光流复用遮罩，减少解析次数且画质无恶化；尺寸映射、失效条件、线程安全显式化，四类回退逐像素保持旧行为。
+- 变更:
+  - `app/core/tools/adapters/dis_flow.py`｜修改｜新增 `MaskPropagator`（常驻 DIS + 网格缓存 + `propagate`/`propagate_float`/`flow`/`compose_flow`/`warp_float_by`），尺寸不一致返回 None
+  - `app/core/parsing_mask_cache.py`｜新增｜按线程的轨迹遮罩缓存（关键帧真值 + 累积流 + 上一次灰度/框/帧令牌，`lookup/store/reset/stats`，12 条上限）
+  - `app/core/swap.py`｜修改｜`_paste_back` 增加 `parse_track/parse_box`：先查缓存→未命中真实解析→入缓存；复用遮罩沿用 0.55/0.002 保护面积规则；`_swap_one(..., track_key, box)` 透传；`_swap_impl` 汇总 `profile["parsing_cache"]`；`last_swap_info["parsing_cache"]` 透出
+  - `app/core/settings.py`｜修改｜新增 `parsing_mask_reuse="on"`、`parsing_mask_reuse_frames=3`、`parsing_mask_reuse_iou=0.90`
+  - `app/ai/assistant.py`｜修改｜`_process_segments` 起始按线程 `parsing_mask_cache.reset()`
+  - `app/core/realtime.py`｜修改｜`run()` 启动时重置缓存（与状态机重建同处）
+  - `tests/tools/test_parsing_mask_cache.py`｜新增｜14 用例（开关一致、3 帧复用、五类失效、线程隔离、关键帧合成不劣于链式）
+  - `tools/verification/p4_dis_flow_check.py`｜新增｜17 项真实验收（真实引擎 A/B、真实遮罩保真、四类回退、视觉证据）
+  - `tools/test_runner.py`｜修改｜登记 `test_parsing_mask_cache`（unit + pipeline）
+  - `docs/operations/P4_DIS_FLOW_EVIDENCE.md`｜新增｜P4-B 证据报告
+  - `docs/operations/P4_TOOLS_AUDIT.md`｜修改｜进度行补 P4-B 已落地
+  - `docs/operations/TOOL_ASSET_LOCK.md`｜修改｜新增 §11 dis_flow 台账
+  - `docs/api/前后端接口文档.md`｜修改｜`last_swap_info.parsing_cache`、`_paste_back`/`_swap_one` 新参数、三个配置键
+  - `docs/README.md`｜修改｜运维索引新增 P4-B 证据行
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块同步为 370/57/50/602
+  - `docs/operations/OPERATION_LOG.md`｜修改｜本记录
+- 验证:
+  - `python tools/verification/p4_dis_flow_check.py`｜PASS｜17/17（真实 `SwapEngine.swap` 6 帧：解析 6→2 次、复用 4 次、解析累计 3135.2→1168.3 ms、DIS 538.0 ms；遮罩真值 IoU 最小 0.9483/平均 0.9663、保护面积偏差 0.0003；seam 1.51→1.50、color_step 0.048→0.048、edge_stop 0.646→0.641、细节 112.2→111.2；全帧 >4 灰度占比 ≤0.017%；关闭复用/框突移/DIS 不可用/光流抛错 四类回退逐像素一致）
+  - `python -m unittest tests.tools.test_parsing_mask_cache`｜PASS｜14/14
+  - `python -m tools.test_runner --suite unit`｜PASS｜57 项 / 通过 50 / 失败 0 / 错误 0 / 未执行 7 / 602 用例
+  - `python -m tools.quality_gates.static_check`｜PASS｜370 文件 · 错误 0 · 警告 42
+  - `python -m tools.quality_gates.verify_tool_contracts`（dev）｜PASS｜48/48 · 警告 1（dist 不存在）
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜7.0.0.2 一致
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块与 370/57/50/602 吻合
+- 回滚: `git checkout -- app/core/swap.py app/core/settings.py app/ai/assistant.py app/core/realtime.py tools/test_runner.py`；删除 `app/core/parsing_mask_cache.py`、`tests/tools/test_parsing_mask_cache.py`、`tools/verification/p4_dis_flow_check.py`；`Settings/app.json` 的 `parsing_mask_reuse` 改回 `off`（或删除该键走默认）；原有 BiSeNet→启发式解析链未改，且 `parse_track=None` 调用点行为与 P4-B 之前一致。
+- 状态: DONE（真实引擎 A/B 与四类回退均通过；P5/P6 仍未授权）
+- 执行者: Doubao / MainAgent（用户批准 P4-B 后执行）

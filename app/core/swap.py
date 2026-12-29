@@ -28,7 +28,7 @@ from time import perf_counter
 import numpy as np
 
 from . import (face_parsing, illumination_match, landmarker, models, model_specs,
-               occlusion, restore_models, scheduler, swap_models)
+               occlusion, parsing_mask_cache, restore_models, scheduler, swap_models)
 from .model_manager import _ensure_ort, manager as model_manager
 from .paths import MODELS_DIR
 from .performance_monitor import FrameMetric, ProcessingMode, monitor as perf_monitor
@@ -778,6 +778,7 @@ class SwapEngine:
                 "landmarker": str(profile.get("landmarker", "")),
                 "pose": dict(profile.get("pose") or {}),
                 "parsing": dict(profile.get("parsing") or {}),
+                "parsing_cache": dict(profile.get("parsing_cache") or {}),
                 "pyramid": dict(profile.get("pyramid") or {}),
                 "illumination": dict(profile.get("illumination") or {}),
                 "stage_ms": {k: round(float(profile.get(k, 0.0)), 2) for k in
@@ -819,7 +820,8 @@ class SwapEngine:
                    "restore_skipped": 0, "restore_failed": 0,
                    "restore_details": [],
                    "occlusion_skipped": 0, "landmarker": "", "pose": {},
-                   "parsing": {}, "illumination": {}, "pyramid": {}}
+                   "parsing": {}, "illumination": {}, "pyramid": {},
+                   "parsing_cache": {"reuse": 0, "parse": 0, "dis_ms": 0.0}}
         self._last_profile = profile
         self._last_restore_error = ""
         self._restore_strength = max(0.0, min(1.0, float(restore_strength or 0.0)))
@@ -887,11 +889,13 @@ class SwapEngine:
                 res = self._swap_one(out, f.landmark, source, spec, boost, color, feather,
                                      face_ratio=face_ratio, face_parsing=parsing_on,
                                      illumination_strength=illumination_strength,
-                                     in_place=True)
+                                     in_place=True,
+                                     track_key=getattr(f, "track_id", None), box=f.box)
             except TypeError as exc:
                 # 兼容旧替身/旧调用点：只接受旧参数签名时退回旧调用方式
                 if ("face_parsing" in str(exc) or "illumination_strength" in str(exc)
-                        or "in_place" in str(exc)):
+                        or "in_place" in str(exc) or "track_key" in str(exc)
+                        or "box" in str(exc)):
                     res = self._swap_one(out, f.landmark, source, spec, boost, color,
                                          feather, face_ratio=face_ratio)
                 else:
@@ -908,6 +912,12 @@ class SwapEngine:
                 profile["illumination"] = dict(times["illumination"])
             if times.get("pyramid"):
                 profile["pyramid"] = dict(times["pyramid"])
+            pcache = times.get("parsing") or {}
+            if pcache.get("cache") in ("hit_propagated", "hit_same_frame"):
+                profile["parsing_cache"]["reuse"] += 1
+                profile["parsing_cache"]["dis_ms"] += float(pcache.get("dis_ms") or 0.0)
+            elif parsing_on:
+                profile["parsing_cache"]["parse"] += 1
             # 身份一致性校验：换脸后再次提取该人脸 embedding，与来源对比
             guard_on = self._identity_guard_enabled if identity_guard is None else (
                 self._identity_guard_enabled and bool(identity_guard))
@@ -1052,7 +1062,8 @@ class SwapEngine:
     def _swap_one(self, frame, lm, source, spec, boost, color, feather,
                   face_ratio: float | None = None, face_parsing: bool = False,
                   illumination_strength: float | None = None,
-                  in_place: bool = False):
+                  in_place: bool = False,
+                  track_key: int | None = None, box=None):
         """单张脸：对齐到 ``boost`` → 按模型原生尺寸分块推理 → 拼回 → 羽化贴回。
 
         v6.1+ 关键修复：``parse_source=crop`` 传换脸前的**原目标裁切图**给
@@ -1081,6 +1092,7 @@ class SwapEngine:
         blended = _paste_back(frame, merged, mat, boost, feather, color=color,
                               face_ratio=face_ratio, use_parsing=bool(face_parsing),
                               parse_landmarks=template_pts, parse_source=crop,
+                              parse_track=track_key, parse_box=box,
                               stats=stats,
                               color_strength=illumination_strength,
                               use_lab=True, in_place=in_place,
@@ -1376,6 +1388,8 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
                 face_ratio: float | None = None,
                 use_parsing: bool = False, parse_landmarks=None,
                 parse_source: np.ndarray | None = None,
+                parse_track: int | None = None,
+                parse_box=None,
                 stats: dict | None = None,
                 color_strength: float | None = None,
                 use_lab: bool = False,
@@ -1410,8 +1424,46 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
         t0 = perf_counter()
         try:
             src_for_parse = parse_source if parse_source is not None else face
-            prot, pinfo = face_parsing.protected_mask(
-                src_for_parse, parse_landmarks, base_mask=base_mask)
+            # P4-B：先尝试“上一条解析结果 + DIS 光流传播”；未命中再走真实解析
+            prot, pinfo = None, {}
+            try:
+                prot, cinfo = parsing_mask_cache.lookup(
+                    parse_track, src_for_parse, parse_box, frame)
+            except Exception as exc:
+                prot, cinfo = None, {"cache": "miss",
+                                     "reason": f"缓存异常：{type(exc).__name__}"}
+                note_swallowed("app/core/swap.py:_paste_back:parsing_cache", exc)
+            if prot is not None:
+                pinfo = dict(cinfo)
+                if base_mask is not None:
+                    total = float(np.asarray(base_mask, np.float32).sum())
+                    occupied = (float((np.asarray(base_mask, np.float32)
+                                       * np.clip(prot, 0.0, 1.0)).sum() / total)
+                                if total > 1.0 else 0.0)
+                    if occupied > 0.55:
+                        prot = np.zeros(prot.shape[:2], np.float32)
+                        pinfo.update(skipped=True, protected_ratio=round(occupied, 4),
+                                     reason="复用遮罩保护面积过高，放弃保护避免整脸不融合")
+                    elif occupied < 0.002:
+                        prot = np.zeros(prot.shape[:2], np.float32)
+                        pinfo.update(skipped=True, protected_ratio=round(occupied, 4),
+                                     reason="复用遮罩保护面积过小，按无保护处理")
+                    else:
+                        pinfo.update(skipped=False, protected_ratio=round(occupied, 4))
+            else:
+                prot, pinfo = face_parsing.protected_mask(
+                    src_for_parse, parse_landmarks, base_mask=base_mask)
+                pinfo = dict(pinfo)
+                pinfo["cache"] = cinfo.get("cache", "miss")
+                if cinfo.get("reason"):
+                    pinfo["cache_reason"] = cinfo["reason"]
+                if parse_track is not None and not pinfo.get("skipped"):
+                    try:
+                        parsing_mask_cache.store(
+                            parse_track, src_for_parse, prot, parse_box, frame,
+                            backend=str(pinfo.get("backend", "")))
+                    except Exception as exc:
+                        note_swallowed("app/core/swap.py:_paste_back:parsing_store", exc)
             if float(pinfo.get("protected_ratio") or 0.0) > 0.0 \
                     and not pinfo.get("skipped"):
                 mask = np.clip(base_mask * (1.0 - prot), 0.0, 1.0)

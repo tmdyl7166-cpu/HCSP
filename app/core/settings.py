@@ -179,7 +179,9 @@ DEFAULTS: dict[str, Any] = {
     "tools_nafnet_enabled": True,                 # 去噪
     "tools_three_ddfa_enabled": True,             # 三维几何
     "tools_mediapipe_enabled": True,              # 478 点关键点（Sidecar）
-    "pyramid_blend": "auto",                      # auto | on | off（Laplacian 多尺度融合；auto/on 受 ROI 上限约束）
+    # P4-A 实测（真实换脸 A/B）无可测画质改善且 edge_stop/细节变差 → 默认关闭；
+    # on = 手动启用（仍受 ROI 上限约束），auto = 兼容模式（按 ROI 上限自动判定），off = 原单尺度
+    "pyramid_blend": "off",                       # off | on | auto（Laplacian 多尺度融合）
     "pyramid_blend_max_roi": 384,                 # 贴回 ROI 短边上限（超过则走原单尺度融合）
     "pyramid_blend_levels": 4,                    # 金字塔层数（1 等价单层重建）
     "dis_flow_enabled": True,                     # 视频光流传播
@@ -250,6 +252,10 @@ DEFAULTS: dict[str, Any] = {
     "face_parsing_backend": "auto",            # auto=优先 BiSeNet，缺失时启发式；heuristic=强制启发式
     "swap_face_parsing": True,                  # 换脸贴回时使用人脸解析遮罩保护头发/眼镜区域
     "swap_face_parsing_realtime": False,        # 实时模式是否启用解析遮罩（默认关闭保帧率）
+    # P4-B：解析遮罩跨帧复用（DIS 光流传播）。off=每帧重新解析（与 P4-B 之前逐像素一致）
+    "parsing_mask_reuse": "on",                 # off|on；on=关键帧解析 + 后续帧用 DIS 光流传播
+    "parsing_mask_reuse_frames": 3,             # 关键帧后最多连续复用的帧数（每 interval+1 帧重新解析）
+    "parsing_mask_reuse_iou": 0.90,             # 复用所需的人脸框 IoU 下限，低于即重新解析
     "illumination_match_enabled": True,         # 换脸融合时使用 LAB 颜色与光照匹配
     "illumination_match_strength": 1.0,         # 光照匹配强度 0~1
     "illumination_shadow_aware": True,          # 阴影区分区亮度协调
