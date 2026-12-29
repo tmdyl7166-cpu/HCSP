@@ -959,3 +959,48 @@
 - 状态: **IMPLEMENTED**（仅文档落盘）；计划内所有优化项与清理项 = PLANNED / NOT_RUN。
 - 编号来源: 本地最大 OP-0047（0046、0032 存在重复），origin/main 已有 OP-0048/0049，为不与远端编号冲突顺延取 OP-0050；本记录物理位置在历史合并冲突标记（967 行 `>>>>>>> Stashed changes`）之后，待计划内 X2 清理时一并归位。
 - 执行者: ai
+
+## OP-0048 · 2026-12-29 · docs · HCSP v8.0 第一阶段：全项目文档体系与目录结构重构基线
+
+- 目标: 完成 HCSP v8.0 第一阶段文档与架构基线，统一产品定位为"开箱即用、自动化运行、由 AI 辅助调度的本地智能合成工作站"，明确管理端/用户端/共享引擎边界、基础能力 vs 增强 AI 区别、七大系统职责与接口契约、目标目录结构与迁移映射、部署与验收规范；不修改业务代码、模型和用户数据。
+- 变更:
+  - `README.md`｜修改｜重写为根目录权威入口，纳入 v8.0 产品定位、三个层次、六个入口、基础 vs 增强 AI、部署与阅读顺序；补充 `v7.0.0.2` 显式标记以通过版本门禁
+  - `PRODUCT_OVERVIEW.md`｜新增｜产品最终目标说明书（需求权威来源），含用户流程、六入口、管理端、基础/增强 AI、AR 与 AI 生成共享底座、自动合成与返工流程、质量标准、五条产品原则
+  - `SYSTEM_ARCHITECTURE.md`｜新增｜全局系统架构，七大系统职责、系统边界与隔离、数据流、接口契约、与旧 12 层架构映射
+  - `docs/architecture/DIRECTORY_STRUCTURE.md`｜新增｜目标目录树、设计原则、现有→目标映射表、不允许迁移的用户资源目录、打包收集隔离规则
+  - `docs/architecture/DOCUMENT_INVENTORY.md`｜新增｜全仓文档盘点表（根目录 + docs/ 核心规范 + 子目录专题）
+  - `docs/architecture/DOCUMENT_CONFLICTS.md`｜新增｜文档冲突清单（产品定位、版本口径、用户/管理边界、基础 vs 增强 AI、AI 判断 vs 真实合成、授权方式、已完成 vs 只有接口、抽帧 vs 全帧）
+  - `docs/README.md`｜修改｜重构为按新子目录体系（product/architecture/ai/engines/models/runtime/quality/admin/deployment/testing/operations/archive/）的索引，登记现有与待建立文档，增补 50 KB 单文件与禁止空文档约定
+  - `docs/deployment/DEPLOYMENT_GUIDE.md`｜新增｜部署与验收规范：Windows 开发环境流程、用户安装版流程、首次启动初始化 9 步、模型管理、用户版构建与发布验证、验收标准
+  - `docs/deployment/FIRST_START_INITIALIZATION.md`｜新增｜首次启动自动初始化流程、两层资源边界、基础能力 vs 增强 AI、失败处理、离线部署、磁盘空间、模型校验、升级数据保护
+  - `docs/deployment/USER_INSTALLATION.md`｜新增｜面向最终用户的安装与首次使用说明、数据目录与升级保留
+  - `docs/development/DEVELOPMENT_SETUP.md`｜新增｜开发环境搭建、常用命令、目录与数据、发布流程（迁移自 START_HERE_CN.md）
+  - `docs/operations/OPERATION_LOG.md`｜修改｜追加本条 OP-0048
+- 验证:
+  - `git status --short`：仅 README.md 修改，新增 PRODUCT_OVERVIEW.md、SYSTEM_ARCHITECTURE.md 及 docs/ 下 8 份新文档；无业务代码、模型、用户数据目录被修改
+  - `python -m tools.quality_gates.verify_versions`｜PASS rc=0｜`APP_VERSION=7.0.0.2 → 7.0.0.2 / v7.0.0.2`
+  - 关键引用路径逐一核对：`app/core/paths.py`、`packaging/build_release.py`、`setup.bat`、`run.bat`、`run_console.bat`、`run_tests.bat`、`requirements.txt`、`tools/test_runner.py`、`tools/quality_gates/*` 均真实存在
+- 回滚: 删除新增文档（PRODUCT_OVERVIEW.md、SYSTEM_ARCHITECTURE.md、docs/architecture/、docs/deployment/、docs/development/ 下 8 份新文件），还原 README.md 与 docs/README.md 至修改前版本；无业务代码/模型/用户数据改动，回滚风险极低
+- 文档同步: 根 README / PRODUCT_OVERVIEW / SYSTEM_ARCHITECTURE / docs/README 互相链接；OPERATION_LOG.md 追加本条；PROJECT_EXECUTION_TRACKER.md 台账口径待后续与 v8.0 七大系统对齐（本阶段不改动业务台账）
+- 状态: **DOCUMENTATION_BASELINE_COMPLETE / READY_FOR_ARCHITECTURE_IMPLEMENTATION**（仅文档与架构基线完成，不代表产品功能已完成，亦不代表正式安装包已通过真实设备验收）
+- 编号来源: 上一条为 OP-0047。
+- 执行者: ai
+
+## OP-0049 · 2026-12-29 · docs+fix · 修复 tracker 404 路径、建立 shared/contracts 统一数据契约、修复预存在合并冲突
+
+- 目标: 消除 PRODUCT_OVERVIEW.md / SYSTEM_ARCHITECTURE.md 引用的 `docs/operations/PROJECT_EXECUTION_TRACKER.md` 404；建立 `shared/contracts/` 统一数据契约作为 v8.0 统一内核基础；修复提交仓库中预存在的、阻断静态检查门禁的合并冲突标记（assistant.py/settings.py）。
+- 变更:
+  - `PROJECT_EXECUTION_TRACKER.md`｜迁移｜`git mv` 根目录台账 → `docs/operations/PROJECT_EXECUTION_TRACKER.md`，不新建重复台账，内容不变；现有引用（PRODUCT_OVERVIEW.md/SYSTEM_ARCHITECTURE.md/README.md/docs/README.md）现均可达。
+  - `shared/__init__.py`｜新增｜跨端共享契约包入口，仅放数据结构与协议，不放私钥/管理员账户。
+  - `shared/contracts/__init__.py`｜新增｜DeviceCapability/ModelCapability/ToolDefinition/TaskRequest/ExecutionPlan/ToolExecutionResult/QualityReport/TaskResult/TaskEvent/InitReport 及枚举（TaskStatus/ToolStatus/QualityVerdict/InitState/TaskType），带 schema 版本、to_dict/from_dict 圆 trip。
+  - `app/ai/assistant.py`｜修改｜移除 3 处 `<<<<<<< / ======= / >>>>>>>` 合并冲突标记，保留传入侧 `_outer_blend_enabled()` 等 F1 代码，使文件重新可编译/导入。
+  - `app/core/settings.py`｜修改｜移除 1 处合并冲突标记，保留 F1/F2/F3 设置项（redundant_outer_blend_enabled/illumination_*/restore_*/quality_*）。
+- 验证:
+  - `python -m tools.quality_gates.verify_versions` → PASS（7.0.0.2 → 7.0.0.2 / v7.0.0.2）。
+  - `python -m tools.quality_gates.static_check` → 扫描 329 文件，错误 0，警告 41（预存在的 except:pass  swallow，非错误）。
+  - `python -m tools.quality_gates.verify_reports` → 报告一致。
+  - `python -c "from shared.contracts import ..."` → 契约导入、to_dict/from_dict 圆 trip 正常。
+  - `python -m py_compile app/ai/assistant.py app/core/settings.py` → 均通过（ImportError 仅因本机缺 libGL，与 OP-0033/0036 一致，非代码问题）。
+- 回滚: `git checkout -- app/ai/assistant.py app/core/settings.py`；`git mv docs/operations/PROJECT_EXECUTION_TRACKER.md PROJECT_EXECUTION_TRACKER.md` 迁回根目录；删除 `shared/` 目录。
+- 状态: DONE（三门禁 PASS，契约可用，tracker 404 已消除）。
+- 执行者: ai
