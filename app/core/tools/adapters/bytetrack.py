@@ -9,6 +9,17 @@ import numpy as np
 _TOL = 1e-6
 
 
+def available() -> bool:
+    """能力探测：NumPy + ``cv2.KalmanFilter`` 可用即可运行（无外部权重）。"""
+    try:
+        import cv2
+        import numpy as np
+
+        return hasattr(cv2, "KalmanFilter") and np.__version__ != ""
+    except Exception:
+        return False
+
+
 def _iou(a: np.ndarray, b: np.ndarray) -> float:
     x1, y1 = max(a[0], b[0]), max(a[1], b[1])
     x2, y2 = min(a[2], b[2]), min(a[3], b[3])
@@ -160,7 +171,7 @@ class ByteTracker:
 
 
 def selftest() -> tuple[bool, str]:
-    """合成两路直线运动目标，验证 ID 稳定且不互换。"""
+    """合成序列验证：① 双目标 ID 稳定；② 遮挡 2 帧后重现保持同 ID；③ 超过 buffer 才换号。"""
     tracker = ByteTracker(high_thresh=0.4, low_thresh=0.05, match_iou=0.2)
     ids_motion = []
     try:
@@ -178,4 +189,34 @@ def selftest() -> tuple[bool, str]:
         return False, "首帧 ID 重复"
     if any(ids != first for ids in ids_motion):
         return False, f"ID 发生切换：{ids_motion}"
-    return True, f"8 帧两目标 ID 稳定 {first}"
+
+    try:
+        # ② a 在第 2–3 帧消失（只喂 b），第 4 帧重现 → 应回到原 ID
+        t2 = ByteTracker(high_thresh=0.4, low_thresh=0.05, match_iou=0.2, buffer=10)
+        a0 = [10, 10, 50, 60, 0.9]
+        b0 = [200, 40, 240, 90, 0.85]
+        base = t2.update([a0, b0], frame_index=0)
+        tid_a = int(max(base, key=lambda o: -o[0])[4])
+        for f in range(1, 5):
+            a = [10 + f * 6, 10 + f * 2, 50 + f * 6, 60 + f * 2, 0.9]
+            b = [200 - f * 5, 40, 240 - f * 5, 90, 0.85]
+            out = t2.update([b] if f in (2, 3) else [a, b], frame_index=f)
+            if f == 4:
+                back = [o for o in out if o[0] < 150]
+                if not back or int(back[0][4]) != tid_a:
+                    return False, f"遮挡 2 帧后重现换了 ID：{tid_a} → {[int(o[4]) for o in back]}"
+        # ③ 遮挡超过 buffer：允许换号（符合“久消失即新人”语义）
+        t3 = ByteTracker(high_thresh=0.4, low_thresh=0.05, match_iou=0.2, buffer=2)
+        t3.update([a0, b0], frame_index=0)
+        for f in range(1, 6):
+            out3 = t3.update([b0], frame_index=f)
+            if not out3:
+                return False, f"buffer=2 时 b 轨迹意外消失（f={f}）"
+        out4 = t3.update([a0, b0], frame_index=6)
+        tid_again = int(min(out4, key=lambda o: o[0])[4])
+        if tid_again == tid_a:
+            return False, "超过 buffer 仍复用旧 ID（应与“久消失=新人”语义一致）"
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+    return True, (f"8 帧两目标 ID 稳定 {first}；遮挡 2 帧重现保持 ID {tid_a}；"
+                  f"超 buffer 换号 {tid_a}→{tid_again}")

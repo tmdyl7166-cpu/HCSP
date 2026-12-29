@@ -1319,3 +1319,62 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: `git checkout -- app/core/swap.py app/core/settings.py app/ai/assistant.py app/core/realtime.py tools/test_runner.py`；删除 `app/core/parsing_mask_cache.py`、`tests/tools/test_parsing_mask_cache.py`、`tools/verification/p4_dis_flow_check.py`；`Settings/app.json` 的 `parsing_mask_reuse` 改回 `off`（或删除该键走默认）；原有 BiSeNet→启发式解析链未改，且 `parse_track=None` 调用点行为与 P4-B 之前一致。
 - 状态: DONE（真实引擎 A/B 与四类回退均通过；P5/P6 仍未授权）
 - 执行者: Doubao / MainAgent（用户批准 P4-B 后执行）
+
+## OP-0060 · 2026-12-30 · feat · P5 bytetrack 稳定 track_id 接入
+- 目标: 重检测帧的人脸 ``track_id`` 由 ByteTrack 关联给出，遮挡/短暂消失后重现的同一张脸保持同一 ID，避免 ID 重排把 ``MultiFaceSmoother`` 平滑状态和 P4-B 解析遮罩轨迹键套到别人身上；开关关闭、适配器不可用或关联异常时必须退回 enumerate 下标。
+- 变更:
+  - `app/core/tools/adapters/bytetrack.py`｜修改｜新增 `available()`；`selftest` 扩为三段（双目标 ID 稳定 / 遮挡 2 帧重现保号 / 超 buffer 才换号）
+  - `app/core/faces.py`｜修改｜`TrackedDetector` 新增 `stable_ids` 参数、`_id_backend()`、`_track_ids()`；`_full` 先分配稳定 ID 再建 `TrackedFace`；`reset()` 丢弃关联轨迹；stats 增 `bt_frames/bt_ms/bt_fallback/bt_ids`
+  - `app/core/realtime.py`｜修改｜两处 `TrackedDetector` 构造显式 `stable_ids=False`（实时 ID 由 `TrackingStateMachine` 重新编号，避免每帧无用关联）
+  - `tests/tools/test_bytetrack_tracking.py`｜新增｜13 用例（顺序重排保号、遮挡重现保号、关闭退回下标、不可用/抛错回退、reset、无关键点跳过、stable_ids=False、平滑器键数量）
+  - `tools/verification/p4_bytetrack_check.py`｜新增｜18 项真实验收（真实合影 8 帧 + 真实 YuNet + 真实 TrackedDetector + 四类回退 + 接线断言）
+  - `tools/test_runner.py`｜修改｜登记 `test_bytetrack_tracking`（unit + pipeline）
+  - `docs/operations/P5_BYTETRACK_EVIDENCE.md`｜新增｜P5 证据报告
+  - `docs/operations/P4_TOOLS_AUDIT.md`｜修改｜进度行补 P5 已落地
+  - `docs/operations/TOOL_ASSET_LOCK.md`｜修改｜新增 §12 bytetrack 台账
+  - `docs/README.md`｜修改｜运维索引新增 P5 证据行
+  - `docs/api/前后端接口文档.md`｜修改｜TrackedDetector 新参数/stats、bytetrack_enabled 配置键
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块同步为 372/58/58/667
+  - `docs/operations/OPERATION_LOG.md`｜修改｜本记录
+- 验证:
+  - `python tools/verification/p4_bytetrack_check.py`｜PASS｜18/18（1600×900 五人合影：关闭 ID 变化 10 → 开启 0；F3/F4 遮挡后 3 张脸 ID 保持 1/2/4；x=1307、1061 重现后回到原号；同帧无重复 ID；平滑器 5 键不膨胀；关联 0.7–0.9 ms/帧；`available=False` 与 `update` 抛错均逐框回退）
+  - `python -m unittest tests.tools.test_bytetrack_tracking`｜PASS｜13/13
+  - `python -m tools.test_runner --suite unit`｜PASS｜58 项 / 通过 58 / 失败 0 / 错误 0 / 未执行 0 / 667 用例（963.95s）
+  - `python -m tools.quality_gates.static_check`｜PASS｜372 文件 · 错误 0 · 警告 42
+  - `python -m tools.quality_gates.verify_tool_contracts`｜PASS｜48/48 · 警告 1
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜7.0.0.2 一致
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块与 372/58/58/667 吻合
+- 回滚: `git checkout -- app/core/faces.py app/core/realtime.py app/core/tools/adapters/bytetrack.py tools/test_runner.py`；删除 `tests/tools/test_bytetrack_tracking.py`、`tools/verification/p4_bytetrack_check.py`；`Settings/app.json` 的 `bytetrack_enabled` 改 `false`（或删键走默认）；`faces._full` 在 `stable_ids=False` 时行为与 P5 之前逐项一致。
+- 状态: DONE（真实遮挡序列 ID 稳定性 10→0、五类回退与门禁全部通过；P6 仍未授权）
+- 执行者: Doubao / MainAgent（用户批准 P5 后执行）
+
+
+## OP-0061 · 2026-12-30 · feature · 3DDFA_V2 三维姿态接入（P6）
+
+- 目标: 用真实锁定权重（ONNX + BFM 系数）跑通 3DDFA_V2 的 62 维参数回归与 38365 顶点重建，先修 D1–D6（含探针语义），再把三维 yaw 接到调度侧侧脸判定；未装/抛错必须逐条回退 2D 口径，换脸输出不变。
+- 变更:
+  - `app/core/tools/adapters/three_ddfa.py`｜重写｜D1 `(rgb-127.5)/128`；D2 `raw*std+mean`；D3 12 位姿/40 形状/10 表情 + BFM 键改 `u(3N,1)/w_shp(3N,40)/w_exp(3N,10)`；D4 `runtime_target` 取 `.npz`；D5 由 `R` 解 ZYX Euler；新增 `crop_face/param_stats/vertices/pose_angles/selftest/_probe_face`
+  - `app/core/tools/tool_health_check.py`｜修改｜D6 `probe_onnx_3ddfa` 改真实人像语义探针（FaceDetector→crop→62 维 finite→姿态合理→顶点 ≥1000）
+  - `app/ai/assistant.py`｜修改｜新增 `_pose3d(img, box)`；`_prepare_schedule` 写 `ctx[pose3d_available/yaw3d/pitch3d/roll3d]` 与 `input_report["pose3d"]`
+  - `app/core/scheduler.py`｜修改｜侧脸判定在有三维姿态时用 `abs(yaw3d)>12°`，`params.pose_source=3ddfa`、原因写明三维 yaw；无三维姿态时保持原 2D 表达式
+  - `tests/tools/test_three_ddfa_backend.py`｜新增｜23 用例（布局/键语义/Euler/顶点重建/裁剪/调度 3D 优先与 2D 回退/清单锁定）
+  - `tools/verification/p6_3ddfa_check.py`｜新增｜27 项真实验收（真实权重 + 真实人脸 + 真实换脸链路双进程对照）
+  - `tools/test_runner.py`｜修改｜登记 `test_three_ddfa_backend`（unit + pipeline）
+  - `docs/operations/P6_3DDFA_EVIDENCE.md`｜新增｜P6 证据报告
+  - `docs/operations/TOOL_ASSET_LOCK.md`｜修改｜新增 §13 3DDFA/BFM 台账（BFM 许可单独记录）
+  - `docs/operations/P4_TOOLS_AUDIT.md`｜修改｜进度行补 P6 已落地、§5.3 改为已实施并补实测结论
+  - `docs/README.md`｜修改｜运维索引新增 P6 证据行
+  - `docs/api/前后端接口文档.md`｜修改｜补 `_pose3d`、`pose3d_*` ctx、`Decision.params.pose_source`
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块同步为 374/59/52/7/638 并写明内存门禁 SKIP 口径
+  - `docs/operations/OPERATION_LOG.md`｜修改｜本记录
+- 验证:
+  - `python tools/verification/p6_3ddfa_check.py`｜PASS｜27/27（ONNX SHA256 实测一致；pkl→npz；安装探针 READY「真实人像推理正常…BFM 顶点 38365」；frontal/side_face/portrait_probe/occlusion 真实推理；顶点投影 100% 在框内；镜像 yaw 19.73°→−19.03° 反号；合成偏航扫描 r=−0.95、首尾差 37.2°；调度决策含 3DDFA yaw；未装/抛错回退 2D；真实换脸 on/off 最大像素差 0；on 台账含 3DDFA、off 不含；单脸推理 4.3–38.8 ms）
+  - `python -m unittest tests.tools.test_three_ddfa_backend`｜PASS｜23/23
+  - `python -m tools.test_runner --suite unit`｜PASS（含 SKIP）｜59 项 / 通过 52 / 失败 0 / 错误 0 / 未执行 7（可用内存 1.5 GB，7 个 selftest_* 真实推理模块按 <2500 MB 门禁主动跳过）/ 638 用例（453.03s）；P6 模块 23 用例 PASS
+  - `python -m tools.quality_gates.static_check`｜PASS｜374 文件 · 错误 0 · 警告 42
+  - `python -m tools.quality_gates.verify_tool_contracts`｜PASS｜48/48 · 警告 1
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜7.0.0.2 一致
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块与 374/59/52/7/638 吻合
+- 回滚: `git checkout -- app/core/tools/adapters/three_ddfa.py app/core/tools/tool_health_check.py app/ai/assistant.py app/core/scheduler.py tools/test_runner.py`；删除 `tests/tools/test_three_ddfa_backend.py`、`tools/verification/p6_3ddfa_check.py`；卸载资产可删 `%LOCALAPPDATA%\HCSP\Tools\3ddfa\` 并把 `Manifests\tools_state.json` 的 `three_ddfa` 置为卸载态；无三维姿态时调度自动回到 2D 口径（与 P6 之前逐条一致）。
+- 状态: DONE（真实权重可用、CPU 推理成功、真实调度链路接入、四类回退成立、双进程真实换脸逐像素一致；本轮 7 项 selftest_* 因内存门禁 SKIP，非省略验证）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 授权 P6 后执行）

@@ -123,6 +123,20 @@ ENTRIES: list[Entry] = [
                  "缓存与光流按线程隔离、关键帧光流合成的遮罩 IoU 不低于链式重采样",
        inputs="合成裁切图与帧→脸仿射、伪造解析函数、DIS 适配器替身",
        expected="所有断言通过（14 用例），真实 BiSeNet + 真实 DIS 证据由 tools/verification/p4_dis_flow_check.py 承担"),
+    _e("test_bytetrack_tracking", "tests.tools.test_bytetrack_tracking", "unittest",
+       ["unit", "pipeline"], note="bytetrack 稳定 track_id 契约（P5）",
+       objective="验证适配器可用/自检（含遮挡 2 帧重现保号、超 buffer 换号）、检测顺序重排后同名脸保号、"
+                 "遮挡重现回到原号、开关关闭退回 enumerate、适配器不可用/关联抛错当帧回退且检测结果不变、"
+                 "reset 清空轨迹、无关键点人脸跳过、stable_ids=False（实时链路）跳过关联、平滑器键不膨胀",
+       inputs="伪造检测对象（box/landmark/score）、真实 ByteTracker、MultiFaceSmoother",
+       expected="所有断言通过（13 用例），真实合影遮挡序列证据由 tools/verification/p4_bytetrack_check.py 承担"),
+    _e("test_three_ddfa_backend", "tests.tools.test_three_ddfa_backend", "unittest",
+       ["unit", "pipeline"], note="3DDFA 三维姿态与调度接入契约（P6）",
+       objective="验证 12 位姿/40 形状/10 表情参数布局、u/w_shp/w_exp BFM 键语义（缺资产抛 ToolNotReady）、"
+                 "shapedirs 形状规整、ZYX Euler 解算与尺度不变、镜像/合成偏航语义、"
+                 "正方形外扩裁剪与越界复制补边、调度侧 pose_source/3DDFA yaw 文案与 2D 阈值逐条回退",
+       inputs="合成旋转矩阵与临时 npz、伪造 npz 统计、真实推理（已安装时）、调度 ctx 与适配器替身",
+       expected="所有断言通过（23 用例），真实权重与真实链路证据由 tools/verification/p6_3ddfa_check.py 承担"),
     _e("test_tracking_fsm", "tests.unit.test_tracking_fsm", "unittest",
        ["unit", "pipeline"], note="实时跟踪状态机",
        objective="验证跟踪状态机 7 状态流转、身份再确认、低置信度策略、超时清理与结构化原因",

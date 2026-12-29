@@ -8,7 +8,11 @@
   与 `reports/p4_pyramid/`（21/21 PASS，真实换脸 A/B 判定“无可测量的整体改善”，默认已收紧为 off）；
   **P4-B 已落地（2026-12-30，OP-0059）** —— 见 `docs/operations/P4_DIS_FLOW_EVIDENCE.md`
   与 `reports/p4_dis_flow/`（17/17 PASS：真实引擎解析次数 −66.7%、遮罩真值 IoU ≥0.948、四类回退逐像素一致）；
-  P5 / P6 仍未授权改代码
+  **P5 已落地（2026-12-30，OP-0060）** —— 见 `docs/operations/P5_BYTETRACK_EVIDENCE.md`
+  与 `reports/p4_bytetrack/`（18/18 PASS：真实合影遮挡序列 ID 变化 10→0、关联 0.88 ms/帧、四类回退逐项一致）；
+  **P6 已落地（2026-12-30，OP-0061）** —— 见 `docs/operations/P6_3DDFA_EVIDENCE.md`
+  与 `reports/p6_3ddfa/`（27/27 PASS：真实 ONNX+BFM 权重、D1–D6 修复、38365 顶点重建、
+  调度侧三维 yaw 接入、未装/抛错回退、换脸输出逐像素不变）
 
 ---
 
@@ -216,14 +220,15 @@ three_ddfa.available()=False, bfm_file()=None
 | D5 | `three_ddfa.py:101` | `p[0:3]` 当弧度欧拉角 | 由 `R` 矩阵解算 pitch/yaw/roll | 姿态角错 |
 | D6 | `tool_health_check.py:383` | 全零输入只校验 62 维 | 用真实人脸样本 + 语义断言（见 5.3） | 探针“通过”不代表可用 |
 
-### 5.3 P6 实施计划（待批准）
+### 5.3 P6 实施计划（已实施，2026-12-30，OP-0061）
 
 - **前置**：先修 D1–D6（仅 `three_ddfa.py` + 探针函数），再安装权重，再谈姿态验证。
-- **权重落地**：走现有 `ToolInstaller`（`auto_install=True`）真实下载 → 校验 size+SHA256 → 记录许可（3DDFA_V2 MIT；BFM 条款单独写台账）。
-- **真实推理验收**：`assets/demo/{target_group,source_face}.jpg` 每张脸跑 `predict_params`（CPU），断言：① 62 维；② `param_mean_std` 已应用（输出范围与官方量级一致）；③ `vertices()` 顶点数 = BFM 顶点数；④ 把顶点按 ROI 投影后与 MediaPipe 五点/轮廓的平均像素误差 ≤ 阈值；⑤ `pose_angles` 与 MediaPipe `yaw` 在正脸/侧脸样本上同向且差 ≤10°。
-- **接入点**：调度侧“侧脸判定”（`scheduler.py:238` 现用 `yaw/pose_score`）增加“3DDFA 可用时用 3D 姿态”分支；`registry._blend` 的 `pose_guard` 保持现状（不在此阶段改）。不可用时回退 MediaPipe/五点几何，`Decision` 里写明回退原因。
-- **不做**：不改 `landmarker` 内部、不改 `identity`、不改渲染、不在本阶段做视频逐帧 3DDFA（成本未评估，需单独立项）。
-- **验收**：装/卸载两次探针状态正确；真实推理证据落 `reports/p6_3ddfa/`；失败/未装时调度回退到 MediaPipe 且画面不变。
+- **权重落地**：走现有 `ToolInstaller`（`auto_install=True`）真实下载 → 校验 size+SHA256 → 记录许可（3DDFA_V2 MIT；BFM 条款单独写台账，见 `TOOL_ASSET_LOCK.md` §13）。
+- **真实推理验收**：真实人像跑 `predict_params`（CPU），断言：① 62 维；② `param_mean_std` 已应用；③ `vertices()` 顶点数 = 38365；④ 顶点投影 100% 落在 120 裁剪框内；⑤ 姿态语义三方验证（真实样本角度、镜像反号、合成偏航扫描 `r=-0.95`）。
+- **接入点**：调度侧“侧脸判定”（`scheduler.py` 原 `yaw/pose_score`）增加“3DDFA 可用时用 3D 姿态”分支（`params.pose_source=3ddfa`）；`registry._blend` 的 `pose_guard` 保持现状。不可用/抛错回退 2D 口径，`Decision.fallback` 写明。
+- **不做**：不改 `landmarker` 内部、不改 `identity`、不改渲染、不在本阶段做视频逐帧 3DDFA。
+- **验收（实测结果）**：安装探针 READY（真实人像 62 维 + 38365 顶点）；`reports/p6_3ddfa/` 27/27 PASS；
+  未装/抛错两类回退成立，换脸输出最大像素差 **0**；证据见 `docs/operations/P6_3DDFA_EVIDENCE.md`。
 
 ---
 

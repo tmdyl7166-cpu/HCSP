@@ -699,6 +699,22 @@ def _restore_model_for(eng, model_name: str):
             note_swallowed('app/ai/assistant.py:549 _restore_model_for', exc)
 
 
+def _pose3d(img: np.ndarray, box) -> dict | None:
+    """P6：3DDFA 三维姿态（真实推理）；不可用/失败返回 None，调用方回退 2D 姿态。"""
+    if not box:
+        return None
+    try:
+        from ..core.tools.adapters import three_ddfa as ddfa
+        if not ddfa.available():
+            return None
+        params = ddfa.predict_params(ddfa.crop_face(img, box))
+        pitch, yaw, roll = ddfa.pose_angles(params)
+        return {"pitch": float(pitch), "yaw": float(yaw), "roll": float(roll)}
+    except Exception as exc:
+        note_swallowed("app/ai/assistant.py:_pose3d", exc)
+        return None
+
+
 def _prepare_schedule(img: np.ndarray, det: dict, src: dict, facts: MaterialFacts,
                       restore_requested: bool):
     """v6.1：阶段一输入分析 + 阶段二人脸区域分析 + 智能工具调度。"""
@@ -738,6 +754,13 @@ def _prepare_schedule(img: np.ndarray, det: dict, src: dict, facts: MaterialFact
         if poses:
             ctx["pose_score"] = max(float(p.get("pose_score") or 0.0) for p in poses)
             ctx["yaw"] = max(abs(float(p.get("yaw") or 0.0)) for p in poses)
+        p3d = _pose3d(img, main.get("box"))
+        if p3d:
+            ctx["pose3d_available"] = True
+            ctx["yaw3d"] = abs(p3d["yaw"])
+            ctx["pitch3d"] = abs(p3d["pitch"])
+            ctx["roll3d"] = abs(p3d["roll"])
+            input_report["pose3d"] = p3d
     restore_item = models.item_by_key("gfpgan")
     restore_available = bool(restore_item and models.is_installed(restore_item))
     ctx["restore_available"] = restore_available

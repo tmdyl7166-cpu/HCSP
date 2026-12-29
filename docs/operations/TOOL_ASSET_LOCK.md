@@ -176,3 +176,37 @@
 | 回退 | 关闭复用/框突移/DIS 不可用/光流抛错 四类均逐像素回到关闭态；原有 BiSeNet→启发式解析链、SAM2/GrabCut、金字塔、GFPGAN/CodeFormer 均未改动 |
 | 已知限制 | 遮罩“语义变化”（撩头发、戴/摘眼镜）在最多 3 帧内沿用旧遮罩；大角度转头 IoU 跌破门禁即回逐帧解析；本阶段不宣称整段视频更快（换脸推理占主导） |
 | 验收证据 | `tools/verification/p4_dis_flow_check.py` → `reports/p4_dis_flow/`（17/17 PASS、compare_parse_vs_reuse.jpg、mask_truth_vs_propagated.jpg、diff_heatmap.jpg）+ `docs/operations/P4_DIS_FLOW_EVIDENCE.md` |
+
+## 12. ByteTrack 稳定 track_id（P5 落地，2026-12-30）
+
+| 项目 | 事实 |
+|---|---|
+| 工具 ID | `bytetrack`（纯 NumPy + `cv2.KalmanFilter(8,4)`；`files=()`、`auto_install=False`、无权重、无需授权门禁） |
+| 许可 | `MIT`（算法参考 FoundationVision/ByteTrack，本仓库只做轻量实现，不分发第三方权重） |
+| 落位 | 无资产；`app/core/tools/adapters/bytetrack.py` 新增 `available()` + selftest 三段（ID 稳定 / 遮挡 2 帧重现保号 / 超 buffer 换号） |
+| 接入 | `app/core/faces.py::TrackedDetector` 新增 `stable_ids` 参数、`_id_backend()`、`_track_ids()`；`_full` 先分配稳定 ID 再建 `TrackedFace`；`reset()` 丢弃关联轨迹 |
+| 设置 | `bytetrack_enabled`（默认 **True**，P0 已有键，P5 首次真正生效）；`off` = 退回 enumerate 下标（与 P5 之前逐项一致） |
+| 生效链路 | 视频换脸（`assistant._process_segments`，默认开）；实时预览显式 `stable_ids=False`（ID 由 `TrackingStateMachine` 编号，避免每帧无用关联） |
+| 透出 | `TrackedDetector.stats` 新增 `bt_frames` / `bt_ms` / `bt_fallback` / `bt_ids` |
+| 真实结果（1600×900 五人合影） | 关闭 ID 变化 **10** → 开启 **0**；F3/F4 遮挡后剩余 3 张脸 ID 保持 1/2/4；重现后 x=1307、1061 两张脸回到原号；同帧无重复 ID |
+| 性能 | 关联 **0.7–0.9 ms/帧**（8 帧均值）；单帧总耗时由检测器主导（≈200–500 ms/帧），不宣称提速 |
+| 回退 | 开关 off / `available()=False` / `update` 抛错 / `reset` / 实时 `stable_ids=False` 五类均验证；抛错时检测框与关键点逐项一致 |
+| 已知限制 | 遮挡 > `buffer=30` 帧后重现换新 ID（语义正确）；镜头大幅跳变 IoU < 0.25 换新 ID；侧脸框缩短可能换号；未接外观 ReID |
+## 13. 3DDFA_V2 三维姿态与 BFM 系数（P6 落地，2026-12-30）
+
+| 项目 | 事实 |
+|---|---|
+| 工具 ID | `three_ddfa`（`files=4`、`auto_install=True`、`batch=5`、`probe=onnx_3ddfa_params`、`asset_state=locked`） |
+| 许可（代码） | `MIT`（cleardusk/3DDFA_V2：ONNX 权重 `mb1_120x120.onnx` 与注册/推理代码） |
+| 许可（BFM 数据，单独记录） | `bfm_noneck_v3.pkl` / `param_mean_std_62d_120x120.pkl` / `tri.pkl` 属于 **Basel Face Model 派生数据**（3DDFA_V2 论文配套的可变形模型），**不是 MIT 覆盖范围**：学术/研究可用，商业用途需自行取得 BFM 授权。本仓库只做**本地安装**（`%LOCALAPPDATA%\HCSP\Tools\3ddfa\`），**不随包分发、不进 Git**，安装器按清单直连下载并在安装后只保留转换产物 |
+| 锁定资产（实测 HEAD 200 + 字节数一致） | `3ddfa/mb1_120x120.onnx` 13,184,521 B `1c0a8acd50db28987773324a9b2b816361468e3aa13cb6b212c911b889e08c3e`；`3ddfa/bfm_noneck_v3.pkl` 24,393,598 B `89ac96480eddc331120f2c8401737c55a5fcc97b10f8a64574e63976c3d246ca`；`3ddfa/param_mean_std_62d_120x120.pkl` 713 B `090d7150f77cb66c29ddae21e4508fbde59123dcd1dea7facc24a7ed06d1c795`；`3ddfa/tri.pkl` 913,040 B `0562a594d8369f7d1c86306522ff76fd3a2c81cf90ba9443893c1191ad0abbb8` |
+| 反序列化策略 | 运行期只加载 `bfm_noneck_v3.npz` / `param_mean_std_62d_120x120.npz` / `tri.npz`（安装期 `pkl_to_npz` 用 `_SafeUnpickler` 白名单转换）；原始 pkl 留在 `Cache/downloads/three_ddfa/` 不入库 |
+| BFM 真实键语义 | `u (115095,1)`=平均形状；`w_shp (115095,40)`=形状基；`w_exp (115095,10)`=表情基；`tri (3,76073)`；`keypoints (204,)`。115095 = 38365×3 → **38365 顶点**；旧代码按 `meanshape/shapedirs/expdirs` 取名直接失败（P6 缺陷 D3 修好） |
+| 接入 | `app/core/tools/adapters/three_ddfa.py`（`crop_face / predict_params / param_stats / vertices / pose_angles / selftest`）；`app/ai/assistant.py::_pose3d`（真实推理，异常吞掉返回 None）；`app/core/scheduler.py` 侧脸判定在有三维姿态时改用 `yaw3d`，`params["pose_source"]=3ddfa` |
+| 设置 | 无新增开关（工具就绪即生效；`three_ddfa` 未 READY 或推理失败 → 自动回 2D 口径） |
+| 真实推理口径 | `(rgb-127.5)/128` → ONNX 62 维 → `raw*std+mean` 还原物理参数（前 12 位姿 / 40 形状 / 10 表情）；`R` 为**带尺度**的旋转（列范数一致），Euler 用 ZYX 分解，对均匀缩放不敏感 |
+| 真实性能 | CPU 单脸推理 **4.3–38.8 ms**（均值约 8–21 ms，随机器负载波动）；`_prepare_schedule` 含检测与区域分析合计 **0.9–2.4 s** |
+| 回退 | 未安装/未 READY、权重缺失、推理抛错、无脸输入四类均回退 2D（`|yaw|>12° 或 pose_score>0.25` 逐条不变），换脸输出**逐像素一致** |
+| 已知限制 | 本阶段不做视频逐帧 3DDFA（视频仍用 `side_ratio*45` 代理）；`vertices()` 只作验收证据，未进渲染链；侧脸样本 `side_face.jpg` 实际只偏转约 6°，偏航语义用“镜像反号 + 圆柱投影扫描”验证；`occlusion.jpg` 上 pitch 略高（15.7°）属素材本身仰角 |
+| 验收证据 | `tools/verification/p6_3ddfa_check.py` → `reports/p6_3ddfa/`（`report.json`、`pose_mesh_samples.jpg`、`flip_symmetry.jpg`、`synthetic_yaw_sweep.jpg`、`swap_on_off_diff.jpg`）+ `docs/operations/P6_3DDFA_EVIDENCE.md` |
+

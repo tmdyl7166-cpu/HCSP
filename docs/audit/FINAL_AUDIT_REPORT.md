@@ -14,15 +14,15 @@
 ## 0. 报告事实（机器校验，禁止手抄）
 
 <!-- REPORT_FACTS_BEGIN -->
-- static_check_files: 370
+- static_check_files: 374
 - static_check_errors: 0
 - static_check_warnings: 42
-- test_items: 57
-- test_passed: 50
+- test_items: 59
+- test_passed: 52
 - test_failed: 0
 - test_error: 0
 - test_not_run: 7
-- test_cases: 602
+- test_cases: 638
 <!-- REPORT_FACTS_END -->
 
 > 以上数字由 `python -m tools.verify_reports` 与 `reports/static_check.json`、
@@ -30,6 +30,13 @@
 > 实际生成 7 条”的人工抄写漂移，v6.3.1 通过机器可读事实区块 + 门禁彻底消除。
 > 测试数量受运行环境影响，CI 只校验静态检查事实；交付前本机执行
 > `python -m tools.verify_reports --strict-tests`。
+>
+> **P6（2026-12-30）实测口径**：本机可用物理内存 1.5 GB（Doubao/Edge/Chrome/VS Code 占用约 3 GB），
+> 7 个 `selftest_*` 真实推理模块按内存门禁（< 2500 MB）**主动 SKIP**：`selftest_quality`、
+> `selftest_ai`、`selftest_audio`、`selftest_model_hotswap`、`selftest_degradation`、
+> `selftest_session_lifecycle`（及同一门禁下的同类模块）。这 7 项在 P5 基线（内存充足时）为
+> **58/58 PASS · 667 用例**；P6 自身模块 `test_three_ddfa_backend`（23 用例，含真实权重推理）
+> 在本轮 **PASS**。SKIP 是环境限制，不是省略验证，需要完整基线时请在内存 ≥2.5 GB 的时段复跑。
 
 ## 1. 第一阶段：v6.3.0 复核结论
 
@@ -354,6 +361,7 @@ UI 未暴露暂停/恢复/优先级；新配置项无界面控件；`planner` �
 2. 真实模型（YuNet/ArcFace/Inswapper/GFPGAN）加载与推理、本地 FLUX/Wan 生成未在本环境执行；报告中对应测试为“未执行”，不记为通过。
 3. 默认工作台执行器只能在引擎启动前响应取消；`assistant.run_image/run_video` 尚无帧级取消入口，已在代码注释与文档中如实说明。
 4. 37 项未执行测试保持未执行状态，需在具备模型/摄像头/Windows/外部 API 的验收环境单独执行并记录证据。
+
 
 
 

@@ -16,6 +16,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from .error_log import note_swallowed
 from .media import imwrite_unicode, sample_frames
 from .paths import MODELS_DIR
 
@@ -246,8 +247,13 @@ class TrackedDetector:
     def __init__(self, detect_fn: Callable[[np.ndarray], list], key_every: int = 0,
                  max_missed: int = 2, scene_threshold: float = 28.0,
                  hold_frames: int | None = None,
-                 redetect_every: int | None = None) -> None:
+                 redetect_every: int | None = None,
+                 stable_ids: bool | None = None) -> None:
         self.detect_fn = detect_fn
+        # P5：默认按 ``bytetrack_enabled`` 用 ByteTrack 给出稳定 track_id；
+        # 实时链路的 ID 由 TrackingStateMachine 重新编号（这里的结果会被覆盖），
+        # 因此实时链路显式传 False，避免每帧 1–2ms 的无用关联开销。
+        self.stable_ids = stable_ids
         # key_every<=0 表示完全自适应：只在场景切换/无轨迹/跟踪失败/
         # 置信度掉到 0.40 以下时重检；>0 时每 N 帧强制全图（可关闭优化回退旧策略）。
         self.key_every = max(0, int(key_every))
@@ -277,10 +283,14 @@ class TrackedDetector:
         self._last_full = -10**9
         self._empty_scene = False
         self._last_track_missed = 0
+        self._bt = None                 # P5：ByteTracker 实例（None=未建/lazy）
+        self._bt_seen: set[int] = set() # P5：本实例分配过的轨迹号（统计与探针用）
         self.stats = {"frames": 0, "full_detections": 0, "tracked_frames": 0,
                       "recoveries": 0, "fallbacks": 0, "detect_ms": 0.0,
                       "track_ms": 0.0, "held_frames": 0, "hold_events": 0,
-                      "lost_events": 0, "recover_events": 0}
+                      "lost_events": 0, "recover_events": 0,
+                      "bt_frames": 0, "bt_ms": 0.0, "bt_fallback": 0,
+                      "bt_ids": 0}
 
     @property
     def state(self) -> str:
@@ -298,6 +308,91 @@ class TrackedDetector:
         self._last_full = -10**9
         self._empty_scene = False
         self._last_track_missed = 0
+        self._bt = None
+        self._bt_seen = set()
+
+    def _id_backend(self):
+        """P5：返回用于稳定 ``track_id`` 的 ``ByteTracker``；``None`` = 退回下标。"""
+        if self.stable_ids is False:
+            return None
+        try:
+            from .settings import settings
+
+            if not bool(settings.get("bytetrack_enabled", True)):
+                return None
+        except Exception as exc:
+            note_swallowed("app/core/faces.py:_id_backend:settings", exc)
+            return None
+        if self._bt is not None:
+            return self._bt
+        try:
+            from .tools.adapters import bytetrack as _bt_adapter
+
+            if not _bt_adapter.available():
+                self.stats["bt_fallback"] += 1
+                return None
+            self._bt = _bt_adapter.ByteTracker()
+        except Exception as exc:                # 适配器缺失/构造失败：保持原行为
+            note_swallowed("app/core/faces.py:_id_backend", exc)
+            self.stats["bt_fallback"] += 1
+            return None
+        return self._bt
+
+    def _track_ids(self, dets: list) -> list[int]:
+        """P5：用 ByteTrack 关联给检测结果分配稳定 ``track_id``。
+
+        ``dets`` = ``[(box(x,y,w,h), landmark, score), ...]``（也接受带 ``box/score``
+        属性的检测对象）；返回等长 id 列表。未启用 / 适配器不可用 / 关联返回异常时
+        退回 ``enumerate`` 下标（与旧行为一致）。
+        """
+        ids = list(range(len(dets)))
+        if not dets:
+            return ids
+        norm: list[tuple] = []
+        for d in dets:
+            if isinstance(d, (tuple, list)):
+                norm.append((tuple(float(v) for v in d[0]), d[1], float(d[2])))
+            else:
+                norm.append((tuple(float(v) for v in getattr(d, "box", (0, 0, 0, 0))),
+                             np.asarray(getattr(d, "landmark", None), dtype=np.float32),
+                             float(getattr(d, "score", 0.0))))
+        dets = norm
+        bt = self._id_backend()
+        if bt is None:
+            return ids
+        try:
+            import time
+
+            rows_in = [[b[0], b[1], b[0] + b[2], b[1] + b[3],
+                        max(0.05, min(0.99, float(s)))] for (b, _lm, s) in dets]
+            t0 = time.perf_counter()
+            rows = bt.update(rows_in, self._frame_idx) or []
+            self.stats["bt_ms"] += (time.perf_counter() - t0) * 1000
+            self.stats["bt_frames"] += 1
+        except Exception as exc:                # 关联失败：本帧退回下标，不影响检测
+            note_swallowed("app/core/faces.py:_track_ids", exc)
+            self.stats["bt_fallback"] += 1
+            return ids
+        used: set[int] = set()
+        for row in rows:
+            if len(row) < 6:
+                continue
+            rbox = (float(row[0]), float(row[1]),
+                    float(row[2]) - float(row[0]), float(row[3]) - float(row[1]))
+            best, best_d = -1, 1e9
+            for j, (b, _lm, _s) in enumerate(dets):
+                if j in used:
+                    continue
+                d = sum(abs(rbox[k] - float(b[k])) for k in range(4))
+                if d < best_d:
+                    best, best_d = j, d
+            # 轨迹框在 update() 里被 correct 成检测框本身，正常距离≈0；阈值只挡异常
+            if best >= 0 and best_d <= 2.0:
+                ids[best] = int(row[4])
+                used.add(best)
+        self._bt_seen.update(int(t) for t in ids)
+        self.stats["bt_ids"] = len(self._bt_seen)
+        return ids
 
     def _full(self, frame: np.ndarray, gray: np.ndarray) -> list[TrackedFace]:
         import time
@@ -306,13 +401,16 @@ class TrackedDetector:
         self.stats["detect_ms"] += (time.perf_counter() - t0) * 1000
         self.stats["full_detections"] += 1
         self._last_full = self._frame_idx
-        out: list[TrackedFace] = []
-        for i, f in enumerate(faces):
+        dets: list[tuple] = []
+        for f in faces:
             lm = np.asarray(getattr(f, "landmark", None), dtype=np.float32)
             if lm.shape != (5, 2):
                 continue
-            box = tuple(float(v) for v in f.box)
-            out.append(TrackedFace(box, lm, float(getattr(f, "score", 0.0)), i))
+            dets.append((tuple(float(v) for v in f.box), lm,
+                         float(getattr(f, "score", 0.0))))
+        ids = self._track_ids(dets)
+        out: list[TrackedFace] = [TrackedFace(box, lm, score, ids[i])
+                                  for i, (box, lm, score) in enumerate(dets)]
         self._tracks = [{"box": list(x.box), "score": x.score, "lm": x.landmark.copy(),
                          "id": x.track_id, "missed": 0} for x in out]
         self._empty_scene = not out

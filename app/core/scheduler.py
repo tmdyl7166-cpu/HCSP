@@ -235,13 +235,23 @@ def decide(context: dict | None = None, *, mode: str = "offline",
     elif faces <= 0:
         plan.decisions.append(Decision("landmarker", False, "没有检测到人脸，跳过姿态分析"))
     else:
-        side = abs(yaw) > 12.0 or pose_score > 0.25
+        yaw3d = _num(ctx, "yaw3d")
+        pose3d = _bool(ctx.get("pose3d_available", False))
+        if pose3d:
+            side = abs(yaw3d) > 12.0 or pose_score > 0.25
+        else:
+            side = abs(yaw) > 12.0 or pose_score > 0.25
+        if pose3d and side:
+            why = f"检测到侧脸/较大角度（3DDFA 三维 yaw={yaw3d:.1f}°），启用三维关键点与姿态检测"
+        elif side:
+            why = "检测到侧脸/较大角度，启用三维关键点与姿态检测"
+        else:
+            why = "正脸素材，使用关键点做姿态匹配与质量评估"
         plan.decisions.append(Decision(
-            "landmarker", True,
-            "检测到侧脸/较大角度，启用三维关键点与姿态检测" if side
-            else "正脸素材，使用关键点做姿态匹配与质量评估",
-            cost="low",
-            fallback="MediaPipe 不可用时回退五点几何姿态估计"))
+            "landmarker", True, why, cost="low",
+            params={"pose_source": "3ddfa" if pose3d else "2d_landmark"},
+            fallback=("3DDFA 失败时回退 MediaPipe 五点几何姿态估计" if pose3d
+                      else "MediaPipe 不可用时回退五点几何姿态估计")))
 
     # 3) 人脸解析：眼镜 / 遮挡 / 边缘生硬 / 发际线明显 / 离线默认
     edge_issue = edge_stop > 0.35 or seam_index > 1.2 or color_step > 0.12

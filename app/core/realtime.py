@@ -255,7 +255,8 @@ class LiveSwapper(QThread):
         self._latest: tuple[np.ndarray, int, float] | None = None
         self._error = ""
         self._tracker = TrackedDetector(self.engine.detect,
-                                        key_every=_tracking_key_every(), max_missed=2)
+                                        key_every=_tracking_key_every(), max_missed=2,
+                                        stable_ids=False)   # P5：ID 由下面状态机给出
         self._fuser = TemporalFuser(
             alpha=0.10,
             quality_gate=bool(settings.get("perf_fusion_quality_gate", True)),
@@ -473,7 +474,8 @@ class LiveSwapper(QThread):
             self._running = False
             return
         self._tracker = TrackedDetector(self.engine.detect,
-                                        key_every=_tracking_key_every(), max_missed=2)
+                                        key_every=_tracking_key_every(), max_missed=2,
+                                        stable_ids=False)   # P5：ID 由下面状态机给出
         # 重新启动（例如停止后再次开始预览）时重建状态机，清除 released 标记
         self._tracking = TrackingStateMachine(
             TrackingConfig.from_settings(), matcher=self._identity_matcher)

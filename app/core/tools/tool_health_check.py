@@ -371,6 +371,7 @@ def probe_onnx_nafnet(spec: ToolSpec) -> tuple[bool, str]:
 
 
 def probe_onnx_3ddfa(spec: ToolSpec) -> tuple[bool, str]:
+    """P6：真实人像语义探针（全零输入只能证明“输出 62 维”，不能证明可用）。"""
     model = tool_paths.primary_model(spec)
     if model is None or not model.is_file():
         return False, f"模型文件缺失：{model}"
@@ -378,14 +379,27 @@ def probe_onnx_3ddfa(spec: ToolSpec) -> tuple[bool, str]:
         if item.kind == "params" and not path.is_file():
             return False, f"参数文件缺失（应已转换为 npz）：{path}"
     try:
-        sess = _session(model)
-        ins, outs = _io_info(sess)
-        x = np.zeros((1, 3, 120, 120), np.float32)
-        y = np.asarray(sess.run(None, {ins[0][0]: x})[0])
-        flat = y.reshape(-1)
-        if flat.size < 62:
-            return False, f"参数维度不足 62（实际 {flat.size}）"
-        return True, f"62 维参数输出正常（{tuple(y.shape)}）"
+        from .adapters import three_ddfa
+        frame, box = three_ddfa._probe_face()
+        if frame is None or box is None:
+            return False, "找不到真实人脸样本，无法做语义探针"
+        crop = three_ddfa.crop_face(frame, box, pad=0.35, size=120)
+        params = three_ddfa.predict_params(crop)
+        if params.size != 62 or not np.all(np.isfinite(params)):
+            return False, f"参数异常：dim={params.size} finite={bool(np.all(np.isfinite(params)))}"
+        pitch, yaw, roll = three_ddfa.pose_angles(params)
+        if max(abs(pitch), abs(yaw)) > 45.0:
+            return False, (f"正脸样本姿态不合理：pitch={pitch:.1f}° yaw={yaw:.1f}° "
+                           f"roll={roll:.1f}°")
+        vcount = 0
+        try:
+            vcount = int(three_ddfa.vertices(params).shape[0])
+        except Exception as exc:
+            return False, f"BFM 顶点重建失败：{type(exc).__name__}: {exc}"
+        if vcount < 1000:
+            return False, f"BFM 顶点数量异常：{vcount}"
+        return True, (f"真实人像推理正常：62 维参数，pitch={pitch:.1f}° yaw={yaw:.1f}° "
+                      f"roll={roll:.1f}°，BFM 顶点 {vcount}")
     except Exception as exc:
         return False, f"初始化或推理失败：{type(exc).__name__}: {exc}"
 
