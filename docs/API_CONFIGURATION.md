@@ -1,6 +1,6 @@
 # API 配置说明 (API_CONFIGURATION.md)
 
-**版本**：v7.0.0.1  
+**版本**：v7.0.0.2  
 **基线**：逻辑设计说明书.md §七
 
 ## 一、概述
@@ -58,7 +58,7 @@ HCSP 的 API 配置统一管理在 `app/core/api_providers.py`、`app/core/api_u
 | 5 | 真实推理 | 实际发送输入，获取模型响应 |
 | 6 | 能力检测 | 对应测试结构化输出、图片处理、图片生成或视频任务 |
 
-## 六、自定义 OpenAI 兼容接口（v7.0.0.1）
+## 六、自定义 OpenAI 兼容接口（v7.0.0.2）
 
 供应商表内置一个「自定义 API」条目（内部 key `YLCUSTOM`，provider `openai_custom`），用于接入任意 OpenAI 兼容的图片生成服务。
 

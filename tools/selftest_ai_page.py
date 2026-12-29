@@ -60,19 +60,39 @@ def main() -> int:
     check("预览可改阈值/羽化", page.spin_threshold.isEnabled() and page.spin_feather.isEnabled(),
           f"{page.spin_threshold.value()} / {page.spin_feather.value()}")
     from app.core import image_ai
-    image_ai.set_selected("local", "本地YL模型1")
+    from app.core.settings import settings
+    from app.core.support import button_guard_reset
     image_ai.readiness = lambda key: (True, "测试桩：本地 YL 模型 1 已就绪")
-    page.spin_threshold.setValue(0.42)
-    page.spin_feather.setValue(0.30)
-    page.btn_run.click()
-    QApplication.processEvents()
-    # 执行已进入统一队列；适配器会在轮到它时才创建 _worker
-    while (not page._result) and page._ai_job \
-            and page._ai_job.status not in ("失败", "已取消") \
-            and time.time() - t0 < 400:
+    prev_kind, prev_key = image_ai.selected()
+    try:
+        image_ai.set_selected("local", "本地YL模型1")
+        page.spin_threshold.setValue(0.42)
+        page.spin_feather.setValue(0.30)
+        # 方案就绪后显式展示的「开始合成」按钮才提交真实执行；btn_run 此时是“重新生成方案”
+        check("方案就绪后展示开始合成按钮",
+              page.btn_execute.isVisible() and page.btn_execute.isEnabled(),
+              page.btn_execute.text())
+        _src_t, _tgt_t, _ = page._effective_inputs()
+        check("预览 key 与当前输入一致",
+              page._preview_key == page._preview_signature(_src_t, _tgt_t), "")
+        button_guard_reset("ai_start")
+        page.btn_execute.click()
         QApplication.processEvents()
-        time.sleep(0.05)
-    QApplication.processEvents()
+        # 执行已进入统一队列；适配器会在轮到它时才创建 _worker
+        while (not page._result) and (not page._ai_job or
+                                      page._ai_job.status not in ("已完成", "失败", "已取消")) \
+                and time.time() - t0 < 400:
+            QApplication.processEvents()
+            time.sleep(0.05)
+        QApplication.processEvents()
+        for _ in range(40):
+            if page._result or (page._ai_job and page._ai_job.status in ("失败", "已取消")):
+                break
+            QApplication.processEvents()
+            time.sleep(0.05)
+    finally:
+        settings.set("image_ai_type", prev_kind)
+        settings.set("image_ai_selected", prev_key)
 
     res = page._result or {}
     check("界面流程结束", bool(res), f"{time.time() - t0:.1f}s")

@@ -62,6 +62,46 @@ def laplacian_var(image: np.ndarray) -> float:
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
+def region_laplacian_var(image: np.ndarray, box, region: str = "face") -> float:
+    """人脸区 / 背景区分离的拉普拉斯方差（F4 清晰度分离）。
+
+    - ``region="face"``：仅人脸框内裁剪；
+    - ``region="background"``：整帧拉普拉斯方差，统计人脸框外像素（框内置掩膜）。
+
+    框缺失/过小或图像为空时返回 0.0；缺失指标由调用方按 unavailable 处理，
+    不以默认正常值填充。
+    """
+    if image is None or getattr(image, "size", 0) == 0:
+        return 0.0
+    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    if region == "face":
+        try:
+            x, y, w, h = [int(round(v)) for v in list(box)[:4]]
+        except Exception:
+            return 0.0
+        ih, iw = gray.shape
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(iw, x + w), min(ih, y + h)
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            return 0.0
+        return float(cv2.Laplacian(gray[y0:y1, x0:x1], cv2.CV_64F).var())
+    # background：框外像素
+    try:
+        x, y, w, h = [int(round(v)) for v in list(box)[:4]]
+    except Exception:
+        return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    ih, iw = gray.shape
+    mask = np.ones((ih, iw), dtype=bool)
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(iw, x + w), min(ih, y + h)
+    mask[y0:y1, x0:x1] = False
+    lap = cv2.Laplacian(gray, cv2.CV_64F)
+    outside = lap[mask]
+    if outside.size < 16:
+        return 0.0
+    return float(outside.var())
+
+
 def sharpness_score(variance: float) -> float:
     """清晰度分数：20 以下接近 0，180 以上接近 1（开方曲线更贴近观感）。"""
     try:
@@ -338,15 +378,18 @@ def analyze_regions(image: np.ndarray, box, landmark=None) -> dict:
     glasses = float(res.get("glasses_ratio") or 0.0)
     hair = float(res.get("hair_ratio") or 0.0)
     face_sharp = 0.0
+    bg_sharp = 0.0
     try:
         bx, by, bw, bh = [float(v) for v in list(box)[:4]]
         ih, iw = image.shape[:2]
         fx0, fy0 = max(0, int(bx)), max(0, int(by))
         fx1, fy1 = min(iw, int(bx + bw)), min(ih, int(by + bh))
         if fx1 - fx0 > 8 and fy1 - fy0 > 8:
-            face_sharp = laplacian_var(image[fy0:fy1, fx0:fx1])
+            face_sharp = region_laplacian_var(image, box, "face")
+            bg_sharp = region_laplacian_var(image, box, "background")
     except Exception:
         face_sharp = 0.0
+        bg_sharp = 0.0
     suggestions: list[str] = []
     if occ_score >= 0.45:
         suggestions.append("遮挡较严重，已按遮挡门禁跳过或保护该区域")
@@ -360,6 +403,7 @@ def analyze_regions(image: np.ndarray, box, landmark=None) -> dict:
             "backend": res.get("backend"), "ratios": res.get("ratios") or {},
             "glasses_ratio": round(glasses, 4), "hair_ratio": round(hair, 4),
             "face_sharpness": round(face_sharp, 1),
+            "background_sharpness": round(bg_sharp, 1),
             "protected_ratio": float(res.get("protected_ratio") or 0.0),
             "occlusion": {"score": round(occ_score, 3),
                           "ratio": round(occ_ratio, 3),
@@ -400,6 +444,30 @@ QUALITY_GATES: dict[str, dict] = {
 MIN_METRIC_COVERAGE = 0.60  # 至少 60% 的维度有有效测量
 
 
+def quality_thresholds(overrides: dict | None = None) -> dict:
+    """F4：返回合并后的质量阈值配置（内置默认 < 设置项覆盖 < 调用参数覆盖）。"""
+    from .settings import settings
+    base = {
+        "identity": 0.45,
+        "occlusion": float(QUALITY_GATES["occlusion"]["threshold"]),
+        "pose": float(QUALITY_GATES["misalignment"]["threshold"]),
+        "sharpness_soft": 25.0,
+        "restore_distortion_delta": 0.12,
+        "flicker_max": float(TEMPORAL_THRESHOLDS["flicker_max"]),
+        "identity_std_max": float(TEMPORAL_THRESHOLDS["identity_std_max"]),
+        "color_jump_max": float(TEMPORAL_THRESHOLDS["color_jump_max"]),
+    }
+    for src in (settings.get("quality_threshold_overrides", {}) or {}, overrides or {}):
+        if isinstance(src, dict):
+            for k, v in src.items():
+                if k in base and _metric_available(v):
+                    try:
+                        base[k] = float(v)
+                    except (TypeError, ValueError):
+                        pass
+    return base
+
+
 def _metric_available(value) -> bool:
     """判断一个指标是否具有有效测量结果。"""
     if value is None:
@@ -409,26 +477,35 @@ def _metric_available(value) -> bool:
     return True
 
 
-def assess_final(metrics: dict | None = None) -> dict:
+def assess_final(metrics: dict | None = None,
+                 threshold_overrides: dict | None = None) -> dict:
     """阶段五：最终多维度质量评分与结论。
 
-    质量门禁逻辑（v7.0 修正）：
+    质量门禁逻辑：
     1. 关键指标（identity）必须具备有效结果，缺失时不得 pass；
-    2. 缺失的指标标记为 unknown，不参与综合分计算，但记录在缺陷列表中；
-    3. 身份、遮挡、姿态设置独立质量门禁，任一门禁未通过即判定 retry/fail；
-    4. 只有达到最低指标覆盖率（MIN_METRIC_COVERAGE），才允许给出最终合格结论；
-    5. 同时保留综合评分和各维度独立评分。
-
-    metrics 全部来自可测量指标；缺失的维度不再自动跳过并重新归一化权重。
+    2. 缺失指标标记 unavailable / missing_metrics，绝不填入 0 遮挡之类的虚构正常值，
+       仅在可用维度上重归一权重，同时受 MIN_METRIC_COVERAGE 与门禁约束；
+    3. 身份、遮挡、姿态设置独立质量门禁（阈值支持 settings/参数配置覆盖）；
+    4. 清晰度评分优先采用人脸区 ``face_sharpness``，整帧 ``sharpness`` 仅作参考与兜底。
     """
     m = dict(metrics or {})
-    threshold = float(m.get("threshold", 0.45) or 0.45)
+    thr_cfg = quality_thresholds(threshold_overrides)
+    threshold = float(m.get("threshold", thr_cfg["identity"]) or thr_cfg["identity"])
     identity = m.get("identity")
     pose_score = m.get("pose_score")
     if pose_score is None and isinstance(m.get("pose"), dict):
         pose_score = m["pose"].get("pose_score")
-    occlusion_ratio = float(m.get("occlusion_ratio", 0.0) or 0.0)
+    occ_raw = m.get("occlusion_ratio")
+    has_occ = _metric_available(occ_raw)
+    occlusion_ratio = float(occ_raw) if has_occ else 0.0
     sharpness = m.get("sharpness")
+    face_sharpness = m.get("face_sharpness")
+    background_sharpness = m.get("background_sharpness")
+    from .settings import settings as _settings
+    use_face_sharp = bool(_settings.get("quality_face_sharpness_enabled", True))
+    sharp_for_score = (face_sharpness
+                       if (use_face_sharp and _metric_available(face_sharpness))
+                       else sharpness)
     color_de = m.get("color_delta_e")
     color_step = m.get("color_step")
     edge_stop = m.get("edge_stop")
@@ -456,9 +533,12 @@ def assess_final(metrics: dict | None = None) -> dict:
 
     small_pen = (max(0.0, (48.0 - float(face_size)) / 48.0) * 0.25
                  if face_size is not None else 0.0)
-    scores["structure"] = clamp01(1.0 - 0.55 * min(1.0, occlusion_ratio / 0.40)
-                                  - (0.15 if expression_valid is False else 0.0)
-                                  - small_pen)
+    if has_occ:
+        scores["structure"] = clamp01(1.0 - 0.55 * min(1.0, occlusion_ratio / 0.40)
+                                      - (0.15 if expression_valid is False else 0.0)
+                                      - small_pen)
+    else:
+        missing_metrics.append("structure")
 
     if _metric_available(pose_score):
         scores["pose"] = clamp01(1.0 - float(pose_score))
@@ -472,10 +552,13 @@ def assess_final(metrics: dict | None = None) -> dict:
     else:
         missing_metrics.append("edge")
 
-    scores["occlusion"] = clamp01(1.0 - occlusion_ratio / 0.35)
+    if has_occ:
+        scores["occlusion"] = clamp01(1.0 - occlusion_ratio / 0.35)
+    else:
+        missing_metrics.append("occlusion")
 
-    if _metric_available(sharpness):
-        scores["sharpness"] = sharpness_score(float(sharpness))
+    if _metric_available(sharp_for_score):
+        scores["sharpness"] = sharpness_score(float(sharp_for_score))
     else:
         missing_metrics.append("sharpness")
 
@@ -515,26 +598,31 @@ def assess_final(metrics: dict | None = None) -> dict:
             "metric": gate_cfg["metric_key"],
             "available": _metric_available(metric_value),
             "passed": True,
+            "status": "pass",
             "defect": gate_cfg["defect"],
             "reason": "",
         }
         if not _metric_available(metric_value):
             result["passed"] = False
+            result["status"] = "unknown"
             result["reason"] = f"{gate_cfg['metric_key']} 指标缺失，无法验证"
             gate_failures.append(gate_cfg["defect"])
         elif gate_cfg["defect"] == "identity" and metric_value is not None:
             if float(metric_value) < threshold:
                 result["passed"] = False
+                result["status"] = "fail"
                 result["reason"] = f"身份相似度 {float(metric_value):.3f} < 阈值 {threshold:.3f}"
                 gate_failures.append("identity")
         elif gate_cfg["defect"] == "occlusion":
             if occlusion_ratio >= gate_cfg["threshold"]:
                 result["passed"] = False
+                result["status"] = "fail"
                 result["reason"] = f"遮挡比例 {occlusion_ratio:.1%} >= 阈值 {gate_cfg['threshold']:.0%}"
                 gate_failures.append("occlusion")
         elif gate_cfg["defect"] == "pose" and metric_value is not None:
             if float(metric_value) > gate_cfg["threshold"]:
                 result["passed"] = False
+                result["status"] = "fail"
                 result["reason"] = f"姿态分数 {float(metric_value):.3f} > 阈值 {gate_cfg['threshold']:.3f}"
                 gate_failures.append("pose")
         gate_results[gate_name] = result
@@ -543,9 +631,11 @@ def assess_final(metrics: dict | None = None) -> dict:
         if gate_cfg["defect"] == "identity":
             _check_gate(gate_name, gate_cfg, identity, None)
         elif gate_cfg["defect"] == "occlusion":
-            _check_gate(gate_name, gate_cfg, occlusion_ratio, None)
+            cfg_occ = dict(gate_cfg, threshold=thr_cfg["occlusion"])
+            _check_gate(gate_name, cfg_occ, occlusion_ratio if has_occ else None, None)
         elif gate_cfg["defect"] == "pose":
-            _check_gate(gate_name, gate_cfg, pose_score, scores.get("pose"))
+            cfg_pose = dict(gate_cfg, threshold=thr_cfg["pose"])
+            _check_gate(gate_name, cfg_pose, pose_score, scores.get("pose"))
 
     # 时序稳定性门禁（序列/视频）：非序列场景 N/A；序列缺失未知；闪烁/漂移/跳变/切换判返工
     temporal_gate = {"metric": "temporal", "available": temporal["available"],
@@ -558,7 +648,9 @@ def assess_final(metrics: dict | None = None) -> dict:
         temporal_gate["reason"] = "时序指标缺失，无法验证帧间稳定性"
         gate_failures.append("temporal")
     else:
-        thr = TEMPORAL_THRESHOLDS
+        thr = {"flicker_max": thr_cfg["flicker_max"],
+               "identity_std_max": thr_cfg["identity_std_max"],
+               "color_jump_max": thr_cfg["color_jump_max"]}
         bad: list[str] = []
         if temporal["flicker"] is not None and temporal["flicker"] > thr["flicker_max"]:
             bad.append(f"帧间闪烁 {temporal['flicker']:.1f} > {thr['flicker_max']:.0f}")
@@ -604,15 +696,15 @@ def assess_final(metrics: dict | None = None) -> dict:
         defects.append("identity")
     if "occlusion" in gate_failures:
         defects.append("occlusion")
-    if sharpness is not None and float(sharpness) < 25:
+    if _metric_available(sharp_for_score) and float(sharp_for_score) < thr_cfg["sharpness_soft"]:
         defects.append("sharpness")
     if ((edge_stop is not None and float(edge_stop) > 0.45
          and float(blended_ratio or 0.0) > 0.90)
             or (color_step is not None and float(color_step) > 0.16)):
         defects.append("seam")
-    if pose_score is not None and float(pose_score) > 0.40:
+    if pose_score is not None and float(pose_score) > thr_cfg["pose"]:
         defects.append("pose")
-    if restore_delta is not None and float(restore_delta) > 0.12:
+    if restore_delta is not None and float(restore_delta) > thr_cfg["restore_distortion_delta"]:
         defects.append("restore_distortion")
     if face_size is not None and float(face_size) < 40:
         defects.append("small_face")
@@ -628,7 +720,7 @@ def assess_final(metrics: dict | None = None) -> dict:
 
     strong_identity = (identity is not None and float(identity) < threshold - 0.10
                        and float(pose_score if pose_score is not None else 0.0) < 0.22
-                       and occlusion_ratio < 0.30
+                       and has_occ and occlusion_ratio < 0.30
                        and float(face_size if face_size is not None else 100.0) >= 56)
     retry_codes = {"occlusion", "sharpness", "seam", "restore_distortion", "small_face", "temporal"}
 
@@ -667,12 +759,48 @@ def assess_final(metrics: dict | None = None) -> dict:
     reason = suggestions[0] if suggestions else "质量达标"
 
     rounded_scores = {k: round(v, 3) for k, v in scores.items()}
+    fusion_dims = [scores[k] for k in ("edge", "color") if k in scores]
+    group_scores = {
+        "identity": rounded_scores.get("identity"),
+        "fusion": round(sum(fusion_dims) / len(fusion_dims), 3) if fusion_dims else None,
+        "clarity": rounded_scores.get("sharpness"),
+        "continuity": rounded_scores.get("temporal"),
+        "file_valid": (bool(output_validity.get("passed")) if output_validity is not None else None),
+    }
+    unavailable_dims = {k: True for k in WEIGHTS if k not in rounded_scores}
+    raw_unavailable = [k for k in ("identity", "pose_score", "occlusion_ratio",
+                                   "face_sharpness" if use_face_sharp else "sharpness",
+                                   "color_delta_e", "color_step")
+                       if not _metric_available(m.get(k))]
+    risk_notes = []
+    for gk in gate_failures:
+        gr = gate_results.get({"identity": "identity", "occlusion": "occlusion",
+                               "pose": "pose"}.get(gk, gk), {})
+        if gr.get("reason"):
+            risk_notes.append(str(gr["reason"]))
+    for m_name in missing_metrics:
+        risk_notes.append(f"{_DIM_CN.get(m_name, m_name)}指标不可用/缺失，未计入正常分")
+    for a in (m.get("anomaly_reasons") or []):
+        risk_notes.append(str(a))
     return {
         "version": "7.0",
         "overall": round(overall, 3), "overall_100": int(round(overall * 100)),
         "grade": grade, "verdict": verdict,
         "scores": rounded_scores,
         "scores_100": {k: int(round(v * 100)) for k, v in scores.items()},
+        "group_scores": group_scores,
+        "identity_score": group_scores["identity"],
+        "fusion_score": group_scores["fusion"],
+        "clarity_score": group_scores["clarity"],
+        "continuity_score": group_scores["continuity"],
+        "file_valid": group_scores["file_valid"],
+        "unavailable": unavailable_dims,
+        "unavailable_metrics": sorted(set(raw_unavailable)),
+        "face_sharpness": round(float(face_sharpness), 2) if _metric_available(face_sharpness) else None,
+        "background_sharpness": round(float(background_sharpness), 2) if _metric_available(background_sharpness) else None,
+        "risk_notes": risk_notes,
+        "anomaly_frames": [int(x) for x in (m.get("anomaly_frames") or []) if isinstance(x, (int, float))],
+        "thresholds_used": thr_cfg,
         "dimension_labels": dict(_DIM_CN),
         "weights": {k: WEIGHTS[k] for k in scores if k in WEIGHTS},
         "defects": defects,

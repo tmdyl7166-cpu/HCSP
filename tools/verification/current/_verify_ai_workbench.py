@@ -122,9 +122,10 @@ def main() -> int:
           str(page._ai_job))
 
     if ok_preview:
-        page.btn_run.click()
+        # 006 修复旧脚本按钮误用：btn_run 现为「重新生成方案」，真实执行入口是 btn_execute（_start）
+        page.btn_execute.click()
         app.processEvents()
-        ok_done = wait(app, lambda: bool(page._result), 180)
+        ok_done = wait(app, lambda: bool(page._result), 240)
     else:
         ok_done = False
     res = page._result or {}

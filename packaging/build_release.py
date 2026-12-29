@@ -292,7 +292,9 @@ def compile_installer(version: str, log: Path) -> Path:
     iss = PACKAGING / "installer.iss"
     out = DIST / SETUP_NAME_TEMPLATE.format(version=version)
     if out.exists():
-        out.unlink()
+        raise SystemExit(
+            f"安装包已存在，拒绝覆盖正式产物：{out}\n"
+            f"如需重建请先升级版本号，或人工确认后移走旧包再执行。")
     _run([str(iscc), f"/DAppVersion={version}", f"/DPayloadDir={PAYLOAD}",
           f"/DReleaseDir={DIST}", str(iss)], log)
     if not out.is_file():
@@ -308,7 +310,18 @@ def verify_package(version: str) -> dict:
     digest = _sha256(out)
     size = out.stat().st_size
     sums = DIST / "SHA256SUMS.txt"
-    sums.write_text(f"{digest}  {out.name}\n", encoding="utf-8")
+    # 合并保留其他历史版本哈希记录，不覆盖抹掉旧版本记录；同时另写版本化清单
+    entries: dict[str, str] = {}
+    if sums.is_file():
+        for line in sums.read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.strip().split(None, 1)
+            if len(parts) == 2 and parts[0]:
+                entries[parts[1].lstrip("*")] = parts[0]
+    entries[out.name] = digest
+    lines = [f"{h}  {name}" for name, h in sorted(entries.items())]
+    sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (DIST / f"SHA256SUMS-v{version}.txt").write_text(
+        f"{digest}  {out.name}\n", encoding="utf-8")
     result = {
         "setup": out.name,
         "size_bytes": size,

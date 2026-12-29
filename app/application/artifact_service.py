@@ -45,7 +45,7 @@ class ArtifactService:
 
         artifacts: list[dict[str, Any]] = []
         for f in sorted(root.rglob("*")):
-            if not f.is_file():
+            if not f.is_file() or f.name == "artifact_index.json":
                 continue
             rel = f.relative_to(root)
             info: dict[str, Any] = {

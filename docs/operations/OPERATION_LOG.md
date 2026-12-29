@@ -897,6 +897,7 @@
 - 状态: **PARTIAL / NOT_READY**。根因已定位取证，但 F1–F5 修复未落地、无 A/B 前后对照；三段视频全帧、音轨有效性、AR/面板级回归 NOT RUN；摄像头 BLOCKED。
 - 编号来源: 上一条为 OP-0044。
 - 执行者: ai
+<<<<<<< Updated upstream
 
 ## OP-0046 · 2026-12-28 · docs · TASK-HCSP-VIDEO-QUALITY-FIX-005 章程固化（F1–F5 独立开关/A/B/全帧准入）
 
@@ -911,4 +912,49 @@
 - 文档同步: 本章程与 tracker 第 10 节；005 执行阶段的报告与证据将落 `reports/video_quality_fix_005/`、临时产物落 `Cache/`。
 - 状态: **PLANNED / PARTIAL**。005 未开工；F1–F5 修复、全帧、音轨、AR/面板回归均 NOT RUN；摄像头 BLOCKED。
 - 编号来源: 上一条为 OP-0045。
+=======
+
+## OP-0046 · 2026-12-28 · docs · TASK-HCSP-VIDEO-QUALITY-FIX-005 章程固化（F1–F5 独立开关/A/B/全帧准入）
+
+- 目标: 把 004 已定位的两个质量缺陷转成下一轮可执行的 005 章程：F1–F5 定义、独立开关要求、硬性准入条件与六阶段执行顺序；本轮不改动产品代码、不打包、不 bump。
+- 变更:
+  - `reports/video_quality_fix_005/CHARTER.md` 新增 — 005 范围/F1–F5 落点与 A/B 证据/准入条件/执行顺序
+  - `PROJECT_EXECUTION_TRACKER.md` 修改 — 追加第 10 节 005 PLANNED 计划；修正第 9 节两处路径前缀笔误
+- 验证:
+  - 代码落点已对照真实源码复核：外层融合 `assistant.py` 图片 ~959-962 / 视频 ~2256-2259，实现 `registry.py` `_blend` 236-293（回填公式 292）；修复强度 `registry.py` `_restore` 178-230；光照键 `settings.py` 208-209。
+  - 本轮未跑门禁（用户要求不重复已通过的基础门禁）；产品代码零改动。
+- 回滚: 删除 `reports/video_quality_fix_005/`，回退 tracker 第 10 节与第 9 节笔误修正；无代码/资源/授权改动。
+- 文档同步: 本章程与 tracker 第 10 节；005 执行阶段的报告与证据将落 `reports/video_quality_fix_005/`、临时产物落 `Cache/`。
+- 状态: **PLANNED / PARTIAL**。005 未开工；F1–F5 修复、全帧、音轨、AR/面板回归均 NOT RUN；摄像头 BLOCKED。
+- 编号来源: 上一条为 OP-0045。
+- 执行者: ai
+
+## OP-0047 · 2026-12-28 · build/release · TASK-HCSP-OPTIMIZATION-COMPLETE-006：版本升级 7.0.0.2、Inno 正式打包与发布报告收口
+
+- 目标: 承接 006 阶段 F1–F5 优化与全量门禁结论，统一升版本到 7.0.0.2，由 Inno Setup 构建正式 Windows 安装包并落校验和；新设备人工验收与干净目录安装闭环如实标 DEFERRED / NOT RUN，不假实现。
+- 变更:
+  - `app/core/paths.py`｜修改｜`APP_VERSION` 7.0.0.1→7.0.0.2，`APP_BUILD_DATE`→2026-12-28
+  - `packaging/version_app.txt`、`version_installer.txt`、`version_uninstaller.txt`｜修改｜元组 `(7,0,0,1)`→`(7,0,0,2)`，字符串 `7.0.0.1`→`7.0.0.2`
+  - `packaging/installer.iss`｜修改｜`AppVersion` 默认值→7.0.0.2（构建时由 `/DAppVersion=` 覆盖）
+  - `app/resources/功能说明书.html`｜修改｜版本标签与页脚→v7.0.0.2（2026-12-28）
+  - `README.md`、`发布说明.md`、`EULA.md`、`docs/API_CONFIGURATION.md`｜修改｜当前版本口径同步 v7.0.0.2 / 7.0.0.2；发布说明保留 v7.0.0.1 历史快照
+  - `app/ai/assistant.py`｜修改｜阶段记录过滤键名 `name`→`stage`，修复音轨合成状态误判（py_compile rc=0）
+  - `reports/optimization_complete_006/12_RELEASE/`｜新增｜RELEASE_NOTES / VERSION_MANIFEST / BUILD_PACKAGE / INSTALL_VERIFICATION / NEW_DEVICE_ACCEPTANCE_DEFERRED 五份
+  - `reports/optimization_complete_006/FINAL_DELIVERY_REPORT.md`｜新增｜A–N 交付清单与 PARTIAL 结论
+- 验证:
+  - `python -m tools.quality_gates.verify_versions`｜PASS rc=0｜`APP_VERSION=7.0.0.2 → 7.0.0.2 / v7.0.0.2`
+  - `python -m tools.quality_gates.verify_bundled_assets`｜PASS rc=0｜44/44，功能说明书版本与 APP_VERSION 一致 v7.0.0.2
+  - `python -m tools.quality_gates.static_check`｜PASS rc=0｜329 文件 · 0 错误 · 41 警告（既有 `except: pass` 基线）
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS rc=0｜事实区块与 static_check.json / test_results.json 吻合
+  - `python packaging/build_release.py --preflight-only`｜PASS｜7 随包模型、ffmpeg v9.0.2、虚摄 DLL、内置资源就绪
+  - `python packaging/build_release.py --build-installer`｜PASS rc=0｜onedir 载荷 1450.7 MB / 317 条目；Inno 编译 551.813s；产物 `HCSP-Setup-v7.0.0.2-x64.exe` 1,111,646,352 B（1060.15 MB）
+  - 校验和：`verify_package` + `Get-FileHash` 复核 SHA256 `4676f5fc57d7cda019736a9494fcaf8a5d04f9241827ce1ffb3db04098c3e477`，写入 `SHA256SUMS.txt`（合并保留旧版）与 `SHA256SUMS-v7.0.0.2.txt`
+  - onedir 启动冒烟（offscreen）：打包二进制启动到授权门禁，日志 `v7.0.0.2 · Python 3.12.10 · win32`，进程存活 22s / RSS 65.2 MB，stderr 0 行无 Traceback，随后受控终止
+  - 测试回归基线沿用 `reports/test_results.json`：86 项 · 79 PASS · 0 失败 · 0 错误 · 7 未执行 · 1409 用例；本轮未新增/改动测试用例，计数无变化
+  - 定向复跑：`python -m unittest tests.unit.test_f1_outer_blend test_f2_restore_policy test_f3_lighting_guard test_f4_region_sharpness test_f5_error_trace_audio`｜OK rc=0｜Ran 41 tests in 3.301s（assistant.py 键名修复未破坏 F1–F5 用例）
+- 回滚: `git checkout --` 上述已跟踪版本/文档/源码文件；删除 `12_RELEASE/` 与 `FINAL_DELIVERY_REPORT.md`；删除新包 `releases/HCSP-Setup-v7.0.0.2-x64.exe` 及对应 `SHA256SUMS-v7.0.0.2.txt` 与 `SHA256SUMS.txt` 中新行；`C:\HCSP_build` 为构建中间产物可 `--clean-build` 清除。旧包 `v7.0.0.1` 未触碰。
+- 文档同步: 本日志、`PROJECT_EXECUTION_TRACKER.md` 追加第 11 节；12_RELEASE 五份与最终交付报告；历史/归档/validation 目录内 7.0.0.0/7.0.0.1 快照保留不改。
+- 状态: **PARTIAL**。自动化门禁、源码优化与正式打包已闭合；三素材 QA verdict 仍为 `retry`，干净目录安装闭环、卸载-重装用户数据保留、新设备人工观感/实播验收 NOT RUN / DEFERRED；`quality_mode=full` 长档与逐帧内存序列（缺 psutil）未采。
+- 编号来源: 上一条为 OP-0046。
+>>>>>>> Stashed changes
 - 执行者: ai

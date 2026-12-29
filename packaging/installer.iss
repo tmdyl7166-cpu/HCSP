@@ -5,7 +5,7 @@
 #define AppName "夜灵 AI Face Studio"
 #define AppPublisher "NightSpirit Studio"
 #ifndef AppVersion
-  #define AppVersion "7.0.0.1"
+  #define AppVersion "7.0.0.2"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "C:\HCSP_build\payload"

@@ -208,6 +208,23 @@ DEFAULTS: dict[str, Any] = {
     "illumination_match_enabled": True,         # 换脸融合时使用 LAB 颜色与光照匹配
     "illumination_match_strength": 1.0,         # 光照匹配强度 0~1
     "illumination_shadow_aware": True,          # 阴影区分区亮度协调
+<<<<<<< Updated upstream
+=======
+    "illumination_highlight_guard": True,       # F3：高光溢出保护（候选使高光截断像素占比增加超限时回退）
+    "illumination_highlight_clip_max": 0.03,    # F3：允许的高光截断占比最大增量
+    "illumination_side_face_pose_offset": 0.22, # F3：超过该鼻偏移比例按侧脸抑制色度强拉，保护阴影层次
+    "redundant_outer_blend_enabled": True,     # F1：冗余外层通用二次融合开关；True 走外层接缝融合，False 旁路直接用引擎内部结果
+    "blend_preserve_interior": True,            # F1：外层融合仅在外圈接缝带过渡，人脸内部 alpha=1 不回填原目标脸
+    "blend_pose_guard_enabled": True,           # F1：极端侧脸/姿态偏移时跳过外层通用二次融合，保留内层换脸结果
+    "blend_pose_guard_offset": 0.38,            # F1：鼻点相对双眼中点偏移/脸宽超过该值判定为侧脸风险
+    "restore_adaptive_enabled": True,           # F2：自动/内部恢复按人脸清晰度、尺寸、姿态、遮挡调制强度
+    "restore_auto_max_strength": 0.85,          # F2：自动与重试路径 GFPGAN 强度上限（显式指定强度不受此上限压制）
+    "restore_retry_strength": 0.55,             # F2：返工/重试恢复的基础强度（替代散落的硬编码 1.0）
+    "restore_face_sharpness_trigger": 35.0,     # F2：自动补修复按人脸区 Laplacian 方差阈值触发（非整帧灰度）
+    "quality_face_sharpness_enabled": True,     # F4：清晰度评分与偏软重试优先用人脸区清晰度（不被人为保留字段替代）
+    "quality_face_sharpness_min": 25.0,         # F4：人脸区清晰度偏软阈值（替代整帧 Laplacian<25）
+    "quality_threshold_overrides": {},          # F4：质量门禁/维度阈值覆盖字典（空=默认阈值）
+>>>>>>> Stashed changes
     "smart_scheduler_enabled": True,            # 智能工具调度：按素材条件决定是否调用增强模块
     "quality_report_enabled": True,             # 输出多维度质量报告（写入任务报告）
     "restore_auto_select": True,                # True=按人脸清晰度自动选择 CodeFormer(<35)/GFPGAN

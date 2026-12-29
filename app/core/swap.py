@@ -28,7 +28,7 @@ from time import perf_counter
 import numpy as np
 
 from . import (face_parsing, illumination_match, landmarker, models, model_specs,
-               occlusion, restore_models, swap_models)
+               occlusion, restore_models, scheduler, swap_models)
 from .model_manager import _ensure_ort, manager as model_manager
 from .paths import MODELS_DIR
 from .performance_monitor import FrameMetric, ProcessingMode, monitor as perf_monitor
@@ -721,7 +721,8 @@ class SwapEngine:
              face_parsing: bool | None = None,
              illumination_strength: float | None = None,
              use_landmarker: bool | None = None,
-             identity_guard: bool | None = None) -> tuple[np.ndarray, int]:
+             identity_guard: bool | None = None,
+             adaptive_restore: bool | None = None) -> tuple[np.ndarray, int]:
         """对 frame 中的人脸换脸。targets 为空表示画面里所有可用人脸。
 
         faces 可传入已经检测好的人脸，避免调用方为“按人物筛选”再检测一遍。
@@ -747,7 +748,8 @@ class SwapEngine:
                                             face_parsing=face_parsing,
                                             illumination_strength=illumination_strength,
                                             use_landmarker=use_landmarker,
-                                            identity_guard=identity_guard)
+                                            identity_guard=identity_guard,
+                                            adaptive_restore=adaptive_restore)
             except Exception as exc:
                 # 实时线程不能被单帧推理异常打断；离线保持抛错，避免静默产出坏结果。
                 self._last_error = str(exc)
@@ -765,6 +767,8 @@ class SwapEngine:
                 "restore_failed": int(profile.get("restore_failed", 0)),
                 "occlusion_skipped": int(profile.get("occlusion_skipped", 0)),
                 "restore_error": str(getattr(self, "_last_restore_error", "")),
+                "restore_strength": round(float(getattr(self, "_restore_strength", 0.0) or 0.0), 4),
+                "restore_details": [dict(d) for d in (profile.get("restore_details") or [])],
                 "landmarker": str(profile.get("landmarker", "")),
                 "pose": dict(profile.get("pose") or {}),
                 "parsing": dict(profile.get("parsing") or {}),
@@ -798,19 +802,21 @@ class SwapEngine:
                    face_parsing: bool | None = None,
                    illumination_strength: float | None = None,
                    use_landmarker: bool | None = None,
-                   identity_guard: bool | None = None):
+                   identity_guard: bool | None = None,
+                   adaptive_restore: bool | None = None):
         profile = {"detect_ms": 0.0, "align_ms": 0.0, "swap_ms": 0.0,
                    "blend_ms": 0.0, "restore_ms": 0.0, "parsing_ms": 0.0,
                    "restore_skipped": 0, "restore_failed": 0,
+                   "restore_details": [],
                    "occlusion_skipped": 0, "landmarker": "", "pose": {},
                    "parsing": {}, "illumination": {}}
         self._last_profile = profile
         self._last_restore_error = ""
-        self._restore_strength = max(0.0, min(1.0, float(restore_strength)))
+        self._restore_strength = max(0.0, min(1.0, float(restore_strength or 0.0)))
         if restore and self._restore_strength <= 0.0:
             # v6.1 修复：调用方显式要求修复但没给强度时，不能静默变成“修复 0 强度”。
             cfg = float(settings.get("swap_restore_strength", 0.0) or 0.0)
-            self._restore_strength = cfg if cfg > 0.0 else 0.6
+            self._restore_strength = scheduler.fixed_or_default_strength(cfg)
         parsing_on = self._face_parsing_enabled if face_parsing is None else bool(face_parsing)
         if mode is not None and ProcessingMode.normalize(mode) is ProcessingMode.REALTIME \
                 and face_parsing is None:
@@ -930,8 +936,43 @@ class SwapEngine:
                         occ_score = float(occ.get("score") or 0.0)
                     if occ_score >= self._occlusion_threshold or occ_score > 0.45:
                         skip = True
+                orig_face_sharp = _roi_laplacian_var(frame, f.box)
+                swap_face_sharp = _roi_laplacian_var(out, f.box)
+                pose_off = scheduler.face_pose_offset_from_lm(f.landmark, f.box)
+                pol = scheduler.adaptive_restore_strength(
+                    self._restore_strength,
+                    face_sharpness=orig_face_sharp,
+                    face_size=min(float(f.box[2]), float(f.box[3])),
+                    pose_offset=pose_off,
+                    occlusion_score=occ_score,
+                    apply_cap=False,
+                    # 006 修复：显式固定强度（含 restore_strength=0 走默认 0.6）不被自适应静默压到 0.35；
+                    # 仅调用方显式传 adaptive_restore=True（如 assistant restore_strength=None 自适应模式）时调制。
+                    enabled=bool(adaptive_restore),
+                )
+                detail = {
+                    "box": [round(float(v), 1) for v in f.box[:4]],
+                    "strength_requested": round(float(self._restore_strength), 4),
+                    "restore_strength": round(float(pol["strength"]), 4),
+                    "restore_level": pol["level"],
+                    "pose_offset": round(pose_off, 4),
+                    "occlusion_score": round(float(occ_score), 4),
+                    "sharpness_target_orig": round(float(orig_face_sharp), 2),
+                    "sharpness_before": round(float(swap_face_sharp), 2),
+                    "sharpness_after": None,
+                    "restore_status": "pending",
+                    "restore_reason": pol["reason"],
+                    "restore_seconds": 0.0,
+                    "degraded": False,
+                }
                 if skip:
                     profile["restore_skipped"] += 1
+                    detail["restore_status"] = "skipped_occlusion"
+                    detail["degraded"] = True
+                    detail["restore_reason"] = f"遮挡分 {occ_score:.2f} 超门禁，跳过恢复保留原纹理"
+                elif not pol["run"]:
+                    profile["restore_skipped"] += 1
+                    detail["restore_status"] = "skipped_policy"
                 else:
                     t = perf_counter()
                     try:
@@ -939,20 +980,32 @@ class SwapEngine:
                         prot = times.get("_protected_mask")
                         try:
                             out = self._restore_one(
-                                out, f.landmark, strength=self._restore_strength,
+                                out, f.landmark, strength=pol["strength"],
                                 protected=prot, in_place=True)
                         except TypeError as te:
                             if "protected" in str(te) or "in_place" in str(te):
                                 out = self._restore_one(
-                                    out, f.landmark, strength=self._restore_strength)
+                                    out, f.landmark, strength=pol["strength"])
                             else:
                                 raise
+                        detail["restore_seconds"] = round(perf_counter() - t, 4)
+                        detail["sharpness_after"] = round(
+                            _roi_laplacian_var(out, f.box), 2)
+                        detail["restore_status"] = "restored"
+                        detail["restore_reason"] = pol["reason"]
                         profile["restore_ms"] += (perf_counter() - t) * 1000.0
                     except Exception as exc:
                         # GFPGAN 显存不足/模型异常时保住已换脸结果，绝不让修复拖垮整帧。
+                        detail["restore_seconds"] = round(perf_counter() - t, 4)
                         profile["restore_ms"] += (perf_counter() - t) * 1000.0
                         profile["restore_failed"] += 1
                         self._last_restore_error = f"{type(exc).__name__}: {exc}"
+                        detail["restore_status"] = "failed_kept_swap"
+                        detail["degraded"] = True
+                        detail["error"] = self._last_restore_error
+                        detail["restore_reason"] = (
+                            f"GFPGAN 恢复异常，降级保留换脸结果：{self._last_restore_error}")
+                profile["restore_details"].append(detail)
         return out, done
 
     def _run_tiles(self, tiles, spec, target_name, source_name, source_input):
@@ -1129,9 +1182,26 @@ class SwapEngine:
         if restore_strength is None:
             restore_strength = float(settings.get("swap_restore_strength", 0.0) or 0.0)
             if restore and restore_strength <= 0.0:
-                restore_strength = 0.6
+                restore_strength = scheduler.RESTORE_DEFAULT_STRENGTH
         return self.swap(image, source, targets, restore=restore, color=color, feather=feather,
                          restore_strength=restore_strength)
+
+
+def _roi_laplacian_var(image: np.ndarray, box) -> float:
+    """人脸框内 Laplacian 方差（避免整帧背景纹理误导清晰度判断）。"""
+    import cv2
+    try:
+        x, y, w, h = [int(round(float(v))) for v in box[:4]]
+        x0, y0 = max(0, x), max(0, y)
+        x1 = min(image.shape[1], x + max(0, w))
+        y1 = min(image.shape[0], y + max(0, h))
+        roi = image[y0:y1, x0:x1]
+        if roi.size == 0:
+            return 0.0
+        gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if roi.ndim == 3 else roi
+        return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    except Exception:
+        return 0.0
 
 
 def _pick_face(faces: list[DetectedFace],

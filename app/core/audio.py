@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 
@@ -73,6 +74,115 @@ def probe(path: str) -> dict:
     return info
 
 
+def count_decoded_frames(path: str) -> int:
+    """用 OpenCV 实际逐帧解码计数（返回真实可解码帧数，而非容器声明帧数）。"""
+    if not path or not os.path.exists(path):
+        return 0
+    try:
+        import cv2
+        cap = cv2.VideoCapture(path)
+        if not cap.isOpened():
+            cap.release()
+            return 0
+        n = 0
+        while True:
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                break
+            n += 1
+        cap.release()
+        return n
+    except Exception as exc:
+        note_swallowed("app/core/audio.py:count_decoded_frames", exc)
+        return 0
+
+
+def video_stream_duration(path: str) -> float:
+    """用实际帧数与帧率估算精确视频时长（秒）；读不到返回 0。"""
+    if not path or not os.path.exists(path):
+        return 0.0
+    try:
+        import cv2
+        cap = cv2.VideoCapture(path)
+        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+        n_meta = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        cap.release()
+        if fps > 0.01 and n_meta > 0:
+            return round(n_meta / fps, 6)
+    except Exception:
+        pass
+    return 0.0
+
+
+def decode_audio_pcm(path: str, sample_rate: int = 48000, channels: int = 2) -> dict:
+    """把音频流解码成 PCM 并统计时长/电平，验证可真实解码播放而非仅有音轨标记。"""
+    info = {"ok": False, "sample_rate": sample_rate, "channels": channels,
+            "samples_per_channel": 0, "seconds": 0.0, "peak": 0.0, "rms": 0.0,
+            "error": ""}
+    exe = ffmpeg_exe()
+    if not exe or not path or not os.path.exists(path):
+        info["error"] = "ffmpeg 或文件不可用"
+        return info
+    cmd = [exe, "-v", "error", "-i", path, "-map", "0:a:0", "-vn",
+           "-ac", str(int(channels)), "-ar", str(int(sample_rate)),
+           "-f", "f32le", "pipe:1"]
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=180,
+                           creationflags=_CREATE_NO_WINDOW)
+    except Exception as exc:
+        info["error"] = f"{type(exc).__name__}: {exc}"
+        return info
+    if p.returncode != 0 or not p.stdout:
+        info["error"] = (p.stderr or b"").decode("utf-8", errors="replace")[-200:] or "PCM 解码为空"
+        return info
+    try:
+        import numpy as np
+        pcm = np.frombuffer(p.stdout, dtype=np.float32)
+        if pcm.size == 0:
+            info["error"] = "PCM 样本数为 0"
+            return info
+        mono_frames = int(pcm.size // max(1, int(channels)))
+        info.update({"ok": True, "samples_per_channel": mono_frames,
+                     "seconds": round(mono_frames / float(sample_rate), 4),
+                     "peak": round(float(np.max(np.abs(pcm))), 5),
+                     "rms": round(float(np.sqrt(np.mean(pcm.astype(np.float64) ** 2))), 6)})
+    except Exception as exc:
+        info["error"] = f"PCM 解析失败：{type(exc).__name__}: {exc}"
+    return info
+
+
+def parse_audio_stream(text: str) -> dict:
+    """从 `ffmpeg -i` 输出解析音轨编码、采样率与声道数（纯函数，可单测）。"""
+    m = re.search(r"Audio:\s*([^,\n]+?)\s*(?:\([^)]*\))?\s*,\s*(\d+)\s*Hz,\s*([^,\n]+)",
+                  str(text or ""))
+    if not m:
+        return {"available": False, "codec": "", "sample_rate": 0, "channels": 0}
+    ch_raw = m.group(3).strip().lower()
+    ch_map = {"mono": 1, "stereo": 2, "2.1": 3, "quad": 4, "4.0": 4,
+              "5.0": 5, "5.1": 6, "7.1": 8}
+    channels = ch_map.get(ch_raw, 0)
+    if not channels and ch_raw.endswith(" channels"):
+        num = ch_raw.split()[0]
+        if num.isdigit():
+            channels = int(num)
+    return {"available": True, "codec": m.group(1).strip(),
+            "sample_rate": int(m.group(2)), "channels": channels}
+
+
+def probe_audio_stream(path: str) -> dict:
+    """读取素材音轨编码、原始采样率与声道数。"""
+    exe = ffmpeg_exe()
+    if not exe or not path or not os.path.exists(path):
+        return {"available": False, "codec": "", "sample_rate": 0, "channels": 0}
+    try:
+        p = subprocess.run([exe, "-hide_banner", "-i", path],
+                           capture_output=True, text=True, timeout=20,
+                           creationflags=_CREATE_NO_WINDOW)
+        return parse_audio_stream((p.stderr or "") + (p.stdout or ""))
+    except Exception:
+        return {"available": False, "codec": "", "sample_rate": 0, "channels": 0}
+
+
 def concat_videos(paths: list[str], out_path: str, timeout: int = 600) -> tuple[bool, str]:
     """用 concat demuxer 把同参数的分片无损拼成一个文件（不重编码）。"""
     exe = ffmpeg_exe()
@@ -115,9 +225,18 @@ def concat_videos(paths: list[str], out_path: str, timeout: int = 600) -> tuple[
         except OSError as exc:
             note_swallowed("app/core/audio.py:concat_videos.invalid_tmp", exc)
         return False, "拼接后无法读出画面"
+    expect_frames = sum(count_decoded_frames(p) for p in paths)
+    got_frames = count_decoded_frames(tmp)
+    if expect_frames > 0 and got_frames != expect_frames:
+        try:
+            os.remove(tmp)
+        except OSError as exc:
+            note_swallowed("app/core/audio.py:concat_videos.frame_mismatch", exc)
+        return False, (f"拼接后实际解码帧数不一致（{got_frames} vs 期望 {expect_frames}），"
+                       "未替换正式输出，交由重编码拼接兜底")
     # 先确认临时文件可读，再原子替换正式输出；失败不得破坏旧成片。
     replace_with_retry(tmp, out_path)
-    return True, "ffmpeg 无损拼接"
+    return True, f"ffmpeg 无损拼接（解码帧数 {got_frames}/{expect_frames} 一致）"
 
 
 def mux_audio(video_path: str, source_path: str, out_path: str,
@@ -138,11 +257,30 @@ def mux_audio(video_path: str, source_path: str, out_path: str,
     if os.path.exists(tmp):
         os.remove(tmp)
     before = probe(video_path)
+    expected_frames = count_decoded_frames(video_path)
+    vdur = 0.0
+    if expected_frames > 0:
+        try:
+            import cv2
+            cap = cv2.VideoCapture(video_path)
+            fps_v = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+            cap.release()
+            if fps_v > 0.01:
+                vdur = expected_frames / fps_v
+        except Exception:
+            vdur = 0.0
+    if vdur <= 0.0:
+        vdur = before["duration"] or float(src.get("duration") or 0.0)
+    # 修复（006）：去掉 `-shortest`——它会在 AAC 包边界截掉尾部视频包（S-03 曾 161 帧变 157）。
+    # 改用精确视频时长 `-t` 限制输出，并在替换前核对真实解码帧数完全一致。
     cmd = [exe, "-y", "-hide_banner", "-loglevel", "error",
            "-i", video_path, "-i", source_path,
            "-map", "0:v:0", "-map", "1:a:0",
            "-c:v", "copy", "-c:a", codec, "-ar", "48000", "-ac", "2",
-           "-b:a", "192k", "-shortest", "-movflags", "+faststart", tmp]
+           "-b:a", "192k", "-movflags", "+faststart"]
+    if vdur > 0.0:
+        cmd += ["-t", f"{vdur:.6f}"]
+    cmd += [tmp]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                            creationflags=_CREATE_NO_WINDOW)
@@ -170,14 +308,32 @@ def mux_audio(video_path: str, source_path: str, out_path: str,
         except OSError as exc:
             note_swallowed("app/core/audio.py:mux_audio.invalid_tmp", exc)
         return False, "合并后读不到画面"
+    if expected_frames > 0:
+        got_frames = count_decoded_frames(tmp)
+        if got_frames != expected_frames:
+            try:
+                os.remove(tmp)
+            except OSError as exc:
+                note_swallowed("app/core/audio.py:mux_audio.frame_mismatch", exc)
+            return False, (f"合并后实际解码帧数不一致（{got_frames} vs {expected_frames}），"
+                           "已拒绝替换正式输出")
     if before["duration"] and got["duration"]:
         drift = abs(got["duration"] - before["duration"])
-        if drift > 0.2:
+        if drift > max(0.2, (2.0 / 25.0)):
             try:
                 os.remove(tmp)
             except OSError as exc:
                 note_swallowed("app/core/audio.py:mux_audio.invalid_tmp", exc)
             return False, (f"输出时长与原片不一致（{got['duration']:.2f}s vs "
                            f"{before['duration']:.2f}s），未替换正式输出")
+    pcm = decode_audio_pcm(tmp, 48000, 2)
+    if not pcm.get("ok") or int(pcm.get("samples_per_channel") or 0) <= 0:
+        try:
+            os.remove(tmp)
+        except OSError as exc:
+            note_swallowed("app/core/audio.py:mux_audio.pcm_empty", exc)
+        return False, f"合并后音轨 PCM 解码失败：{pcm.get('error') or '无样本'}"
     replace_with_retry(tmp, out_path)
-    return True, f"已保留原视频音轨（48kHz 立体声，{got['duration']:.2f}s）"
+    return (True, f"已保留原视频音轨（48kHz 立体声，{got['duration']:.2f}s，"
+                  f"视频解码帧数 {expected_frames or count_decoded_frames(out_path)} 一致，"
+                  f"PCM 时长 {pcm['seconds']:.2f}s）")

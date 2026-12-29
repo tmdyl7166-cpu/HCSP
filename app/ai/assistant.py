@@ -29,6 +29,7 @@ from ..core.paths import MODELS_DIR
 from ..core.settings import settings
 from ..core.swap import SwapEngine
 from ..pipeline import Ledger
+from ..pipeline import ledger as ledger_mod
 from ..engines import registry
 from . import diagnose, llama_cpp_client as ollama_client, planner, policy, replanner
 from .planner import MaterialFacts, Plan, PlanStep
@@ -374,6 +375,73 @@ def _step_params(plan: Plan, engine_id: str) -> dict:
     return {}
 
 
+<<<<<<< Updated upstream
+=======
+def _outer_blend_enabled() -> bool:
+    """F1：是否启用冗余的外层通用二次融合（图片/视频两路共用同一语义）。
+
+    引擎内部 `_paste_back` 已完成遮罩 + 羽化 + 光照 + 颗粒贴回；外层通用椭圆二次
+    融合为冗余步骤，侧脸/框偏移时会把原目标脸二次回填、稀释身份。默认 True 保留
+    旧行为；False 时跳过该外层融合，直接采用引擎内部合成结果。
+    """
+    return bool(settings.get("redundant_outer_blend_enabled", True))
+
+
+_LAST_OUTER_BLEND_INFO: dict = {}
+
+
+def _outer_blend(before, after, blend_p: dict | None = None,
+                 feather: float | None = None, color: bool | None = None,
+                 illum_strength: float | None = None,
+                 faces: list | None = None):
+    """F1 统一外层融合入口（图片主路径 / 图片返工 / 视频主路径 / 视频返工共用）。
+
+    受 `redundant_outer_blend_enabled` 开关控制：
+    - 开关 OFF：旁路外层二次融合，直接返回引擎内部结果 ``after``（纯旁路）；
+    - 开关 ON：执行 `blend_fusion` 外层接缝融合（默认内部实心保护 + 侧脸姿态保护 +
+      光照匹配强度透传；引擎内部融合结果本身保持不变）。
+
+    返回 ``(合成图, 是否执行了外层融合)``；最近一次融合详情写入 `_LAST_OUTER_BLEND_INFO`。
+    """
+    global _LAST_OUTER_BLEND_INFO
+    _LAST_OUTER_BLEND_INFO = {}
+    if not _outer_blend_enabled():
+        _LAST_OUTER_BLEND_INFO = {"blend_mode": "bypassed_by_f1_flag", "faces": 0}
+        return after, False
+    blend_p = dict(blend_p or {})
+    use_feather = float(blend_p.get("feather", 0.22)) if feather is None else float(feather)
+    use_color = bool(blend_p.get("color", True)) if color is None else bool(color)
+    extra: dict = {
+        "preserve_interior": bool(settings.get("blend_preserve_interior", True)),
+        "pose_guard": bool(settings.get("blend_pose_guard_enabled", True)),
+    }
+    if illum_strength is not None and float(illum_strength) > 0.0:
+        extra["illumination_strength"] = float(illum_strength)
+    if faces is not None:
+        extra["faces"] = faces
+    res = registry.get("blend_fusion").run(
+        before=before, after=after, box=None,
+        color=use_color, feather=use_feather, **extra)
+    _LAST_OUTER_BLEND_INFO = {
+        "blend_mode": res.get("blend_mode") or "outer_blend",
+        "blend_faces": int(res.get("faces") or 0),
+        "blend_skipped": res.get("skipped_faces") or [],
+        "outer_illumination": res.get("illumination") or {},
+    }
+    return res["image"], True
+
+
+def _persist_process_trace(out_dir: str, stamp: str, trace_doc: dict) -> str:
+    """把任务级 process_trace 原子写入 out_dir/trace_<stamp>.json。"""
+    p = os.path.join(out_dir, f"trace_{stamp}.json")
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(trace_doc, f, ensure_ascii=False, indent=2, default=str)
+    replace_with_retry(tmp, p)
+    return p
+
+
+>>>>>>> Stashed changes
 def _only_largest(swap_p: dict, plan: Plan, embs: dict | None = None) -> bool:
     """统一“只换最大脸”的判定，避免计划参数与执行层各说各话。
 
@@ -771,6 +839,11 @@ def _sched_args_from(sched, restore_wanted: bool) -> dict:
     args["restore_model"] = (
         str((rmd.params or {}).get("model") or "")
         if (rmd is not None and rmd.run and restore_wanted) else "")
+    rst = sched.get("restore")
+    args["restore_strength"] = (
+        round(float(rst.strength), 4)
+        if (rst is not None and rst.run and float(rst.strength or 0.0) > 0.0)
+        else (scheduler.RESTORE_LIGHT if restore_wanted else 0.0))
     return args
 
 
@@ -901,7 +974,7 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
         rd = sched.get("restore")
         if restore_wanted:
             if rd is not None and not rd.run:
-                scheduler_restore_strength = scheduler_restore_strength or 0.35
+                scheduler_restore_strength = scheduler_restore_strength or scheduler.RESTORE_LIGHT
             elif rd is not None:
                 scheduler_restore_strength = (
                     scheduler_restore_strength or float(rd.strength or 0.0))
@@ -910,7 +983,7 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
             # 素材模糊但方案没要求修复：调度器建议时自动补一次适度修复
             restore_wanted = True
             auto_restore = True
-            scheduler_restore_strength = float(rd.strength or 0.55)
+            scheduler_restore_strength = float(rd.strength or scheduler.RESTORE_MEDIUM)
 
     restore_model_name = ""
     if sched is not None and restore_wanted:
@@ -955,6 +1028,7 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
               pose=swap_info.get("pose") or {},
               note=degrade)
 
+<<<<<<< Updated upstream
     lead = ledger.start("blend", feather=float(blend_p.get("feather", 0.22)))
     blended = registry.get("blend_fusion").run(
         before=img, after=raw, box=None,
@@ -962,6 +1036,22 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
         feather=float(blend_p.get("feather", 0.22)))["image"]
     blend_path = _save_image(os.path.join(art, "02_blend.jpg"), blended)
     ledger.ok(lead, artifact=blend_path)
+=======
+    if _outer_blend_enabled():
+        lead = ledger.start("blend", feather=float(blend_p.get("feather", 0.22)),
+                            illumination_strength=illum_arg)
+        blended, _ = _outer_blend(img, raw, blend_p, illum_strength=illum_arg)
+        blend_path = _save_image(os.path.join(art, "02_blend.jpg"), blended)
+        ledger.ok(lead, artifact=blend_path, **_LAST_OUTER_BLEND_INFO)
+    else:
+        # F1：旁路冗余外层二次融合，直接采用引擎内部合成结果（raw）。
+        blended = raw
+        blend_path = _save_image(os.path.join(art, "02_blend.jpg"), blended)
+        rec = ledger.skip("blend", "外层二次融合已按设置旁路（redundant_outer_blend_enabled=False）")
+        rec["outputs"]["artifact"] = blend_path
+        rec["outputs"]["blend_mode"] = "bypassed_by_f1_flag"
+        ledger.save()
+>>>>>>> Stashed changes
 
     if restore_usm:
         lead = ledger.start("restore_usm", strength=float(restore_p.get("strength", 1.0)))
@@ -983,6 +1073,12 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
 
     current, retries, attempts = blended, [], 1
     tried: set[str] = set()
+    first_fail_reason = str(quality.get("reason") or "") if quality.get("verdict") != "pass" else ""
+    first_fail_code = (ledger_mod.classify_error(first_fail_reason, "evaluate")
+                       if first_fail_reason and first_fail_reason != "质量达标" else "")
+    # 跟踪本轮已实际施加的 GFPGAN 强度（ROI 顺序线性混合的等效累计强度），防止二次全强度恢复
+    cum_restore_s = (round(float(scheduler_restore_strength or scheduler.RESTORE_DEFAULT_STRENGTH), 4)
+                     if (restore_wanted and not restore_usm and restore_failed == 0) else 0.0)
     for i in range(2):
         action = _retry_action(quality)
         if not action or action in tried:
@@ -991,40 +1087,67 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
         prev_identity = float(quality.get("identity_best") or 0.0)
         attempts += 1
         progress(66 + 8 * i, f"结果不达标，定向返工：{action}")
-        rec = ledger.start(f"retry_{action}", attempt=attempts, reason=quality.get("reason"))
+        skip_note = ""
+        if action == "restore":
+            pol = scheduler.adaptive_restore_strength(
+                scheduler.retry_restore_base_strength(),
+                already_restored_strength=cum_restore_s,
+                apply_cap=True)
+            if not pol["run"]:
+                skip_note = pol["reason"]
+        rec = ledger.start(f"retry_{action}", attempt=attempts, reason=quality.get("reason"),
+                           error_code=first_fail_code)
         try:
             if action == "restore":
-                r = registry.get("restore_faces").run(image=current, strength=1.0)
-                current = r["image"]
-                ledger.ok(rec, faces=r.get("faces", 0), fallback=r.get("fallback", 0),
-                          note=r.get("note") or "")
+                if skip_note:
+                    rec["status"] = "skipped"
+                    rec["finished"] = datetime.now().strftime("%H:%M:%S")
+                    rec["note"] = skip_note
+                    ledger.save()
+                else:
+                    r = registry.get("restore_faces").run(image=current, strength=pol["strength"])
+                    current = r["image"]
+                    cum_restore_s = round(min(1.0, cum_restore_s + (1.0 - cum_restore_s) * pol["strength"]), 4)
+                    ledger.ok(rec, faces=r.get("faces", 0), fallback=r.get("fallback", 0),
+                              restore_strength=pol["strength"],
+                              restore_details=r.get("restore_details") or [],
+                              note=r.get("note") or pol["reason"])
             elif action == "blend":
-                current = registry.get("blend_fusion").run(
-                    before=img, after=raw, box=None, color=True, feather=0.38)["image"]
-                ledger.ok(rec, feather=0.38)
+                current, blended = _outer_blend(img, raw, {}, feather=0.38, color=True)
+                ledger.ok(rec, feather=0.38, outer_blend=blended, **_LAST_OUTER_BLEND_INFO)
             else:  # identity：只重跑换脸这一步，参数更紧，不动后续
                 with _restore_model_for(eng, restore_model_name):
                     current, n2 = eng.swap(img, face, targets, restore=True, color=True,
                                            feather=0.18,
                                            only_largest=_only_largest(swap_p, plan, embs),
                                            faces=faces,
+                                           restore_strength=(scheduler_restore_strength
+                                                             or scheduler.RESTORE_DEFAULT_STRENGTH),
                                            face_parsing=parsing_arg,
                                            illumination_strength=illum_arg)
-                current = registry.get("blend_fusion").run(
-                    before=img, after=current, box=None, color=True, feather=0.18)["image"]
-                ledger.ok(rec, faces=n2, feather=0.18)
-            quality = registry.get("evaluate_quality").run(
-                image=current, source_path=source_path, source_box=None,
-                threshold=plan.threshold, before=img)
-            retries.append({"action": action, "attempt": attempts,
-                            "verdict": quality.get("verdict"),
-                            "reason": quality.get("reason"),
-                            "seconds": rec["seconds"]})
+                cum_restore_s = max(cum_restore_s, float(scheduler_restore_strength or 0.0))
+                current, blended = _outer_blend(img, current, {}, feather=0.18,
+                                                color=True, illum_strength=illum_arg)
+                ledger.ok(rec, faces=n2, feather=0.18, outer_blend=blended,
+                          **_LAST_OUTER_BLEND_INFO)
+            if rec["status"] != "skipped":
+                quality = registry.get("evaluate_quality").run(
+                    image=current, source_path=source_path, source_box=None,
+                    threshold=plan.threshold, before=img)
+            ledger_mod.append_retry_trace(retries, {
+                "action": action, "attempt": attempts,
+                "verdict": quality.get("verdict"),
+                "reason": skip_note or quality.get("reason"),
+                "error_code": first_fail_code,
+                "skipped": rec["status"] == "skipped",
+                "seconds": rec.get("seconds", 0.0)}, action_key="action")
             if action == "swap" and float(quality.get("identity_best") or 0.0) < prev_identity + 0.02:
                 break  # 换脸重跑没有带来实质提升，再跑一次只是浪费算力
         except Exception as exc:
             ledger.fail(rec, str(exc))
-            retries.append({"action": action, "attempt": attempts, "error": str(exc)})
+            ledger_mod.append_retry_trace(retries, {
+                "action": action, "attempt": attempts, "error": str(exc),
+                "error_code": rec.get("error_code") or ledger_mod.classify_error(exc, action)}, action_key="action")
             break
 
     # ---- 本地 AI 二次优化：在导出前再检查一遍，能更好就替换 ----
@@ -1147,11 +1270,25 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
     progress(84, "保存结果")
     out_path = _save_image(os.path.join(out_dir, f"result_{stamp}.jpg"), current, 95)
     ledger.ok(lead, output=out_path)
+    _rec_oc = ledger.start("output_check")
+    ok_out = bool(os.path.isfile(out_path) and os.path.getsize(out_path) > 0)
+    if ok_out:
+        _dec_img = cv2.imread(out_path)
+        ok_out = _dec_img is not None and tuple(_dec_img.shape[:2]) == tuple(current.shape[:2])
+    out_check_msg = ("图片输出可解码且尺寸一致" if ok_out
+                     else "图片输出不存在、不可解码或尺寸与处理结果不一致")
+    if ok_out:
+        ledger.ok(_rec_oc, note=out_check_msg)
+    else:
+        ledger.fail(_rec_oc, out_check_msg, code="image_read_failed")
 
     progress(88, "生成处理报告")
     compare = _comparison_sheet(out_dir, stamp, source_path,
                                 os.path.join(art, "01_swap.jpg"), out_path)
-    report_quality = final_quality or quality
+    report_quality = dict(final_quality or quality)
+    if not ok_out:
+        report_quality["verdict"] = "fail"
+        report_quality["reason"] = out_check_msg
     report = _write_report(out_dir, stamp, "image", request, facts, plan, ledger.stages,
                            report_quality, {"output": out_path, "attempts": attempts,
                                             "seconds": round(time.time() - t_start, 1),
@@ -1164,10 +1301,24 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
                                             "scheduler": schedule_doc,
                                             "upscale": upscale_doc,
                                             "replan": replan_history or [],
+                                            "restore_details": (((swap_info or {}).get("restore_details")
+                                                                 if isinstance(swap_info, dict) else None) or []),
                                             "pipeline": ledger.path},
                            source_path, target_path)
     ledger.start("report", path=report)
     ledger.ok(ledger.stages[-1])
+    trace_doc = ledger.finish_trace(
+        source_material=source_path, output_file=out_path,
+        fusion_status=(ledger.stages[5].get("status") if len(ledger.stages) > 5 else ""),
+        restore_status=("degraded" if restore_failed else ("ok" if restore_wanted else "off")),
+        lighting_status=("ok" if float(illum_arg or 0) > 0 else "off"),
+        summary_extra={"output_check": out_check_msg, "quality_verdict": report_quality.get("verdict"),
+                       "frames": 1,
+                       "restore_details": (((swap_info or {}).get("restore_details")
+                                            if isinstance(swap_info, dict) else None) or [])})
+    trace_path = _persist_process_trace(out_dir, stamp, trace_doc)
+    ledger.meta["process_trace_path"] = trace_path
+    ledger.save()
     progress(100, "完成")
     return {"kind": "image", "output": out_path, "report": report,
             "quality": report_quality, "quality_report": quality_report,
@@ -1177,6 +1328,9 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
             "retries": retries, "pipeline": ledger.path, "stages": ledger.summary()["stages"],
             "policy": plan.policy, "optimize": opt_doc,
             "degrade": degrade,
+            "output_check_ok": bool(ok_out),
+            "final_status": ("fail" if not ok_out else str(quality.get("verdict") or "pass")),
+            "process_trace": trace_doc, "process_trace_path": trace_path,
             "seconds": round(time.time() - t_start, 1)}
 
 
@@ -1508,11 +1662,14 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                     os.remove(s["path"])
             state.update(segments=[], done_frames=0, samples=[], status="running")
             _save_state(state_path, state)
-            rec = ledger.start("retry_restore", attempt=attempts, reason=quality.get("reason"))
+            rec = ledger.start("retry_restore", attempt=attempts, reason=quality.get("reason"),
+                               error_code=ledger_mod.classify_error(quality.get("reason") or "restore"))
+            retry_sched_args = dict(sched_args,
+                                    restore_strength=scheduler.retry_restore_base_strength())
             with _restore_model_for(eng, sched_args.get("restore_model") if restore_wanted else ""):
                 res2 = _process_segments(target_path, out_dir, stamp + "_retry", meta, face,
                                          swap_p, blend_p, plan, True, False, state, progress, embs,
-                                         sched_args=sched_args)
+                                         sched_args=retry_sched_args)
             ok2, note2 = _concat_segments(state["segments"], alt_path, meta)
             if not ok2:
                 ledger.fail(rec, note2)
@@ -1524,8 +1681,11 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
             res = res2
             ledger.ok(rec, frames=res2["frames"], verdict=quality.get("verdict"),
                       concat=note2)
-            retries.append({"action": "restore_video", "attempt": attempts,
-                            "verdict": quality.get("verdict"), "reason": quality.get("reason")})
+            ledger_mod.append_retry_trace(retries, {
+                "action": "restore_video", "attempt": attempts,
+                "verdict": quality.get("verdict"), "reason": quality.get("reason"),
+                "restore_strength": retry_sched_args["restore_strength"],
+                "first_error": quality.get("reason")}, action_key="action")
         # 返工用的临时续跑文件不对外暴露，避免“继续上次任务”里出现重复入口
         tmp_state = _state_path(out_dir, stamp + "_retry")
         if os.path.exists(tmp_state):
@@ -1534,12 +1694,18 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
     audio_note = _mux_audio_stage(ledger, out_path, target_path, progress)
     ledger.meta["micro_segments"] = state.get("micro_history") or []
     ledger.meta["blocked_micro"] = state.get("blocked_micro") or []
+    ledger.meta["restore_summary"] = res.get("restore_summary") or state.get("restore_summary")
     rec = ledger.start("output_check")
     ok_out, out_msg = _output_check(out_path, res["frames"], meta)
     if ok_out:
         ledger.ok(rec, note=out_msg)
+        quality["output_check_ok"] = True
     else:
-        ledger.fail(rec, out_msg)
+        ledger.fail(rec, out_msg, code="video_decode_failed")
+        quality["output_check_ok"] = False
+        quality["verdict"] = "fail"
+        quality["reason"] = f"输出检查未通过：{out_msg}" + (
+            f"（原质评：{quality.get('reason')}）" if quality.get("reason") else "")
     progress(89, "成片自检：" + ("通过" if ok_out else "发现问题"))
 
     lead = ledger.start("report")
@@ -1560,6 +1726,7 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                                      "shots_stats": state.get("shots_stats") or {},
                                      "detection": res.get("detection"),
                                      "selective_restores": res["selective_restores"],
+                                     "restore_summary": res.get("restore_summary") or {},
                                      "retries": retries, "compare": compare,
                                      "seconds": round(time.time() - t_start, 1),
                                      "replan": replan_history or [],
@@ -1569,16 +1736,38 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                                      "pipeline": ledger.path},
                            source_path, target_path)
     ledger.ok(lead, path=report)
-    state.update(status="done", output=out_path, report=report,
+    audio_stages = [s for s in ledger.stages if s.get("stage") == "audio_mux"]
+    audio_mux_ok = bool(audio_stages and audio_stages[-1].get("status") == "ok")
+    trace_doc = ledger.finish_trace(
+        source_material=source_path, output_file=out_path,
+        fusion_status=("off" if not _outer_blend_enabled() else "ok"),
+        restore_status=("ok" if restore_wanted else "off"),
+        lighting_status=("ok" if float(sched_args.get("illumination_strength") or 0) > 0 else "off"),
+        frames=(res.get("frame_traces") or []),
+        summary_extra={"output_check": out_msg, "output_check_ok": bool(ok_out),
+                       "audio_mux_ok": audio_mux_ok, "audio": audio_note,
+                       "quality_verdict": quality.get("verdict"),
+                       "restore_summary": res.get("restore_summary") or {}})
+    trace_path = _persist_process_trace(out_dir, stamp, trace_doc)
+    ledger.meta["process_trace_path"] = trace_path
+    ledger.save()
+    # 成片自检未通过时任务整体不得标记为成功 done
+    task_done = bool(ok_out)
+    state.update(status=("done" if task_done else "failed"), output=out_path, report=report,
                  updated=datetime.now().isoformat(timespec="seconds"))
     _save_state(state_path, state)
-    progress(100, "完成")
+    progress(100, "完成" if task_done else "成片自检未通过")
     return {"kind": "video", "output": out_path, "report": report,
             "quality": quality, "frames": res["frames"], "audio": audio_note,
             "plan": planner.explain(plan), "attempts": attempts, "retries": retries,
             "plan_doc": planner.plan_to_json(plan),
             "pipeline": ledger.path, "stages": ledger.summary()["stages"],
             "policy": plan.policy, "seconds": round(time.time() - t_start, 1),
+            "output_check_ok": bool(ok_out), "audio_mux_ok": audio_mux_ok,
+            "verdict": (str(quality.get("verdict") or "pass") if ok_out else "fail"),
+            "final_status": ("done" if task_done else "failed"),
+            "process_trace": trace_doc, "process_trace_path": trace_path,
+            "restore_summary": res.get("restore_summary") or {},
             "resume": state_path, "segments": len(state["segments"])}
 
 
@@ -1839,6 +2028,9 @@ def _run_with_replan(kind: str, run_once, args: tuple, kwargs: dict, *,
                 previous_plan=doc)
             stages = res.get("stages") or []
         except Cancelled:
+            raise
+        except (NameError, TypeError, SyntaxError, AttributeError):
+            # 编程级缺陷无法通过调整计划参数修复：立即抛出真实异常，避免多轮无效重规划掩盖根因
             raise
         except Exception as exc:
             last = None
@@ -2224,11 +2416,16 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
     cap.set(cv2.CAP_PROP_POS_FRAMES, start)
 
     frame_no, produced, swapped, fixed = start, 0, 0, 0
+    restore_strengths: list[float] = []
+    restore_trace_rows: list[dict] = []
+    frame_trace_rows: list[dict] = []
+    blend_m: dict = {}
     writer, seg = None, None
     while frame_no < limit:
         ok, frame = cap.read()
         if not ok:
             break
+        t_frame_start = time.perf_counter()
         if writer is None:
             seg_idx += 1
             seg_path = os.path.join(seg_dir, f"seg_{seg_idx:04d}.mp4")
@@ -2242,34 +2439,82 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
             targets, faces = _person_targets(eng, frame, embs, cache=emb_cache, faces=faces)
         else:
             targets = None
+        swap_details: list = []
+        eff_rs = 0.0
         if embs and not targets:
             # 这一帧没有出现选中人物：原样保留，不换、不融合、不修复
             out, n = frame, 0
         else:
+            seg_rs = float(sched_args.get("restore_strength") or 0.0)
             out, n = eng.swap(frame, face, targets, restore=restore,
+                              restore_strength=seg_rs,
                               color=bool(swap_p.get("color", True)),
                               feather=float(swap_p.get("feather", 0.22)),
                               only_largest=_only_largest(swap_p, plan, embs),
                               faces=faces,
                               face_parsing=sched_args.get("face_parsing"),
                               illumination_strength=sched_args.get("illumination_strength"))
+<<<<<<< Updated upstream
             out = registry.get("blend_fusion").run(
                 before=frame, after=out, box=None,
                 color=bool(blend_p.get("color", True)),
                 feather=float(blend_p.get("feather", 0.22)))["image"]
+=======
+            swap_details = (eng.last_swap_info or {}).get("restore_details") or []
+            # F1：统一走 _outer_blend 助手；OFF 时保持引擎内部合成结果，不做外层回填
+            out, _ = _outer_blend(frame, out, blend_p,
+                                  illum_strength=sched_args.get("illumination_strength"),
+                                  faces=faces)
+            blend_m = dict(_LAST_OUTER_BLEND_INFO)
+            eff_rs = 0.0
+            if restore and seg_rs and float(seg_rs) > 0:
+                # 调度开启 restore 时按调度给定强度执行（若 eng.swap 未产生 details 如 selective 分支，仍记录目标强度）
+                eff_rs = float(seg_rs)
+            elif restore:
+                pol_def = scheduler.adaptive_restore_strength(scheduler.RESTORE_DEFAULT_STRENGTH)
+                eff_rs = float(pol_def.get("strength") or 0.0) if pol_def.get("run") else 0.0
+            if swap_details:
+                real = [d.get("restore_strength") for d in swap_details if d.get("restore_status") == "restored"]
+                if real:
+                    eff_rs = sum(float(x) for x in real) / len(real)
+            if eff_rs > 0 and n > 0:
+                restore_strengths.append(round(eff_rs, 3))
+                if len(restore_trace_rows) < 400 and (frame_no % 10 == 0 or swap_details):
+                    restore_trace_rows.append({"frame": frame_no, "strength": round(eff_rs, 3),
+                                               "details": swap_details[:3]})
+>>>>>>> Stashed changes
             if bool((_step_params(plan, "restore_faces") or {}).get("usm")):
                 out = registry.get("restore_faces").run(
                     image=out, strength=1.0, usm=True)["image"]
                 fixed += 1
             elif selective and not restore:
-                gray = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY)
-                if float(cv2.Laplacian(gray, cv2.CV_64F).var()) < 25:
-                    out = registry.get("restore_faces").run(image=out, strength=1.0)["image"]
+                face_soft = (any(quality_assessment.region_laplacian_var(out, f.box, "face") < 25.0 for f in faces)
+                             if faces else False)
+                if face_soft:
+                    out = registry.get("restore_faces").run(
+                        image=out, strength=scheduler.retry_restore_base_strength())["image"]
                     fixed += 1
         writer.write(out)
         produced += 1
         swapped += n
         seg["frames"] += 1
+        if len(frame_trace_rows) < 2000:
+            _sharp_vals = [float(d["sharpness_after"]) for d in swap_details
+                           if d.get("sharpness_after") is not None]
+            frame_trace_rows.append({
+                "frame": int(frame_no - 1), "detected": len(faces or []),
+                "target_id": None, "identity": None,
+                "box": [round(float(v), 1) for v in faces[0].box] if faces else None,
+                "blend_status": "blended" if n > 0 else "bypassed",
+                "swapped": int(n),
+                "restore_status": ("restored" if eff_rs > 0 and n > 0 else ("off" if not restore else "skipped")),
+                "illumination_status": ("on" if float(sched_args.get("illumination_strength") or 0) > 0 else "off"),
+                "identity_before": None, "identity_after": None,
+                "sharpness_face": round(sum(_sharp_vals) / len(_sharp_vals), 2) if _sharp_vals else None,
+                "sharpness_background": None,
+                "seconds": round(time.perf_counter() - t_frame_start, 4),
+                "error_code": "", "retries": 0,
+            })
         frame_no += 1
         if len(state["samples"]) < sample_k and frame_no in sample_at:
             sp = os.path.join(_artifact_dir(out_dir, stamp), f"sample_{len(state['samples']) + 1}.jpg")
@@ -2298,8 +2543,25 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
     det["detect_reduction"] = round(1.0 - det["full_ratio"], 3)
     det["avg_ms"] = round((det["detect_ms"] + det["track_ms"]) / max(1, det["frames"]), 2)
     state["detection"] = det
+    restore_trace_path = ""
+    if restore_trace_rows:
+        restore_trace_path = os.path.join(_artifact_dir(out_dir, stamp),
+                                          f"restore_trace_{stamp}_{len(state.get('segments') or [])}.json")
+        tmp_rt = restore_trace_path + ".tmp"
+        with open(tmp_rt, "w", encoding="utf-8") as f:
+            json.dump(restore_trace_rows, f, ensure_ascii=False, default=str)
+        replace_with_retry(tmp_rt, restore_trace_path)
+    state["restore_summary"] = {
+        "strength_used": round(float((sched_args or {}).get("restore_strength") or 0.0), 4),
+        "restored_frames": len(restore_strengths),
+        "avg_strength": round(sum(restore_strengths) / len(restore_strengths), 4) if restore_strengths else 0.0,
+        "selective_restores": fixed,
+    }
     return {"frames": produced, "face_swaps": swapped, "selective_restores": fixed,
-            "detection": det}
+            "detection": det, "restore_summary": state["restore_summary"],
+            "restore_trace_path": restore_trace_path,
+            "frame_traces": frame_trace_rows,
+            "blend_mode": blend_m.get("blend_mode", "unknown")}
 
 
 def _quality_actions(defect: str) -> list[str]:
@@ -2525,17 +2787,12 @@ def _rework_micro(target_path: str, out_path: str, segments: list[dict], meta: d
                                           face_parsing=sched_args.get("face_parsing"),
                                           illumination_strength=sched_args.get("illumination_strength"))
                     if "blend" not in actions:
-                        out = registry.get("blend_fusion").run(
-                            before=original, after=out, box=None,
-                            color=bool(blend_p.get("color", True)),
-                            feather=float(blend_p.get("feather", 0.22)))["image"]
+                        out, _ = _outer_blend(original, out, blend_p)
                 if "blend" in actions:
-                    out = registry.get("blend_fusion").run(
-                        before=original, after=out, box=None,
-                        color=bool(blend_p.get("color", True)),
-                        feather=float(blend_p.get("feather", 0.22)))["image"]
+                    out, _ = _outer_blend(original, out, blend_p)
                 if "restore" in actions:
-                    out = registry.get("restore_faces").run(image=out, strength=1.0)["image"]
+                    out = registry.get("restore_faces").run(
+                        image=out, strength=scheduler.retry_restore_base_strength())["image"]
                 writer.write(out)
                 reworked += 1
                 swapped += n
@@ -2627,16 +2884,17 @@ def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
                     out, n = frame, 0
                 else:
                     out, n = eng.swap(frame, face, targets, restore=True,
+                                      restore_strength=(float(sched_args.get("restore_strength") or 0.0)
+                                                        or scheduler.retry_restore_base_strength()),
                                       color=bool(swap_p.get("color", True)),
                                       feather=float(swap_p.get("feather", 0.22)),
                                       only_largest=_only_largest(swap_p, plan, embs),
                                       faces=faces,
                                       face_parsing=sched_args.get("face_parsing"),
                                       illumination_strength=sched_args.get("illumination_strength"))
-                    out = registry.get("blend_fusion").run(
-                        before=frame, after=out, box=None,
-                        color=bool(blend_p.get("color", True)),
-                        feather=float(blend_p.get("feather", 0.22)))["image"]
+                    out, _ = _outer_blend(frame, out, blend_p,
+                                          illum_strength=sched_args.get("illumination_strength"),
+                                          faces=faces)
                 writer.write(out)
                 got += 1
                 swapped += n
@@ -2664,7 +2922,7 @@ def _refresh_samples(out_path: str, state: dict) -> None:
 
 
 def _output_check(out_path: str, frames: int, meta: dict) -> tuple[bool, str]:
-    """成片自检：能不能读出视频流、时长和帧数是否对得上，避免交付坏文件。"""
+    """成片自检：能不能读出视频流、实际解码帧数与容器时长是否对得上，避免交付丢帧文件。"""
     if not out_path or not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
         return False, "输出文件不存在或为空"
     info = audio.probe(out_path)
@@ -2672,12 +2930,16 @@ def _output_check(out_path: str, frames: int, meta: dict) -> tuple[bool, str]:
         return False, "输出文件读不出视频流"
     fps = float(meta.get("fps") or 25.0)
     expect = frames / max(1.0, fps)
+    decoded = audio.count_decoded_frames(out_path) if frames else 0
+    if frames and decoded is not None and int(decoded) != int(frames):
+        return False, (f"实际解码帧数 {decoded} 与预期帧数 {frames} 不一致（丢帧/多帧 "
+                       f"{int(decoded) - int(frames):+d} 帧）")
     if info["duration"]:
         drift = abs(info["duration"] - expect)
         if drift > max(0.5, 3.0 / max(1.0, fps)):
             return False, (f"时长 {info['duration']:.2f}s 与预期 {expect:.2f}s 相差 "
                            f"{drift:.2f}s，可能丢帧")
-    return True, f"可播放，时长 {info['duration']:.2f}s，帧数 {frames}"
+    return True, f"可播放，时长 {info['duration']:.2f}s，解码帧数 {decoded or frames}"
 
 
 def _concat_segments(segments: list[dict], out_path: str, meta: dict) -> tuple[bool, str]:
@@ -2829,9 +3091,13 @@ def _mux_audio_stage(ledger: Ledger, out_path: str, target_path: str,
     rec = ledger.start("audio_mux")
     merged, note = audio.mux_audio(out_path, target_path, out_path)
     if merged:
-        ledger.ok(rec, note=note, merged=True)
+        ledger.ok(rec, note=note, merged=True, audio_ok=True)
     else:
-        ledger.fail(rec, note)
+        # F5：音轨合并失败不静默吞掉——登记结构化错误码，明确降级为保留无声成片
+        ledger.fail(rec, note, code="audio_merge_failed", where="audio_mux")
+        rec["degraded"] = True
+        rec["note"] = f"{note}（已降级保留无声视频输出）"
+        ledger.save()
     return note
 
 

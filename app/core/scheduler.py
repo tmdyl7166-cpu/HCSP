@@ -272,7 +272,7 @@ def decide(context: dict | None = None, *, mode: str = "offline",
     # 5) 人脸修复：模糊 / 人脸小 / 明确要求；已经清晰则跳过避免过度修复
     restore_requested = bool(ctx.get("restore_requested")) or "restore" in req
     blurry_src = ("照片偏模糊" in source_issues) or (0.0 < source_sharp < 35.0)
-    already_sharp = (face_sharp >= 140.0 or sharp >= 180.0) and not restore_requested
+    already_sharp = (face_sharp >= 140.0 or (face_sharp <= 0.0 and sharp >= 180.0)) and not restore_requested
     need_restore = (face_sharp < 45.0 or blurry_src
                     or (0.0 < min_face < 64.0 and sharp < 70.0)
                     or (restore_requested and face_sharp < 90.0))
@@ -392,3 +392,130 @@ def decide(context: dict | None = None, *, mode: str = "offline",
             "realtime_tracking", False, "离线任务逐帧处理，不需要实时跟踪状态机"))
 
     return plan
+
+
+# ---------------------------------------------------------------------------
+# F2：GFPGAN 恢复强度统一管理（供 swap / registry / assistant 共用，纯函数无模型依赖）
+# ---------------------------------------------------------------------------
+
+RESTORE_DEFAULT_STRENGTH = 0.6  # restore=True 未给强度时的历史兜底（selftest_v61 要求 >0.5）
+RESTORE_LIGHT = 0.35
+RESTORE_MEDIUM = 0.55
+RESTORE_STRONG = 0.75
+RESTORE_LEVELS = (("off", 0.0), ("light", RESTORE_LIGHT), ("medium", RESTORE_MEDIUM),
+                  ("strong", RESTORE_STRONG), ("full", 1.0))
+
+
+def restore_level_name(strength: float) -> str:
+    s = max(0.0, min(1.0, float(strength or 0.0)))
+    return min(RESTORE_LEVELS, key=lambda kv: abs(kv[1] - s))[0]
+
+
+def restore_strength_cap() -> float:
+    try:
+        return max(0.0, min(1.0, float(_setting("restore_auto_max_strength", 0.85) or 0.85)))
+    except Exception:
+        return 0.85
+
+
+def retry_restore_base_strength() -> float:
+    """返工/重试链路的恢复基础强度（替代散落硬编码 1.0），受上限约束。"""
+    try:
+        base = float(_setting("restore_retry_strength", 0.55) or 0.55)
+    except Exception:
+        base = 0.55
+    return round(max(0.0, min(restore_strength_cap(), base)), 3)
+
+
+def fixed_or_default_strength(cfg_strength: float, explicit_strength: float = 0.0) -> float:
+    """restore=True 显式强度解析：显式 > 配置 swap_restore_strength > 0.6 默认。"""
+    s = float(explicit_strength or 0.0)
+    if s > 0.0:
+        return max(0.0, min(1.0, s))
+    c = float(cfg_strength or 0.0)
+    return max(0.0, min(1.0, c if c > 0.0 else RESTORE_DEFAULT_STRENGTH))
+
+
+def adaptive_restore_strength(
+    base_strength: float,
+    *,
+    face_sharpness: float | None = None,
+    face_size: float | None = None,
+    pose_offset: float = 0.0,
+    occlusion_score: float = 0.0,
+    already_restored_strength: float = 0.0,
+    apply_cap: bool = True,
+    allow_boost: bool = False,
+    enabled: bool | None = None,
+) -> dict:
+    """按人脸条件调制 GFPGAN 强度并防止二次全强度恢复。
+
+    返回 {run, strength, level, status, reason, degraded}：
+    - ``status=off``：目标强度为 0 或已恢复强度足够（不重复恢复）；
+    - ``status=restore``：执行恢复，强度落在 light/medium/strong 档；
+    - 显式 ``apply_cap=False`` 时不受 ``restore_auto_max_strength`` 上限约束。
+    """
+    base = max(0.0, min(1.0, float(base_strength or 0.0)))
+    if enabled is None:
+        enabled = _bool(_setting("restore_adaptive_enabled", True))
+    reasons: list[str] = []
+    target = base
+    cap = restore_strength_cap() if apply_cap else 1.0
+    target = min(target, cap)
+
+    if already_restored_strength > 0.0 and already_restored_strength + 1e-6 >= target:
+        return {
+            "run": False, "strength": 0.0, "level": "off",
+            "status": "skipped_already_restored",
+            "reason": (f"本轮已以 {already_restored_strength:.2f} 强度完成 GFPGAN 恢复，"
+                       f"目标强度 {target:.2f} 不再重复施加（避免二次全强度恢复）"),
+            "degraded": True, "base_strength": round(base, 3),
+        }
+
+    if enabled and target > 0.0:
+        if face_sharpness is not None and float(face_sharpness) > 0:
+            fs = float(face_sharpness)
+            if fs >= 140.0:
+                target = min(target, 0.35)
+                reasons.append(f"人脸区清晰度 {fs:.0f} 已较好，降为轻度 0.35 以内")
+            elif fs < 30.0 and allow_boost:
+                target = max(target, min(cap, 0.75))
+                reasons.append(f"人脸区清晰度 {fs:.0f} 很低，提高至强度档 0.75 以内")
+        if pose_offset and float(pose_offset) >= 0.35:
+            target = min(target, 0.35)
+            reasons.append(f"侧脸偏移明显（{float(pose_offset):.2f}），上限压至 0.35 防拉平侧影")
+        elif pose_offset and float(pose_offset) >= 0.22:
+            target = min(target, 0.55)
+            reasons.append(f"存在一定侧脸角度（{float(pose_offset):.2f}），上限压至 0.55")
+        if occlusion_score and float(occlusion_score) >= 0.35:
+            target = min(target, 0.35)
+            reasons.append(f"遮挡较重（{float(occlusion_score):.2f}），上限压至 0.35 防糊遮挡物")
+        if face_size and 0 < float(face_size) < 48.0:
+            target = min(target, 0.55)
+            reasons.append(f"人脸尺寸偏小（{float(face_size):.0f}px），上限压至 0.55")
+
+    target = round(max(0.0, min(1.0, target)), 3)
+    if target <= 1e-6:
+        return {
+            "run": False, "strength": 0.0, "level": "off", "status": "off",
+            "reason": "目标恢复强度为 0，跳过 GFPGAN", "degraded": False,
+            "base_strength": round(base, 3),
+        }
+    reason = "；".join(reasons) if reasons else f"按策略强度 {target:.2f} 执行 GFPGAN 恢复"
+    return {
+        "run": True, "strength": target, "level": restore_level_name(target),
+        "status": "restore", "reason": reason, "degraded": False,
+        "base_strength": round(base, 3),
+    }
+
+
+def face_pose_offset_from_lm(landmark, box) -> float:
+    """五点关键点的鼻偏移比代理（0 正脸，越大越偏侧），与全帧 harness 口径一致。"""
+    try:
+        lm = landmark
+        eye_mx = (float(lm[0][0]) + float(lm[1][0])) / 2.0
+        nose_x = float(lm[2][0])
+        w = max(1.0, float(box[2]))
+        return abs(nose_x - eye_mx) / w
+    except Exception:
+        return 0.0

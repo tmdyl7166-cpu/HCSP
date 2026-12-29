@@ -15,6 +15,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 from .error_log import note_swallowed
+from .settings import settings
 
 
 def _clamp(value: float, lo: float, hi: float) -> float:
@@ -149,14 +150,27 @@ def _luminance_map(src_l: np.ndarray, tgt_l: np.ndarray, w: np.ndarray,
     return gain_map.astype(np.float32), offset_map.astype(np.float32), info
 
 
-def _chroma_match(chan: np.ndarray, tgt: np.ndarray, w: np.ndarray) -> np.ndarray:
+def _chroma_match(chan: np.ndarray, tgt: np.ndarray, w: np.ndarray,
+                  keep: float = 0.90) -> np.ndarray:
     ma, sa = _wstats(chan, w)
     mb, sb = _wstats(tgt, w)
     scale = _clamp(sb / sa, 0.75, 1.30)
     shift = mb - ma * scale
     matched = chan * scale + shift
-    # 色度只做 90% 匹配：保留一点原图色偏，避免变成“塑料脸”
-    return chan + (matched - chan) * 0.90
+    # 色度默认只做 90% 匹配（侧脸再降低 keep）：保留原阴影层次与色偏，避免“塑料脸”
+    return chan + (matched - chan) * float(keep)
+
+
+def _highlight_clip_ratio(img_u8: np.ndarray, w: np.ndarray) -> float:
+    """掩膜内高亮截断（BGR 最小通道 >= 248）像素占比。"""
+    m = w > 0.5
+    if int(m.sum()) < 10:
+        m = w > 0.1
+    if int(m.sum()) == 0:
+        return 0.0
+    px = img_u8[m]
+    clip = (px.min(axis=1) >= 248).mean()
+    return float(clip)
 
 
 def _skin_stat_weights(tgt: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, bool]:
@@ -185,7 +199,8 @@ def _skin_stat_weights(tgt: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, bool
 def match_local(swapped: np.ndarray, target: np.ndarray, mask=None, *,
                 strength: float | None = None,
                 shadow_aware: bool | None = None,
-                use_skin_stats: bool = True) -> tuple[np.ndarray, dict]:
+                use_skin_stats: bool = True,
+                pose_offset: float | None = None) -> tuple[np.ndarray, dict]:
     """在 mask 覆盖的人脸区域做 Lab 颜色与光照匹配。
 
     返回 ``(匹配后的 BGR uint8 图, 统计信息)``；不修改输入。
@@ -216,17 +231,41 @@ def match_local(swapped: np.ndarray, target: np.ndarray, mask=None, *,
                              else (w, False))
         before = _delta_e(lab_src, lab_tgt, stat_w)
         out = lab_src.copy()
+        try:
+            side_thresh = float(settings.get("illumination_side_face_pose_offset", 0.22))
+        except Exception:
+            side_thresh = 0.22
+        side_face = bool(pose_offset is not None and float(pose_offset) >= side_thresh)
+        chroma_keep = 0.62 if side_face else 0.90
         src_l, tgt_l = lab_src[..., 0], lab_tgt[..., 0]
         gain, offset, info = _luminance_map(src_l, tgt_l, stat_w, _shadow_aware(shadow_aware))
         out[..., 0] = np.clip(src_l * gain + offset, 0.0, 100.0)
-        out[..., 1] = np.clip(_chroma_match(lab_src[..., 1], lab_tgt[..., 1], stat_w),
+        out[..., 1] = np.clip(_chroma_match(lab_src[..., 1], lab_tgt[..., 1], stat_w, chroma_keep),
                               -127.0, 127.0)
-        out[..., 2] = np.clip(_chroma_match(lab_src[..., 2], lab_tgt[..., 2], stat_w),
+        out[..., 2] = np.clip(_chroma_match(lab_src[..., 2], lab_tgt[..., 2], stat_w, chroma_keep),
                               -127.0, 127.0)
         alpha = (w * strength_v)[..., None]
         blended = lab_src * (1.0 - alpha) + out * alpha
         result = _from_lab(blended)
         after = _delta_e(_to_lab(result), lab_tgt, stat_w)
+        guard_on = bool(settings.get("illumination_highlight_guard", True))
+        try:
+            clip_max = float(settings.get("illumination_highlight_clip_max", 0.03) or 0.03)
+        except Exception:
+            clip_max = 0.03
+        clip_b = _highlight_clip_ratio(src, w) if guard_on else 0.0
+        clip_a = _highlight_clip_ratio(result, w) if guard_on else 0.0
+        if guard_on and clip_a > clip_b + clip_max:
+            return src.copy(), {
+                "applied": False, "reason": "highlight_clipping_worsened",
+                "pixels": int((w > 0.05).sum()), "strength": round(strength_v, 3),
+                "skin_stats": bool(used_skin), "delta_e_before": round(before, 2),
+                "delta_e_after": round(before, 2),
+                "candidate_delta_e_after": round(after, 2),
+                "highlight_clip_before": round(clip_b, 4),
+                "highlight_clip_after": round(clip_a, 4),
+                "side_face_chroma": side_face, **info,
+            }
         if after > before + 0.05:
             # Clamping / shadow-aware local gains can make a candidate worse on
             # real faces. Reject it instead of shipping a color regression.
@@ -248,6 +287,10 @@ def match_local(swapped: np.ndarray, target: np.ndarray, mask=None, *,
                  "delta_e_before": round(before, 2),
                  "delta_e_after": round(after, 2),
                  "delta_e_gain": round(before - after, 2),
+                 "highlight_clip_before": round(clip_b, 4),
+                 "highlight_clip_after": round(clip_a, 4),
+                 "side_face_chroma": side_face, "chroma_keep": chroma_keep,
+                 "pose_offset": round(float(pose_offset), 4) if pose_offset is not None else None,
                  **info}
         return result, stats
     except Exception as exc:
@@ -265,16 +308,16 @@ def match(swapped: np.ndarray, target: np.ndarray, mask=None, *,
 
 
 def analyze(swapped: np.ndarray, target: np.ndarray, mask=None) -> dict:
-    """评估肤色/光照一致性（不修改图像），返回 ΔE 与 0~1 颜色分数。"""
+    """评估肤色/光照一致性（不修改图像），返回 ΔE 与 0~1 颜色分数；不可用返回 None。"""
     if swapped is None or target is None:
-        return {"available": False, "delta_e": 0.0, "color_score": 1.0}
+        return {"available": False, "delta_e": None, "color_score": None}
     src = np.asarray(swapped, dtype=np.uint8)
     tgt = np.asarray(target)
     if tgt.shape[:2] != src.shape[:2]:
         tgt = cv2.resize(tgt, (src.shape[1], src.shape[0]))
     w = _weights(mask, src.shape)
     if float(w.sum()) < 4.0:
-        return {"available": False, "delta_e": 0.0, "color_score": 1.0}
+        return {"available": False, "delta_e": None, "color_score": None}
     try:
         lab_src, lab_tgt = _to_lab(src), _to_lab(tgt)
         de = _delta_e(lab_src, lab_tgt, w)
@@ -291,7 +334,87 @@ def analyze(swapped: np.ndarray, target: np.ndarray, mask=None) -> dict:
                 "shadow_contrast_ratio": round(sl / max(1e-3, st), 3),
                 "color_score": round(_clamp(1.0 - de / 24.0, 0.0, 1.0), 3)}
     except Exception as exc:
-        return {"available": False, "delta_e": 0.0, "color_score": 1.0,
+        return {"available": False, "delta_e": None, "color_score": None,
+                "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def face_neck_color_diff(image: np.ndarray, box) -> dict:
+    """脸颈色差（下巴下方颈部 ROI 与面颊下部 ROI 的 ΔE）；无颈部空间时不可用不填 0。"""
+    if image is None or box is None or len(box) < 4:
+        return {"available": False, "delta_e": None, "reason": "no_box"}
+    try:
+        x, y, w, h = [float(v) for v in box[:4]]
+        ih, iw = image.shape[:2]
+        nx0, nx1 = int(round(x + 0.30 * w)), int(round(x + 0.70 * w))
+        ny0, ny1 = int(round(y + 1.02 * h)), int(round(y + 1.28 * h))
+        fx0, fx1 = int(round(x + 0.25 * w)), int(round(x + 0.75 * w))
+        fy0, fy1 = int(round(y + 0.70 * h)), int(round(y + 0.92 * h))
+        nx0, nx1 = max(0, nx0), min(iw, nx1)
+        fx0, fx1 = max(0, fx0), min(iw, fx1)
+        ny0 = max(0, ny0)
+        if ny1 > ih or (ny1 - ny0) < 6 or (nx1 - nx0) < 6:
+            return {"available": False, "delta_e": None, "reason": "neck_roi_out_of_frame"}
+        face_patch = image[fy0:fy1, fx0:fx1]
+        neck_patch = image[ny0:ny1, nx0:nx1]
+        if face_patch.size == 0 or neck_patch.size == 0:
+            return {"available": False, "delta_e": None, "reason": "roi_empty"}
+        fl, nl = _to_lab(face_patch), _to_lab(neck_patch)
+        de = float(np.sqrt(
+            np.sum((fl.mean(axis=(0, 1)) - nl.mean(axis=(0, 1))) ** 2)))
+        return {"available": True, "delta_e": round(de, 2), "neck_mean_l": round(
+            float(nl[..., 0].mean()), 2), "face_mean_l": round(float(fl[..., 0].mean()), 2)}
+    except Exception as exc:
+        return {"available": False, "delta_e": None,
+                "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def seam_color_step(blended: np.ndarray, before: np.ndarray, box,
+                    inner_ratio: float = 0.32, outer_ratio: float = 0.50) -> dict:
+    """融合外圈环带色差：比较接缝环带内外圈 LAB 均值差（ΔE）作为边缘色跳指标。"""
+    if blended is None or before is None or box is None or len(box) < 4:
+        return {"available": False, "delta_e": None, "reason": "no_input"}
+    try:
+        x, y, w, h = [float(v) for v in box[:4]]
+        bh, bw = blended.shape[:2]
+        yy, xx = np.mgrid[0:bh, 0:bw].astype(np.float32)
+        cx, cy = x + 0.5 * w, y + 0.54 * h
+        rho = np.sqrt(((xx - cx) / (outer_ratio * w)) ** 2
+                      + ((yy - cy) / (outer_ratio * 1.1 * h)) ** 2)
+        inner = rho < (inner_ratio / max(0.05, outer_ratio)) * 0.95
+        ring = (rho >= 0.82) & (rho <= 1.12)
+        if int(inner.sum()) < 16 or int(ring.sum()) < 16:
+            return {"available": False, "delta_e": None, "reason": "ring_too_small"}
+        lab = _to_lab(np.clip(blended, 0, 255).astype(np.uint8))
+        m_in, m_ring = lab[inner].mean(axis=0), lab[ring].mean(axis=0)
+        de_val = float(np.sqrt(np.sum((m_in - m_ring) ** 2)))
+        lab_b = _to_lab(np.clip(before, 0, 255).astype(np.uint8))
+        d_before = float(np.sqrt(np.sum((lab_b[inner].mean(axis=0)
+                                         - lab_b[ring].mean(axis=0)) ** 2)))
+        return {"available": True, "delta_e": round(de_val, 3),
+                "delta_e_before": round(d_before, 3),
+                "inner_minus_ring_de": round(de_val - d_before, 3)}
+    except Exception as exc:
+        return {"available": False, "delta_e": None,
+                "reason": f"{type(exc).__name__}: {exc}"}
+
+
+def lab_color_drift(prev_img: np.ndarray, cur_img: np.ndarray, box) -> dict:
+    """相邻两帧人脸区域 LAB 均值的帧间色漂（ΔE），供视频肤色稳定性评估。"""
+    if prev_img is None or cur_img is None or box is None or len(box) < 4:
+        return {"available": False, "delta_e": None}
+    try:
+        x, y, w, h = [int(round(float(v))) for v in box[:4]]
+        x0, y0 = max(0, x), max(0, y)
+        x1 = min(prev_img.shape[1], cur_img.shape[1], x + max(1, w))
+        y1 = min(prev_img.shape[0], cur_img.shape[0], y + max(1, h))
+        p, c = prev_img[y0:y1, x0:x1], cur_img[y0:y1, x0:x1]
+        if p.size == 0 or c.size == 0:
+            return {"available": False, "delta_e": None}
+        lp, lc = _to_lab(p).mean(axis=(0, 1)), _to_lab(c).mean(axis=(0, 1))
+        de = float(np.sqrt(np.sum((lp - lc) ** 2)))
+        return {"available": True, "delta_e": round(de, 3)}
+    except Exception as exc:
+        return {"available": False, "delta_e": None,
                 "reason": f"{type(exc).__name__}: {exc}"}
 
 

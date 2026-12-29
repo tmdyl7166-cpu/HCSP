@@ -2133,12 +2133,23 @@ class AiPage(BasePage):
             opt_txt = "无需额外优化"
         out_ok, out_msg = self._verify_output(out, res.get("kind"))
         check = ("通过" if out_ok else f"未通过：{out_msg}")
-        # 始终显示输出，无论 project/scene 状态如何
-        # 由 register_output 内部逻辑决定是否也登记项目历史
+        # 输出检查通过才登记为正式成果（type_="final"）；未通过只记为 failed 记录并写失败原因
+        task_id = str(res.get("task_id") or getattr(self, "_task_id", "") or "")
         try:
-            self.mw.register_output(
-                "video" if res.get("kind") == "video" else "image", out,
-                note=f"AI智能合成工作台｜{verdict}｜输出检查通过", type_="final")
+            if out_ok:
+                self.mw.register_output(
+                    "video" if res.get("kind") == "video" else "image", out,
+                    note=f"AI智能合成工作台｜{verdict}｜输出检查通过", type_="final",
+                    task_id=task_id, report_path=str(res.get("report") or ""))
+            else:
+                if out and os.path.exists(out):
+                    self.mw.register_output(
+                        "video" if res.get("kind") == "video" else "image", out,
+                        note=f"AI智能合成工作台｜失败｜输出检查未通过：{out_msg}",
+                        type_="failed", task_id=task_id,
+                        report_path=str(res.get("report") or ""))
+                result_log.log_stage(task_id, "output_check", output_path=str(out or ""),
+                                     status="failed", error=str(out_msg))
         except Exception as exc:
             self.log_view.appendPlainText(f"登记输出历史失败：{exc}")
         self.res_card.show()

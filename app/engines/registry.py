@@ -9,6 +9,8 @@ import numpy as np
 
 from ..core import (identity, illumination_match, models, occlusion,
                     quality_assessment, quality_expression, sam2_segmenter)
+from ..core.scheduler import face_pose_offset_from_lm
+from ..core.settings import settings
 from ..core.swap import (EngineStatus, SourceFace, SwapEngine, _face_mask, _pick_face)
 from .base import Engine, EngineError, EngineSpec, FuncEngine
 from .external import ExternalEngine, load_external_plugins
@@ -180,16 +182,17 @@ def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
     """对画面里每张脸做一次修复；strength 控制贴回比例，usm=True 强制降级。
 
     GFPGAN 单脸失败或模型缺失时自动降级为 USM 锐化并在结果里标注 fallback，
-    不让一张脸/一个模型文件拖垮整次任务。
+    不让一张脸/一个模型文件拖垮整次任务。F2：strength 直接透传给 `_restore_one`，
+    在贴回 ROI 内完成比例混合，避免整帧 float 混合造成重叠人脸 ROI 二次混合。
     """
     _use_version("gfpgan", model_version)
-    import cv2
+    strength_v = max(0.0, min(1.0, float(strength if strength is not None else 1.0)))
     e = engine()
     if not e.ensure_loaded():
         raise EngineError("restore_faces", e.status.detail or "引擎未就绪")
     item = models.item_by_key("gfpgan")
     missing = not (item and models.is_installed(item))
-    if not missing:
+    if not missing and strength_v > 0.0:
         try:
             e.detector  # YuNet 与许可无关，只加载检测器
             e._session("gfpgan")
@@ -198,28 +201,60 @@ def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
     faces = e.detect(image)
     if not faces:
         return {"image": image, "faces": 0, "fallback": 0, "usm": bool(usm),
-                "note": "画面里没有人脸"}
+                "note": "画面里没有人脸", "restore_details": []}
+    if strength_v <= 0.0 and not usm:
+        return {"image": image, "faces": 0, "fallback": 0, "usm": False,
+                "note": "恢复强度为 0，跳过人脸修复", "restore_details": [],
+                "restore_status": "off"}
     out = image
     done = fallback = 0
-    errors = []
+    errors: list[str] = []
+    details: list[dict] = []
     for f in faces:
+        t0 = time.perf_counter()
+        s_b = quality_assessment.region_laplacian_var(out, f.box, "face")
+        entry = {"box": [round(float(v), 1) for v in f.box[:4]],
+                 "strength": round(strength_v, 4), "restore_strength": round(strength_v, 4),
+                 "sharpness_before": round(float(s_b or 0.0), 2), "sharpness_after": None,
+                 "restore_status": "restored", "restore_reason": "", "fallback": False}
         if usm or missing:
             fixed = _unsharp_face(out, f.box)
             fallback += 1
+            out = fixed
+            entry["restore_status"] = "usm_missing_model" if missing else "usm_forced"
+            entry["restore_reason"] = "GFPGAN 模型缺失" if missing else "指定 USM 降级修复"
+            entry["fallback"] = True
             if missing:
                 errors.append("GFPGAN 模型缺失")
         else:
             try:
-                fixed = e._restore_one(out, f.landmark)
+                try:
+                    out = e._restore_one(out, f.landmark, strength=strength_v)
+                except TypeError as te:
+                    if "strength" not in str(te):
+                        raise
+                    # 旧式替身不支持 strength 参数：退回整帧线性混合
+                    fixed = e._restore_one(out, f.landmark)
+                    if strength_v >= 0.999:
+                        out = fixed
+                    else:
+                        blend = (out.astype(np.float32) * (1 - strength_v)
+                                 + fixed.astype(np.float32) * strength_v)
+                        out = blend.clip(0, 255).astype(np.uint8)
+                entry["restore_reason"] = f"GFPGAN 按 ROI 强度 {strength_v:.2f} 贴回"
             except Exception as exc:
-                errors.append(str(exc)[:120])
-                fixed = _unsharp_face(out, f.box)
+                err_s = str(exc)[:120]
+                errors.append(err_s)
+                out = _unsharp_face(out, f.box)
                 fallback += 1
-        if strength >= 0.999:
-            out = fixed
-        else:
-            blend = (out.astype(np.float32) * (1 - strength) + fixed.astype(np.float32) * strength)
-            out = blend.clip(0, 255).astype(np.uint8)
+                entry["restore_status"] = "fallback_usm"
+                entry["restore_reason"] = f"GFPGAN 异常降级 USM：{err_s}"
+                entry["fallback"] = True
+                entry["error"] = f"{type(exc).__name__}: {err_s}"
+        entry["sharpness_after"] = round(
+            float(quality_assessment.region_laplacian_var(out, f.box, "face") or 0.0), 2)
+        entry["seconds"] = round(time.perf_counter() - t0, 4)
+        details.append(entry)
         done += 1
     note = ""
     if fallback:
@@ -227,7 +262,9 @@ def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
         note += "（GFPGAN 模型缺失，已降级）" if missing else "（GFPGAN 失败，已降级）"
         if errors:
             note += f"：{errors[0]}"
-    return {"image": out, "faces": done, "fallback": fallback, "usm": bool(usm), "note": note}
+    return {"image": out, "faces": done, "fallback": fallback, "usm": bool(usm),
+            "note": note, "restore_details": details,
+            "restore_strength": round(strength_v, 4)}
 
 
 # --------------------------------------------------------------------------
@@ -235,9 +272,33 @@ def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
 # --------------------------------------------------------------------------
 def _blend(before: np.ndarray | list[np.ndarray], after: np.ndarray | list[np.ndarray],
            box: list[float] | None = None, color: bool = True, feather: float = 0.22,
-           indices: list[int] | None = None) -> dict:
-    """Match and feather every detected face, or the explicitly selected face box."""
+           indices: list[int] | None = None,
+           faces: list | None = None,
+           preserve_interior: bool | None = None,
+           pose_guard: bool | None = None,
+           pose_offset_limit: float | None = None,
+           illumination_strength: float | None = None) -> dict:
+    """外层接缝融合：只在外圈过渡带混合 before/after，内部保持引擎换脸结果。
+
+    - ``preserve_interior=True``（默认按设置 ``blend_preserve_interior``）：实心内核
+      alpha=1，消除旧椭圆边缘把原目标脸回填到脸颊/下颌造成的身份二次稀释；
+    - ``pose_guard=True``：鼻偏移比超过 ``pose_offset_limit`` 的极端侧脸跳过外层融合，
+      避免通用矩形/椭圆遮罩与侧脸轮廓错位；
+    - ``faces``：可复用上游已检测的人脸列表，避免重复跑 YuNet；
+    - ``illumination_strength``：透传给局部光照匹配（None=按设置默认）。
+    """
     e = engine()
+    preserve_interior = (bool(settings.get("blend_preserve_interior", True))
+                         if preserve_interior is None else bool(preserve_interior))
+    pose_guard = (bool(settings.get("blend_pose_guard_enabled", True))
+                  if pose_guard is None else bool(pose_guard))
+    if pose_offset_limit is None:
+        try:
+            pose_offset_limit = float(settings.get("blend_pose_guard_offset", 0.38))
+        except Exception:
+            pose_offset_limit = 0.38
+    pose_offset_limit = max(0.05, float(pose_offset_limit))
+
     if isinstance(before, (list, tuple)) or isinstance(after, (list, tuple)):
         befores, afters = list(before), list(after)
         if len(befores) != len(afters):
@@ -248,21 +309,42 @@ def _blend(before: np.ndarray | list[np.ndarray], after: np.ndarray | list[np.nd
             if picked is not None and i not in picked:
                 outs.append(a)
                 continue
-            result = _blend(b, a, box=box, color=color, feather=feather)
+            result = _blend(b, a, box=box, color=color, feather=feather,
+                            faces=faces, preserve_interior=preserve_interior,
+                            pose_guard=pose_guard, pose_offset_limit=pose_offset_limit,
+                            illumination_strength=illumination_strength)
             outs.append(result["image"])
             total += int(result.get("faces") or 0)
         return {"frames": outs, "images": outs, "faces": total,
                 "processed": len(outs) if picked is None else len(picked)}
 
-    boxes = ([list(box)] if box is not None else
-             [list(face.box) for face in e.detect(before)])
-    if not boxes:
-        return {"image": after, "faces": 0, "boxes": [],
+    def _norm_item(item):
+        if isinstance(item, dict):
+            return list(item.get("box") or [0, 0, 0, 0]), item.get("landmark")
+        return list(item.box), getattr(item, "landmark", None)
+
+    if box is not None:
+        pairs = [(list(box), None)]
+    elif faces is not None:
+        pairs = [_norm_item(f) for f in faces]
+    else:
+        pairs = [(list(face.box), getattr(face, "landmark", None))
+                 for face in e.detect(before)]
+    if not pairs:
+        return {"image": after, "faces": 0, "boxes": [], "skipped_faces": [],
+                "blend_mode": "interior_preserve" if preserve_interior else "legacy_ellipse",
                 "illumination_by_face": []}
     out = after.copy()
     blended_boxes: list[list[int]] = []
     illumination_by_face: list[dict] = []
-    for raw_box in boxes:
+    skipped_faces: list[dict] = []
+    for raw_box, lm in pairs:
+        pose_off = face_pose_offset_from_lm(lm, raw_box) if lm is not None else 0.0
+        if pose_guard and lm is not None and pose_off >= pose_offset_limit:
+            skipped_faces.append({"box": [round(float(v), 1) for v in raw_box[:4]],
+                                  "reason": "pose_guard_side_face",
+                                  "pose_offset": round(pose_off, 4)})
+            continue
         x, y, bw, bh = [int(round(v)) for v in raw_box[:4]]
         x0, y0 = max(0, x), max(0, y)
         x1, y1 = min(before.shape[1], x + bw), min(before.shape[0], y + bh)
@@ -271,14 +353,20 @@ def _blend(before: np.ndarray | list[np.ndarray], after: np.ndarray | list[np.nd
             continue
         a_crop = after[y0:y1, x0:x1].astype(np.float32)
         b_crop = before[y0:y1, x0:x1].astype(np.float32)
-        mask = _blend_face_mask(w, h, feather)
+        mask = (_seam_interior_mask(w, h, feather) if preserve_interior
+                else _blend_face_mask(w, h, feather))
         illum_stats: dict = {}
         if color:
+            m_img = a_crop.clip(0, 255).astype(np.uint8)
+            b_img = b_crop.clip(0, 255).astype(np.uint8)
+            m_kwargs = {"pose_offset": pose_off if lm is not None else None}
+            if illumination_strength is not None:
+                m_kwargs["strength"] = float(illumination_strength)
             matched, illum_stats = illumination_match.match_local(
-                a_crop.clip(0, 255).astype(np.uint8),
-                b_crop.clip(0, 255).astype(np.uint8), mask)
+                m_img, b_img, mask, **m_kwargs)
             if illum_stats.get("applied") or \
-                    illum_stats.get("reason") == "candidate_worsened_delta_e":
+                    illum_stats.get("reason") in ("candidate_worsened_delta_e",
+                                                   "highlight_clipping_worsened"):
                 a_crop = matched.astype(np.float32)
             else:
                 # LAB unavailable: use the established RGB fallback. Explicitly
@@ -296,8 +384,27 @@ def _blend(before: np.ndarray | list[np.ndarray], after: np.ndarray | list[np.nd
     return {"image": out, "faces": len(blended_boxes),
             "box": blended_boxes[0] if len(blended_boxes) == 1 else None,
             "boxes": blended_boxes,
+            "skipped_faces": skipped_faces,
+            "blend_mode": "interior_preserve" if preserve_interior else "legacy_ellipse",
             "illumination": illumination_by_face[-1] if illumination_by_face else {},
             "illumination_by_face": illumination_by_face}
+
+
+def _seam_interior_mask(width: int, height: int, feather: float = 0.22) -> np.ndarray:
+    """外圈接缝过渡遮罩：人脸核心区域 alpha=1，仅在外圈环带平滑衰减到 0。
+
+    椭圆外边界与 `_blend_face_mask` 同量级（rx=0.46w, ry=0.52h，中心略下移），
+    内边界半径比随 ``feather`` 增大而收窄，避免原目标脸从遮罩中心/脸颊被二次混入。
+    """
+    width, height = max(1, int(width)), max(1, int(height))
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    cx, cy = width * 0.5, height * 0.54
+    rx, ry = max(1.0, width * 0.46), max(1.0, height * 0.52)
+    rho = np.sqrt(((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2)
+    f = max(0.08, min(0.65, float(feather))) * 1.4
+    r_in = max(0.35, 1.0 - f)
+    t = np.clip((1.0 - rho) / (1.0 - r_in), 0.0, 1.0)
+    return (t * t * (3.0 - 2.0 * t)).astype(np.float32)
 
 
 def _blend_face_mask(width: int, height: int, feather: float) -> np.ndarray:
@@ -639,10 +746,18 @@ def _evaluate(image: np.ndarray, source_path: str, source_box=None,
         if ident.strong:
             verdict = "retry"
             defect = "identity"
-    if sharp < 25:
+    face_sharp_vals = [quality_assessment.region_laplacian_var(image, f.box, "face")
+                       for f in faces]
+    face_sharp = float(sum(face_sharp_vals) / len(face_sharp_vals)) if face_sharp_vals else 0.0
+    bg_sharp = float(quality_assessment.region_laplacian_var(image, biggest.box, "background"))
+    use_face_sharp = bool(settings.get("quality_face_sharpness_enabled", True))
+    sharp_min = float(settings.get("quality_face_sharpness_min", 25.0) or 25.0)
+    soft_sharp = face_sharp if use_face_sharp else sharp
+    if soft_sharp < sharp_min:
         verdict = "retry"
         defect = defect or "sharpness"
-        reasons.append("画面偏软，建议开启画质修复")
+        reasons.append(f"人脸区域偏软（人脸清晰度 {soft_sharp:.1f} < {sharp_min:.0f}，"
+                       f"整帧/背景清晰度 {sharp:.1f} 不代表人脸细节），建议适度画质修复")
     if (before is not None and edge["blended_ratio"] > 0.90 and edge["edge_stop"] > 0.45) \
             or seam["color_step"] > 0.16:
         if verdict == "pass":
@@ -666,14 +781,17 @@ def _evaluate(image: np.ndarray, source_path: str, source_box=None,
         "occlusion_ratio": occ["ratio"], "occlusion_types": occ["types"],
         "expression_valid": bool(expr.get("valid")),
         "face_size": float(min(biggest.box[2], biggest.box[3])),
-        "sharpness": sharp, "color_step": seam["color_step"],
+        "sharpness": sharp, "face_sharpness": round(face_sharp, 1),
+        "background_sharpness": round(bg_sharp, 1), "color_step": seam["color_step"],
         "color_delta_e": color_info.get("delta_e") if color_info.get("available") else None,
         "seam_index": seam["seam_index"], "edge_stop": edge["edge_stop"],
         "blended_ratio": edge["blended_ratio"],
     }
     qreport = quality_assessment.assess_final(report_metrics)
     return {"identity_best": round(best, 3), "identity_avg": round(avg, 3),
-            "sharpness": round(sharp, 1), "faces": len(faces),
+            "sharpness": round(sharp, 1), "face_sharpness": round(face_sharp, 1),
+            "background_sharpness": round(bg_sharp, 1),
+            "sharpness_soft_used": round(soft_sharp, 1), "faces": len(faces),
             "min_face": round(min_face, 1), "verdict": verdict,
             "defect": defect, "reason": "；".join(reasons) or "质量达标",
             "identity_verdict": ident.verdict,

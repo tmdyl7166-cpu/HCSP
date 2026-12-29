@@ -363,6 +363,7 @@
 
 ### 9.3 交付结论
 - **NOT_READY（PARTIAL）**。缺陷根因已取证，修复与全帧/回归闭合前不得进入正式构建；详见 reports/video_quality_fix_004/BUILD_READINESS.md。
+<<<<<<< Updated upstream
 
 ## 10. TASK-HCSP-VIDEO-QUALITY-FIX-005（PLANNED）F1–F5 可控修复 + A/B + 全帧验证
 
@@ -380,3 +381,41 @@
 
 ### 10.4 当前结论
 - 004 结论 NOT_READY(PARTIAL) 维持；005 未开工。下一轮从阶段一基线冻结与 F1 开关落点复核开始。
+=======
+
+## 10. TASK-HCSP-VIDEO-QUALITY-FIX-005（PLANNED）F1–F5 可控修复 + A/B + 全帧验证
+
+> 状态：PLANNED，产品代码未改。章程与准入条件见 `reports/video_quality_fix_005/CHARTER.md`。基线 HEAD `9b13e776`，版本 7.0.0.1。
+
+### 10.1 范围
+- 只在 004 已定位环节上做 F1–F5：F1 旁路冗余外层二次融合；F2 GFPGAN 强度可配置；F3 LAB 光照按需启用；F4 清晰度隔离人脸区；F5 补齐 restore 指标。
+- F1/F2/F3 必须独立开关、独立 A/B，不得混改；不得放宽阈值、加大羽化、Mock 或抽帧冒充全帧。
+
+### 10.2 硬性准入（全绿才讨论构建）
+- S-03 身份可重复前后对照；S-01 人脸区细节无明显损失；S-02 双脸不串脸/错误回填；三段全帧（98/139/161）逐帧留痕；AAC 保留可播；图片/AR/成果/失败重试分别回归；素材/模型/授权/旧包完整；摄像头保持 BLOCKED。
+
+### 10.3 执行顺序
+阶段一 冻结基线+隔离分支；阶段二 逐项 F1–F5 单独改单独测；阶段三 图片 A/B；阶段四 视频 A/B 与全帧；阶段五 完整功能回归；阶段六 门禁复跑与准入判定。
+
+### 10.4 当前结论
+- 004 结论 NOT_READY(PARTIAL) 维持；005 未开工。下一轮从阶段一基线冻结与 F1 开关落点复核开始。
+
+## 11. TASK-HCSP-OPTIMIZATION-COMPLETE-006（2026-12-28）F1–F5 优化、全帧/音视频验证、门禁与 7.0.0.2 打包收口
+
+> 分支 `fix/vqfix-005`，版本 **7.0.0.2**，离线 CPU-only。报告目录 `reports/optimization_complete_006/`，脚本与日志 `Cache/vqfix_006/`；操作记录 OP-0047。
+
+### 11.1 本轮已闭合（有真实证据）
+- F1 融合 / F2 恢复强度 / F3 光照肤色 / F4 质量评价 / F5 状态异常重试追踪：源码与定向单测落地，引擎层三素材全帧 A/B 与产品层三素材全帧成片核对（`02_F1`~`06_F5`、`07_COMBINED`）。
+- 全帧完整性：S-01 98/98、S-02 139/139、S-03 161/161，共 398 帧，0 错误帧、0 缺帧；CV2+FFmpeg 双路解码一致；S-03 AAC 48k/2ch、PCM 381840 样本、161/161 零丢帧（`09_FULL_VALIDATION/`）。
+- 产品回归：视频链路 VERIFIED_PRODUCT_FULLFRAME；AI 工作台 `verify_ai_workbench` 16/16；图片/AR/成果/UI 入口贯通，端到端受环境限制（`08_PRODUCT/`）。
+- 门禁：版本一致 PASS；静态 329 文件 · 0 错误 · 41 警告；随包资源 44/44；报告一致性 `--strict-tests` PASS；测试回归 86 项 · 79 PASS · 0 失败 · 0 错误 · 7 未执行 · 1409 用例。
+- 打包：`HCSP-Setup-v7.0.0.2-x64.exe` 1,111,646,352 B（1060.15 MB），SHA256 `4676f5fc57d7cda019736a9494fcaf8a5d04f9241827ce1ffb3db04098c3e477`；旧包 v7.0.0.1 保留未触碰。
+
+### 11.2 未闭合（NOT RUN / DEFERRED）
+- 三素材 QA verdict 均 `retry`：人脸偏软、侧脸姿态、帧间漂移等质量根因未收敛到 pass；不得对外宣称融合质量达标。
+- 干净目录安装、卸载-重装磁盘级用户数据保留、安装目录模型实载推理：NOT RUN。
+- 新设备人工观感/音画同步主观听感、摄像头/虚摄实时链路、云端生成 API、`quality_mode=full` 长档：NOT RUN / DEFERRED；逐帧内存序列缺 psutil 采样（DEGRADED_NO_PSUTIL）。
+
+### 11.3 交付结论
+- **PARTIAL**。自动化门禁、源码优化与正式打包闭合，安装包可交付验收；不判 READY（观感/安装闭环未在新设备验证、成片仍 retry），不判 NOT_READY（链路完整性、资源、版本一致性与测试/静态门禁均有真实证据）。下一步按 `12_RELEASE/NEW_DEVICE_ACCEPTANCE_DEFERRED.md` 在干净机器完成 D-01~D-05 验收。
+>>>>>>> Stashed changes
