@@ -14,15 +14,15 @@
 ## 0. 报告事实（机器校验，禁止手抄）
 
 <!-- REPORT_FACTS_BEGIN -->
-- static_check_files: 330
+- static_check_files: 365
 - static_check_errors: 0
-- static_check_warnings: 41
-- test_items: 86
-- test_passed: 79
+- static_check_warnings: 42
+- test_items: 55
+- test_passed: 48
 - test_failed: 0
 - test_error: 0
 - test_not_run: 7
-- test_cases: 1409
+- test_cases: 571
 <!-- REPORT_FACTS_END -->
 
 > 以上数字由 `python -m tools.verify_reports` 与 `reports/static_check.json`、

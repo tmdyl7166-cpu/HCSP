@@ -1,16 +1,19 @@
-"""输出超分辨率（v6.1）：Real-ESRGAN ONNX + Lanczos 降级。
+"""输出超分辨率（v6.1 / v7 P3）：Real-ESRGAN ONNX（工具权重优先）+ Lanczos 降级。
 
 与 Pixel Boost 的区别必须明确：
 
 - Pixel Boost 只是把人脸裁得更大、分块跑同一个换脸模型，提高的是“处理分辨率”，
   不能凭空恢复原始素材里没有的信息；
-- Real-ESRGAN 是真正的超分辨率模型，但需要额外权重文件（默认不随包）；
-- 模型缺失时本模块回退 Lanczos 高质量放大，并显式标注 ``ai=False``，
+- Real-ESRGAN 是真正的超分辨率模型；v7 起优先使用工具层
+  ``%LOCALAPPDATA%\\HCSP\\Tools\\upscaler\\RealESRGAN_x4plus.onnx``（模型中心可下载/探活），
+  兼容旧的手工放置位置 ``Models/upscaler/*.onnx``；
+- 模型缺失或推理失败时本模块回退 Lanczos 高质量放大，并显式标注 ``ai=False``，
   不把普通插值冒充 AI 超分。
 
 模型约定（可选）::
 
-    Models/upscaler/realesrgan_x2plus.onnx
+    Tools/upscaler/RealESRGAN_x4plus.onnx        # v7 工具层（推荐，4×）
+    Models/upscaler/realesrgan_x2plus.onnx       # 旧手工放置（兼容）
     Models/upscaler/realesrgan_x2.onnx
     Models/upscaler/realesrgan_x4plus.onnx
 """
@@ -37,7 +40,29 @@ _SESSION_PATH = ""
 _SESSION_ERROR = ""
 
 
+def _tool_adapter():
+    """工具层适配器（未安装/未就绪/依赖缺失时返回 None，不影响旧路径）。"""
+    try:
+        from .tools.adapters import realesrgan as adapter
+
+        return adapter if adapter.available() else None
+    except Exception:
+        return None
+
+
 def model_path() -> Path | None:
+    """优先工具层权重（已下载且探活 READY），其次旧的手工放置位置。"""
+    try:
+        from .tools import tool_paths
+        from .tools.tool_manifest import get as get_spec
+
+        spec = get_spec("realesrgan")
+        if spec is not None:
+            path = tool_paths.primary_model(spec)
+            if path is not None and path.is_file() and _tool_adapter() is not None:
+                return path
+    except Exception:
+        pass
     for path in MODEL_CANDIDATES:
         if path.exists():
             return path
@@ -51,10 +76,13 @@ def available() -> bool:
 def status() -> dict:
     path = model_path()
     if path is None:
-        return {"backend": "lanczos", "ai": False, "available": True,
+        return {"backend": "lanczos", "ai": False, "available": True, "source": "none",
                 "model": "", "reason": "未放置 Real-ESRGAN 模型，使用 Lanczos 放大（非 AI 超分）"}
-    return {"backend": "realesrgan", "ai": True, "available": True,
-            "model": str(path), "reason": "Real-ESRGAN 超分模型已就绪"}
+    source = "tool" if _tool_adapter() is not None else "legacy"
+    return {"backend": "realesrgan", "ai": True, "available": True, "source": source,
+            "model": str(path),
+            "reason": ("Real-ESRGAN 工具权重已就绪（4× 模型，按请求倍率二次缩放）"
+                       if source == "tool" else "Real-ESRGAN 超分模型已就绪（手工放置）")}
 
 
 def _get_session():
@@ -101,6 +129,19 @@ def _infer_tile(sess, tile_bgr: np.ndarray) -> np.ndarray | None:
 
 
 def _upscale_model(image: np.ndarray, scale: int, tile: int = 256) -> np.ndarray | None:
+    adapter = _tool_adapter()
+    if adapter is not None:
+        try:
+            out = adapter.upscale(image, tile=tile)
+            if out is None or getattr(out, "size", 0) == 0:
+                return None
+            h, w = image.shape[:2]
+            out_scale = max(1, int(round(out.shape[1] / max(1, w))))
+            if scale > 1 and out_scale != scale:
+                out = cv2.resize(out, (w * scale, h * scale), interpolation=cv2.INTER_LANCZOS4)
+            return out
+        except Exception:
+            return None
     sess, _ = _get_session()
     if sess is None:
         return None
@@ -173,9 +214,10 @@ def upscale(image: np.ndarray, scale: int = 2, *, use_model: bool | None = None,
         try:
             out = _upscale_model(image, scale, tile=tile)
             if out is not None:
+                src = "工具权重" if _tool_adapter() is not None else "手工放置模型"
                 return {"image": out, "scale": scale, "backend": "realesrgan",
                         "ai": True, "fallback": False,
-                        "note": f"Real-ESRGAN ×{scale} 超分完成"}
+                        "note": f"Real-ESRGAN ×{scale} 超分完成（{src}）"}
             note = "Real-ESRGAN 推理失败，已回退 Lanczos 放大（非 AI 超分）"
         except Exception as exc:
             note = f"Real-ESRGAN 异常（{type(exc).__name__}），已回退 Lanczos 放大（非 AI 超分）"

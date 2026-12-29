@@ -177,6 +177,39 @@ def _unsharp_face(image: np.ndarray, box) -> np.ndarray:
     return out
 
 
+def _restore_denoise(image: np.ndarray) -> tuple[np.ndarray, dict]:
+    """修复前 NAFNet 去噪（v7 P3）：按强度与原图混合，失败/未装都保留原图。
+
+    整强度输出会把皮肤纹理一起抹平（实测身份余弦 0.74→0.62），因此默认 0.5 混合；
+    返回（处理后的图, 说明字典），说明字典进结果里的 ``denoise`` 字段。
+    """
+    doc: dict = {"backend": "none", "strength": 0.0, "reason": ""}
+    try:
+        if not bool(settings.get("restore_nafnet", True)):
+            doc["reason"] = "设置中已关闭 NAFNet 降噪"
+            return image, doc
+        strength = max(0.0, min(1.0, float(settings.get("restore_nafnet_strength", 0.5) or 0.0)))
+        doc["strength"] = round(strength, 3)
+        if strength <= 0.0:
+            doc["reason"] = "降噪强度为 0"
+            return image, doc
+        from ..core.tools.adapters import nafnet as adapter
+
+        if not adapter.available():
+            doc["reason"] = "NAFNet 未安装或未探活通过"
+            return image, doc
+        t0 = time.perf_counter()
+        out = adapter.denoise(image, strength=strength)
+        if out is None or out.shape[:2] != image.shape[:2]:
+            doc["reason"] = "NAFNet 输出尺寸不符"
+            return image, doc
+        doc.update({"backend": "nafnet", "ms": round((time.perf_counter() - t0) * 1000.0, 1)})
+        return out, doc
+    except Exception as exc:
+        doc["reason"] = f"NAFNet 降噪失败：{type(exc).__name__}: {exc}"[:140]
+        return image, doc
+
+
 def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
              model_version: str | None = None) -> dict:
     """对画面里每张脸做一次修复；strength 控制贴回比例，usm=True 强制降级。
@@ -198,15 +231,19 @@ def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
             e._session("gfpgan")
         except Exception as exc:
             raise EngineError("restore_faces", f"修复模型加载失败：{exc}") from exc
-    faces = e.detect(image)
+    denoise_doc: dict = {"backend": "none", "strength": 0.0, "reason": ""}
+    work = image
+    if strength_v > 0.0 or usm:
+        work, denoise_doc = _restore_denoise(image)
+    faces = e.detect(work)
     if not faces:
-        return {"image": image, "faces": 0, "fallback": 0, "usm": bool(usm),
-                "note": "画面里没有人脸", "restore_details": []}
+        return {"image": work, "faces": 0, "fallback": 0, "usm": bool(usm),
+                "note": "画面里没有人脸", "restore_details": [], "denoise": denoise_doc}
     if strength_v <= 0.0 and not usm:
-        return {"image": image, "faces": 0, "fallback": 0, "usm": False,
+        return {"image": work, "faces": 0, "fallback": 0, "usm": False,
                 "note": "恢复强度为 0，跳过人脸修复", "restore_details": [],
-                "restore_status": "off"}
-    out = image
+                "restore_status": "off", "denoise": denoise_doc}
+    out = work
     done = fallback = 0
     errors: list[str] = []
     details: list[dict] = []
@@ -257,14 +294,16 @@ def _restore(image: np.ndarray, strength: float = 1.0, usm: bool = False,
         details.append(entry)
         done += 1
     note = ""
+    if denoise_doc.get("backend") == "nafnet":
+        note = f"NAFNet 前置降噪（强度 {denoise_doc['strength']:.2f}）"
     if fallback:
-        note = f"{fallback}/{done} 张脸使用 USM 锐化"
+        note = (note + "；" if note else "") + f"{fallback}/{done} 张脸使用 USM 锐化"
         note += "（GFPGAN 模型缺失，已降级）" if missing else "（GFPGAN 失败，已降级）"
         if errors:
             note += f"：{errors[0]}"
     return {"image": out, "faces": done, "fallback": fallback, "usm": bool(usm),
             "note": note, "restore_details": details,
-            "restore_strength": round(strength_v, 4)}
+            "restore_strength": round(strength_v, 4), "denoise": denoise_doc}
 
 
 # --------------------------------------------------------------------------
@@ -456,17 +495,20 @@ def _ellipse_portrait_mask(shape, box) -> np.ndarray:
     return mask
 
 
-def _portrait_mask(image: np.ndarray, box=None) -> tuple[np.ndarray, bool]:
-    """人像前景掩膜：SAM 2（可选）→ GrabCut → 椭圆兜底。
+def _portrait_mask(image: np.ndarray, box=None) -> tuple[np.ndarray, bool, str]:
+    """人像前景掩膜：MODNet（可选）→ SAM 2（可选）→ GrabCut → 椭圆兜底。
 
-    返回（0~1 浮点掩膜, 是否退化为椭圆）。SAM 2 或 GrabCut 不可用时仍能工作，
-    不会因为缺少模型让背景替换失败。
+    返回（0~1 浮点掩膜, 是否退化为椭圆, 后端名）。缺模型/推理失败都不会让背景替换失败。
     """
     import cv2
     try:
         seg = sam2_segmenter.segment_person(image, box, feather=0.0)
         if seg.get("mask") is not None:
-            return seg["mask"], bool(seg.get("backend") == "ellipse")
+            backend = str(seg.get("backend") or "grabcut")
+            if backend == "modnet":
+                # MODNet 输出本身是软 alpha，不再做 0/255 量化
+                return seg["mask"], bool(seg.get("fallback")), backend
+            return seg["mask"], bool(backend == "ellipse"), backend
     except Exception as exc:
         note_swallowed('app/engines/registry.py:339 _portrait_mask', exc)
     h, w = image.shape[:2]
@@ -504,7 +546,7 @@ def _portrait_mask(image: np.ndarray, box=None) -> tuple[np.ndarray, bool]:
     mask_small = cv2.GaussianBlur(mask_small, (k, k), 0)
     mask = (cv2.resize(mask_small, (w, h), interpolation=cv2.INTER_LINEAR)
             .astype(np.float32) / 255.0)
-    return mask, fallback
+    return mask, fallback, ("ellipse" if fallback else "grabcut")
 
 
 def _studio_background(shape, color: tuple[int, int, int]) -> np.ndarray:
@@ -542,7 +584,7 @@ def _background(image: np.ndarray, mode: str = "blur", strength: float = 0.7,
         if detected:
             faces = len(detected)
             box = [float(v) for v in max(detected, key=lambda f: f.area).box]
-    mask, fallback = _portrait_mask(image, box)
+    mask, fallback, mask_backend = _portrait_mask(image, box)
     strength = max(0.0, min(1.0, float(strength)))
     mode = str(mode or "blur").lower()
     if mode == "color":
@@ -568,10 +610,16 @@ def _background(image: np.ndarray, mode: str = "blur", strength: float = 0.7,
     out = (image.astype(np.float32) * a + bg.astype(np.float32) * (1.0 - a))
     out = out.clip(0, 255).astype(np.uint8)
     note = text + ("；人像边界无法精确分割，已用头肩范围近似" if fallback else "")
+    if mask_backend == "modnet":
+        note += "；分割后端：MODNet 软 alpha"
+    elif mask_backend == "sam2":
+        note += "；分割后端：SAM 2"
+    elif mask_backend == "grabcut":
+        note += "；分割后端：GrabCut"
     if not box:
         note += "；画面里没有检测到人脸，按画面中部估算人像范围"
     return {"image": out, "mode": mode, "faces": faces or (1 if box else 0),
-            "mask_fallback": fallback, "note": note}
+            "mask_fallback": fallback, "mask_backend": mask_backend, "note": note}
 
 
 # --------------------------------------------------------------------------
@@ -1014,11 +1062,12 @@ register(FuncEngine(
     _swap, _swap_ready))
 
 register(FuncEngine(
-    EngineSpec("restore_faces", "人脸修复", "restore", "GFPGAN 1.4（TencentARC）",
-               "Apache-2.0", "把换脸后面部补清晰", ["画面"], ["更清晰的画面"], "CPU 上约 2 秒/脸",
-               version="GFPGAN 1.4 ONNX", fallback="GFPGAN 失败时单脸降级为 USM 锐化，并在结果里标注",
+    EngineSpec("restore_faces", "人脸修复", "restore", "GFPGAN 1.4（TencentARC）+ 可选 NAFNet 降噪",
+               "Apache-2.0 / MIT（NAFNet）", "把换脸后面部补清晰", ["画面"], ["更清晰的画面"], "CPU 上约 2 秒/脸",
+               version="GFPGAN 1.4 ONNX · NAFNet SIDD-w32（可选）",
+               fallback="NAFNet 缺失/失败时不降噪（保留原图）；GFPGAN 失败时单脸降级为 USM 锐化，并在结果里标注",
                model_key="gfpgan", hot_swap=True,
-               hardware="cpu+gpu", memory_mb=700, timeout_s=0.0, cancellable=True,
+               hardware="cpu+gpu", memory_mb=1100, timeout_s=0.0, cancellable=True,
                recoverable=True),
     _restore, _restore_ready))
 
@@ -1032,16 +1081,22 @@ register(FuncEngine(
 
 
 def _background_ready() -> tuple[bool, str]:
-    return True, "背景处理就绪（本地 GrabCut 人像分割 + 羽化，不需要额外模型）"
+    try:
+        tiers = sam2_segmenter.status().get("tiers") or []
+        label = " → ".join(str(t) for t in tiers)
+    except Exception:
+        label = "GrabCut"
+    return True, f"背景处理就绪（人像分割：{label}，缺模型时逐级回退，不需要额外模型即可用）"
 
 
 register(FuncEngine(
-    EngineSpec("replace_background", "背景替换", "background", "自研 GrabCut 人像分割 + 背景合成",
+    EngineSpec("replace_background", "背景替换", "background",
+               "MODNet / SAM 2 / GrabCut 分层人像分割 + 背景合成",
                "本项目自有实现",
                "按需求更换背景：模糊虚化 / 纯色 / 渐变棚拍，只改人像以外的区域",
                ["画面", "模式", "颜色", "强度"], ["换好背景的画面", "处理说明"], "较快",
-               version="bg-1.0",
-               fallback="人像分割失败时用头肩椭圆近似，并在结果里标注",
+               version="bg-1.1",
+               fallback="人像分割失败时逐级回退 GrabCut / 头肩椭圆近似，并在结果里标注",
                hardware="cpu", memory_mb=300, timeout_s=60.0, cancellable=False,
                recoverable=True),
     _background, _background_ready))

@@ -170,6 +170,19 @@ DEFAULTS: dict[str, Any] = {
     "ai_analysis_installed": False,               # Qwen3-VL-2B 是否已安装
     "ai_analysis_auto_install": True,             # 首次启动是否自动安装
 
+    # v7.0.1：可选增强工具（MODNet/Real-ESRGAN/NAFNet/3DDFA/CodeFormer 等）
+    "tools_auto_install": True,                   # 首启后台自动补齐（不阻塞 UI）
+    "tools_max_parallel": 1,                      # 同时下载工具数（1 = 串行，推荐）
+    "tools_codeformer_enabled": False,            # 授权受限：默认关闭，需手动解锁
+    "tools_modnet_enabled": True,                 # 人像精细分割
+    "tools_realesrgan_enabled": True,             # 超分辨率
+    "tools_nafnet_enabled": True,                 # 去噪
+    "tools_three_ddfa_enabled": True,             # 三维几何
+    "tools_mediapipe_enabled": True,              # 478 点关键点（Sidecar）
+    "pyramid_blend": "auto",                      # auto | off（Laplacian 多尺度融合）
+    "dis_flow_enabled": True,                     # 视频光流传播
+    "bytetrack_enabled": True,                    # 视频目标关联
+
     # v6.0.0：作图 AI 选择
     "image_ai_type": "api",                         # "api" | "local"
     "image_ai_selected": "YL1API",                  # 当前选中的作图 AI
@@ -259,7 +272,10 @@ DEFAULTS: dict[str, Any] = {
     "upscale_auto": True,                       # 输出分辨率不足时自动建议/执行超分
     "upscale_use_model": True,                  # True=优先 Real-ESRGAN；False=只用 Lanczos（非 AI）
     "upscale_scale": 2,                         # 超分倍率 2/4
-    "segmentation_backend": "auto",             # auto=优先 SAM 2，缺失时 GrabCut；grabcut=强制 GrabCut
+    "segmentation_backend": "auto",             # auto=MODNet（已装）→ SAM 2 → GrabCut；grabcut=强制 GrabCut
+    # v7 P3：修复前整图降噪（NAFNet，工具安装后生效；整强度会抹平纹理，默认 0.5 混合）
+    "restore_nafnet": True,                     # 工具权重就绪时在修复前做一次整图降噪
+    "restore_nafnet_strength": 0.5,             # 降噪输出与原图混合比例 0–1
     # v6.1：实时跟踪状态锁定与丢失恢复
     "tracking_hold_frames": 6,                  # 人脸短暂丢失时保留跟踪状态的最大帧数（0=关闭）
     "tracking_redetect_every": 4,               # 画面无人脸时每 N 帧重检一次，避免永久丢失

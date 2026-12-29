@@ -1,0 +1,142 @@
+# 可选增强工具资产锁定台账（TOOL_ASSET_LOCK）
+
+> 唯一事实源：`app/core/tools/tool_manifest.py`。
+> 本文件只记录**实测证据**与锁定流程，不复制哈希数值（避免两处漂移）。
+> 哈希只认本机实测，不采信任何外部转述（用户原稿/第三方 README 中的哈希一律不作为依据）。
+
+## 1. 分类与分发策略
+
+| 类别 | 工具 | 落位 | 分发方式 |
+| --- | --- | --- | --- |
+| 内嵌（随安装包） | BiSeNet 人脸解析 | `Models/face_parsing/` | 随包，安装器复制，运行时只校验 |
+| 运行时补齐（可下载） | MediaPipe `.task`、MODNet、Real-ESRGAN、NAFNet、3DDFA（含 BFM pkl）、CodeFormer | `%LOCALAPPDATA%\HCSP\Tools\<tool>\` | 首启/任务预检后台补齐，不进安装包 |
+| 纯算法（无权重） | Laplacian 金字塔融合、DIS 光流、ByteTrack | 代码内置 | 不下载，READY 由探活判定 |
+| MediaPipe 运行时组件 | `MediaPipeWorker`（独立 venv + worker.py） | `{app}\MediaPipeWorker` | 随包组件（不含 `.task`） |
+
+授权受限：CodeFormer（NTU S-Lab License 1.0）默认 `BLOCKED_LICENSE`，需用户手动开启
+`tools_codeformer_enabled` 后才允许下载；其余工具许可为 Apache-2.0 / MIT / BSD-3-Clause。
+
+## 2. 实测锁定流程（必须联网执行）
+
+```powershell
+# 1) 只探测可达性与体积（快）
+.\.venv-build\Scripts\python.exe -m tools.model_management.probe_tool_assets
+
+# 2) 真实下载计算 SHA256 并生成回填补丁（慢，CODE 体积大）
+.\.venv-build\Scripts\python.exe -m tools.model_management.probe_tool_assets --download --lock
+
+# 3) 把 docs/operations/tool_asset_patch.json 中的 size/sha256 回填到
+#    app/core/tools/tool_manifest.py 对应 ToolFile，并把 ToolSpec.asset_state 改为 "locked"
+
+# 4) 严格门禁复核
+.\.venv-build\Scripts\python.exe -m tools.quality_gates.verify_tool_contracts --release
+```
+
+回填后必须重跑：`verify_bundled_assets`（52 项）、`verify_tool_contracts`、`static_check`、`unit` 套件。
+
+## 3. 2026-12-29 实测记录（HEAD 探测）
+
+| 工具 | 文件 | HTTP | 体积（实测） | 锁定状态 |
+| --- | --- | --- | --- | --- |
+| mediapipe | face_landmarker.task | 200 | 3.6 MB | 见 probe json |
+| codeformer | codeformer.onnx | 200 | 359.5 MB | 见 probe json（授权受限，需手动解锁） |
+| modnet | modnet_photographic_portrait_matting.onnx | 200 | 24.7 MB | 见 probe json |
+| realesrgan | RealESRGAN_x4plus.onnx | 200 | 63.9 MB | 见 probe json |
+| three_ddfa | mb1_120x120.onnx | 200 | 12.6 MB | 见 probe json |
+| three_ddfa | bfm_noneck_v3.pkl | 200 | 23.3 MB | 见 probe json |
+| three_ddfa | param_mean_std_62d_120x120.pkl | 200 | < 1 MB | 见 probe json |
+| three_ddfa | tri.pkl | 200 | 0.9 MB | 见 probe json |
+| nafnet | nafnet_sidd_w32.onnx | 200 | 111.7 MB | 见 probe json |
+| bisenet（内嵌） | bisenet_face_parsing.onnx | 200 | 53,374,205 B | 已下载 + 探活 READY（19 类、3 路输出） |
+
+原始探测证据：`docs/operations/tool_asset_probe.json`；回填补丁：`docs/operations/tool_asset_patch.json`。
+
+## 4. 状态与探活判据（READY 四关）
+
+1. 文件存在且体积与清单一致；
+2. 已锁定 SHA256 时哈希一致（未锁定时状态最多 `candidate`，`--release` 门禁报错）；
+3. 可创建 onnxruntime Session / OpenCV 能力可用 / Sidecar ping 成功；
+4. 真实冒烟推理通过（见 `app/core/tools/tool_health_check.py` 的十项探针）：
+
+| 探针 | 判据 |
+| --- | --- |
+| `onnx_bisenet_19cls` | 合成人脸输入激活 ≥5 个解析类 |
+| `sidecar_landmarker` | 478 点 + blendshape，Worker ping 版本 |
+| `onnx_codeformer_weight` | 两档 `weight` 输入输出差异 > 1e-4（fidelity 生效） |
+| `onnx_modnet_alpha` | alpha ∈ [0,1]，非全 0/全 1 |
+| `onnx_realesrgan_scale` | 64×64 输入输出等比 4× |
+| `onnx_3ddfa_params` | 62 维参数且 BFM npz 存在 |
+| `onnx_nafnet_denoise` | 输出尺寸与输入一致且数值变化可测 |
+| `opencv_pyramid` | 全 255/全 0 遮罩重建误差 ≤6（0–255） |
+| `opencv_dis_flow` | 平移 10 px 后遮罩中心落在 120–130 |
+| `bytetrack_association` | 8 帧两目标 ID 稳定不互换 |
+
+## 5. 发布边界
+
+- `packaging/build_release.py` 在生成 `manifests/tool_manifest.json` 时会拒绝：
+  - 载荷中出现 `Tools/` 或 `*.part`；
+  - 任一可下载工具仍缺 size 或 sha256（`BLOCKED_LICENSE` 且未解锁项同样按未锁定处理）。
+- 安装包 [Files] 只复制 `HCSP.exe`（夜灵 AI Studio）、`_internal`、`Models`（含 `face_parsing`）、`MediaPipeWorker`、`manifests`。
+
+## 6. MediaPipeWorker 组件（P1 落地，2026-12-29）
+
+| 项目 | 事实 |
+|---|---|
+| 源码 | `tools/mediapipe_worker/worker.py`（本进程不导入项目模块，可独立启动） |
+| 构建 | `python tools/mediapipe_worker/build.py`（独立 venv `Cache/mediapipe_build/venv` + PyInstaller onedir） |
+| 依赖 | `tools/mediapipe_worker/requirements-worker.txt`（mediapipe 0.10.21 / numpy 1.26.4 / protobuf 4.25.3 / jax 0.4.30 / Pillow 11.1.0） |
+| 产物 | 项目根 `MediaPipeWorker/`：`MediaPipeWorker.exe` + `_internal/` + `probe_face.jpg`（375.2 MB，`gitignore` 忽略，发布时由构建重新生成） |
+| 启动约定 | 客户端优先 `MediaPipeWorker.exe --model <Tools\mediapipe\face_landmarker.task>`，其次目录内 `python.exe`/`.venv`；可用 `HCSP_MEDIAPIPE_WORKER` 覆盖目录 |
+| 探活 | 用 `probe_face.jpg`（真实人脸 64,228 B）做检测，要求 478 点 + 52 项 blendshape；合成色块检不出，不能当探活图 |
+| 发布 | `installer.iss` 随包复制（`skipifdoesntexist`）；`.task` 仍为运行时下载（首启补齐），`--release` 门禁已校验组件目录存在 |
+
+## 7. MODNet 人像分割权重（P2 落地，2026-12-29）
+
+| 项目 | 事实 |
+|---|---|
+| 工具 ID | `modnet`（`batch="p2"`，`asset_state="locked"`，`license_commercial="ok"`，**无授权门禁**） |
+| 许可 | 模型卡 `Xenova/modnet` 声明 `license: apache-2.0`（MODNet 官方 MIT/Apache-2.0 血统；转换版来源单列） |
+| 锁定资产 | `modnet_photographic_portrait_matting.onnx` · 25,888,640 B · SHA256 `07c308cf…84df9`（真实下载实测，非文档抄写） |
+| 落位 | `%LOCALAPPDATA%\HCSP\Tools\modnet\`（运行时补齐，不随包；下载临时区 `%LOCALAPPDATA%\HCSP\Cache\downloads\modnet\`） |
+| 真实 IO | 输入 `input: float32 [batch_size,3,height,width]`（**动态轴**）；输出 `output: [batch_size,1,height,width]`；alpha 值域 0–1 |
+| 输入对齐 | 长边上限 1024、保持长宽比、32 对齐（`_fit`）；把 300×790 竖幅硬压 512×512 会把发丝糊成块 |
+| 探活 | `probe_onnx_modnet` 用真实人像 `assets/testset/portrait_probe.jpg`（300×790，46 KB）跑语义检查：std≥0.02、均值 0.03–0.93、前景>5%、背景>2%、中间透明度≥0.2%；实测 `800×320 / 前景 68% / 背景 31% / 软边偏硬 1.0% / std 0.46 / 1.187s` → READY |
+| 输出特性 | 该 Xenova 转换版 alpha 接近二值（约 68% 全前景、31% 全背景、1% 中间值）；探针按此校正，不把“软边少”误判为失败，文案明写“软边偏硬” |
+| 接入 | `sam2_segmenter.segment_person` 顶层（`auto`/`modnet`）；失败/缺权重回退 SAM 2 → GrabCut → 椭圆，`note` 带原因；`registry._background` 结果透出 `mask_backend` |
+| 验收证据 | `tools/verification/p2_modnet_check.py` → `reports/p2_modnet/report.json` + 5 组并排图；`docs/operations/P2_MODNET_EVIDENCE.md` |
+| 已知限制 | 主体紧贴裁切边界时，画面边缘的相邻人物会以半透明灰影残留（MODNet 无法判定归属），建议人像框留边；发丝细节逊于官方 PyTorch 权重 |
+
+## 8. Real-ESRGAN 超分权重（P3-A 落地，2026-12-30）
+
+| 项目 | 事实 |
+|---|---|
+| 工具 ID | `realesrgan`（`asset_state="locked"`，`license_commercial="ok"`，**无授权门禁**） |
+| 许可 | `BSD-3-Clause`（Real-ESRGAN 官方 BSD-3-Clause 血统；ONNX 转换版来源单列） |
+| 锁定资产 | `upscaler/RealESRGAN_x4plus.onnx` · 67,051,650 B · SHA256 `4851ec156207d271f5328605d0582eeb851e656227da8aca093ced9e60789291`（真实下载实测） |
+| 落位 | `%LOCALAPPDATA%\HCSP\Tools\upscaler\RealESRGAN_x4plus.onnx`（运行时补齐，不随包） |
+| 真实 IO | 输入 `input: float32 ['batch',3,'height','width']`（**动态**）；输出 `output: ['batch',3,'height_x4','width_x4']`（固定 4×） |
+| 接入 | `app/core/upscaler.py` 优先工具权重（`source="tool"`）→ 4× 推理后按请求倍率 Lanczos 二次缩放；旧 `Models/upscaler/*.onnx` 保留兼容 |
+| 分块 | `upscale(tile, overlap)` 参数化，重叠区按累计权重平均；实测 tile=128/overlap=32 与整块单跑接缝处平均差 0.34、块内 0.39（无可见接缝） |
+| 探活 | `probe_onnx_realesrgan`：真实人像 128×128 → 512×512，要求非纯色、细节 Laplacian 方差 ≥ Lanczos 1.10×、回缩 PSNR ≥15 dB；实测细节 613 vs Lanczos 52、PSNR 38.9 dB → READY |
+| 回退 | 权重缺失/会话失败 → Lanczos 高质量放大，`backend="lanczos", ai=False, fallback=True`，`note` 明写“非 AI 超分” |
+| 真实性能 | CPU（本机）：256×256→1024×1024 约 23.4 s；64×64→256 约 1.1 s；产品入口 150×150×2 约 5.3 s；进程私有内存 975 MB |
+| 画质 | 与真值 PSNR 33.14 dB（Lanczos 37.68 dB，GAN 类锐化牺牲插值保真度，属模型特性）；细节方差 3619 vs Lanczos 714（5.1×）；身份余弦 0.90+ |
+| 验收证据 | `tools/verification/p3_realesrgan_check.py` → `reports/p3_realesrgan/report.json` + `summary.md` + `compare_gt_lanczos_esrgan.jpg` / `compare_face_zoom.jpg` / `product_upscale_x2.jpg`（15/15 PASS） |
+
+## 9. NAFNet 降噪权重（P3-B 落地，2026-12-30）
+
+| 项目 | 事实 |
+|---|---|
+| 工具 ID | `nafnet`（`asset_state="locked"`，`license_commercial="ok"`，**无授权门禁**） |
+| 许可 | `MIT（NAFNet 官方），转换版来源单列` |
+| 锁定资产 | `nafnet/nafnet_sidd_w32.onnx` · 117,085,438 B · SHA256 `092dc37894ee36f3ceef1359f73b0e566a24c9194138458cfd92b56d8f74647a`（真实下载实测） |
+| 落位 | `%LOCALAPPDATA%\HCSP\Tools\nafnet\nafnet_sidd_w32.onnx`（运行时补齐，不随包） |
+| 真实 IO | 输入 `input: float32 [1,3,'h','w']`（batch 固定 1、HW 动态）；输出同尺寸、同通道 |
+| 接入 | `registry._restore` 在 `detect` 前做整图降噪（`restore_nafnet` 开关 + `restore_nafnet_strength`），结果新增 `denoise` 字段并在 `note` 标注；GFPGAN/CodeFormer 逐脸修复能力不变 |
+| 强度混合 | 整强度会抹平纹理与身份特征（细节能量 44%、身份余弦 0.565），默认 **0.5 混合**（PSNR +4.99 dB、结构相关性 0.798→0.898） |
+| 分块/对齐 | `_pad` 按 32 对齐（4 级下采样），>512 图整图失败时按 512/32 重叠分块 |
+| 探活 | `probe_onnx_nafnet`：真实人像 σ25 噪声 → 高通 std 必须降至 ≤0.60×、PSNR 提升 ≥3 dB、细节不低于干净图 25%、输出非平坦；实测 16.7→5.8、20.4→28.5 dB、细节 56% → READY |
+| 回退 | 关闭开关/强度 0/权重缺失/推理失败 → 保留原图不降噪，`denoise.backend="none"` 且 `reason` 写明原因，修复链照常执行 |
+| 真实性能 | CPU：256×256 混合 0.5 约 2.3 s（首调 5.2 s 含会话）、全强度约 1.0 s；完整修复（NAFNet+GFPGAN）约 14 s/脸 |
+| 已知限制 | 全强度输出还有可见偏色（面部放大图最右一格），故默认混合；SIDD 去噪模型**不支持去模糊**：9×9 均匀模糊后锐度 251→163（-35%），模糊恢复仍由 GFPGAN/USM 承担；混合后仍有残余噪声（高频 8.9 vs 干净 5.3） |
+| 验收证据 | `tools/verification/p3_nafnet_check.py` → `reports/p3_nafnet/report.json` + `summary.md` + `compare_clean_noisy_denoise.jpg` / `compare_face_zoom.jpg` / `product_restore_on.jpg` / `product_restore_off.jpg`（21/21 PASS） |

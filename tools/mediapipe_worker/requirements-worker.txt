@@ -1,0 +1,10 @@
+# MediaPipeWorker 构建依赖（独立 venv，绝不装进主程序 .venv-build）
+# 主程序环境固定 OpenCV 4.14 / NumPy 2.5.5 / onnxruntime 1.32；MediaPipe 0.10.21
+# 要求 numpy<2，两者的 ABI 不能共存，所以 Worker 必须独立打包。
+mediapipe==0.10.21
+numpy==1.26.4
+protobuf==4.25.3
+jax==0.4.30
+jaxlib==0.4.30
+Pillow==11.1.0
+pyinstaller==6.16.0

@@ -229,6 +229,15 @@ def stage_payload(log: Path) -> Path:
         dst = PAYLOAD / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
+
+    # 内嵌可选资产（当前仅 BiSeNet 人脸解析）与 MediaPipe Sidecar 组件
+    face_parsing = ROOT / "Models" / "face_parsing"
+    if face_parsing.is_dir():
+        shutil.copytree(face_parsing, models_dst / "face_parsing", dirs_exist_ok=True)
+    worker = ROOT / "MediaPipeWorker"
+    if worker.is_dir():
+        shutil.copytree(worker, PAYLOAD / "MediaPipeWorker", dirs_exist_ok=True)
+
     total = sum(p.stat().st_size for p in PAYLOAD.rglob("*") if p.is_file())
     print(f"      载荷合计：{total / 1024 / 1024:.1f} MB", flush=True)
     return PAYLOAD
@@ -270,6 +279,34 @@ def gen_manifests(version: str) -> None:
         json.dumps(package, ensure_ascii=False, indent=2), encoding="utf-8")
     (manifests / "SHA256SUMS.txt").write_text("\n".join(sums) + "\n", encoding="utf-8")
     print(f"      清单条目：{len(files)}", flush=True)
+    gen_tool_manifest(manifests)
+
+
+def gen_tool_manifest(manifests: Path) -> None:
+    """导出十项增强工具的只读镜像，并做发布期边界检查。"""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from app.core.tools.tool_manifest import TOOL_SPECS, manifest_document
+
+    doc = manifest_document()
+    (manifests / "tool_manifest.json").write_text(
+        json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    bad = [p.relative_to(PAYLOAD).as_posix() for p in PAYLOAD.rglob("*")
+           if p.is_file() and ("Tools" in p.parts or p.name.endswith(".part"))]
+    if bad:
+        raise SystemExit("载荷混入运行时工具目录/临时文件：\n  " + "\n  ".join(bad[:10]))
+
+    unlocked = [f"{s.tool_id}/{Path(i.rel).name}"
+                for s in TOOL_SPECS if s.needs_download
+                for i in s.files if not (i.size and i.sha256)]
+    if unlocked:
+        raise SystemExit(
+            "发布包内存在未锁定哈希的可选工具资产，拒绝打包：\n  "
+            + "\n  ".join(unlocked)
+            + "\n请在联网环境运行 python -m tools.model_management.probe_tool_assets --lock，"
+              "回填 app/core/tools/tool_manifest.py 后重试。")
+    print(f"      工具清单：{len(TOOL_SPECS)} 项（全部已锁定）", flush=True)
 
 
 def _find_iscc() -> Path:

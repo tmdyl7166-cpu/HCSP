@@ -57,8 +57,11 @@ Source: "{#PayloadDir}\夜灵 AI Face Studio.exe"; DestDir: "{app}"; Flags: igno
 Source: "{#PayloadDir}\_internal\*"; DestDir: "{app}\_internal"; Flags: recursesubdirs ignoreversion
 ; 随包必需模型（人脸检测/识别/交换/增强 + OpenCV 后备网络）
 Source: "{#PayloadDir}\Models\*"; DestDir: "{app}\Models"; Flags: recursesubdirs ignoreversion
-; 发布清单（package/models manifest 与 SHA256 校验和）
+; 发布清单（package/models/tools manifest 与 SHA256 校验和）
 Source: "{#PayloadDir}\manifests\*"; DestDir: "{app}\manifests"; Flags: recursesubdirs ignoreversion
+; MediaPipe Sidecar（独立 venv 组件；不存在时跳过，不影响主程序与核心换脸）
+Source: "{#PayloadDir}\MediaPipeWorker\*"; DestDir: "{app}\MediaPipeWorker"; Flags: recursesubdirs ignoreversion skipifdoesntexist
+; 注意：不复制 %LOCALAPPDATA%\HCSP\Tools（可选增强工具由首启自动补齐，不进安装包）
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\夜灵 AI Face Studio.exe"

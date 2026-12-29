@@ -1,7 +1,9 @@
-"""人脸关键点与姿态分析（v6.1）。
+"""人脸关键点与姿态分析（v6.1 / v7.0 Sidecar）。
 
-优先使用 MediaPipe Face Landmarker（478 个三维关键点 + 52 个表情系数），
-在依赖或模型缺失时自动降级到“五点几何估计”：
+优先使用 MediaPipe Face Landmarker（478 个三维关键点 + 52 个表情系数）。从 v7.0 起
+MediaPipe 不再装进主程序 venv（它的 NumPy/Protobuf ABI 与主程序 OpenCV 4.14 /
+NumPy 2.5.5 / onnxruntime 1.32 冲突），改为通过 ``app.core.mediapipe_sidecar``
+与独立子进程 ``MediaPipeWorker`` 通信；Worker 或模型缺失时自动降级到“五点几何估计”：
 
 - 姿态（偏航 / 俯仰 / 滚转）由双眼、鼻尖、嘴角的几何关系估计，与
   ``identity.face_pose`` 同源，保证离线环境仍能给出可解释的角度；
@@ -9,20 +11,18 @@
   并显式标注 ``blendshape_source="heuristic"``，不冒充 MediaPipe 输出；
 - 不伪造 478 点：降级时 ``landmark_count=5``、``landmarks_3d=False``。
 
-模型文件约定（可选，放入即自动启用）::
-
-    Models/mediapipe/face_landmarker.task
+模型文件由工具层管理（``%LOCALAPPDATA%\\HCSP\\Tools\\mediapipe\\face_landmarker.task``，
+首启按需下载），不再从 ``Models/mediapipe`` 读取。
 """
 from __future__ import annotations
 
 import threading
+import time
 
 import numpy as np
 
-from .paths import MODELS_DIR
 from .error_log import note_swallowed
-
-MODEL_PATH = MODELS_DIR / "mediapipe" / "face_landmarker.task"
+from . import mediapipe_sidecar
 
 # MediaPipe Face Landmarker 的 52 个表情系数（ARKit 命名，顺序与模型输出一致）
 BLENDSHAPES: tuple[str, ...] = (
@@ -50,49 +50,54 @@ _IDX_CHIN = 152
 _IDX_FOREHEAD = 10
 
 _LOCK = threading.Lock()
-_IMPL = None
+_IMPL: "_SidecarBackend | None" = None
 _IMPL_ERROR = ""
 _IMPL_CHECKED = False
 
 
-def _clamp(value: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, float(value)))
+class _SidecarBackend:
+    """把 MediaPipeWorker 的 JSON 应答包装成原有 ``impl.detect(image)`` 语义。"""
 
+    name = "mediapipe-sidecar"
 
-def _empty_blendshapes() -> dict[str, float]:
-    return {name: 0.0 for name in BLENDSHAPES}
+    def __init__(self) -> None:
+        self._ts = 0
+
+    def next_ts(self) -> int:
+        # Worker 用 VIDEO 模式，时间戳必须严格递增
+        self._ts = max(self._ts + 33, int(time.monotonic() * 1000))
+        return self._ts
+
+    def detect(self, frame) -> dict:
+        return mediapipe_sidecar.detect(frame, self.next_ts())
+
+    def close(self) -> None:
+        mediapipe_sidecar.shutdown()
 
 
 def _get_impl():
-    """懒加载 MediaPipe 实现；不可用时返回 (None, 中文原因)。"""
+    """懒加载 Sidecar 后端；不可用时返回 (None, 中文原因)。"""
     global _IMPL, _IMPL_ERROR, _IMPL_CHECKED
     with _LOCK:
         if _IMPL_CHECKED:
             return _IMPL, _IMPL_ERROR
         _IMPL_CHECKED = True
         try:
-            import mediapipe as mp  # type: ignore
+            ok = mediapipe_sidecar.available()
         except Exception as exc:
-            _IMPL_ERROR = f"未安装 mediapipe（{type(exc).__name__}）"
+            _IMPL_ERROR = f"Sidecar 状态检查失败（{type(exc).__name__}）"
             return None, _IMPL_ERROR
-        if not MODEL_PATH.exists():
-            _IMPL_ERROR = f"缺少模型文件 {MODEL_PATH.name}"
+        if not ok:
+            _IMPL_ERROR = "MediaPipe Worker 未就绪（组件或 face_landmarker.task 未安装）"
             return None, _IMPL_ERROR
         try:
-            from mediapipe.tasks.python import vision  # type: ignore
-
-            options = vision.FaceLandmarkerOptions(
-                base_options=mp.tasks.BaseOptions(model_asset_path=str(MODEL_PATH)),
-                running_mode=vision.RunningMode.IMAGE,
-                num_faces=5,
-                output_face_blendshapes=True,
-                output_facial_transformation_matrixes=True,
-            )
-            _IMPL = vision.FaceLandmarker.create_from_options(options)
+            backend = _SidecarBackend()
+            backend.detect  # noqa: B018 - 触发属性存在性检查，保持接口契约
+            _IMPL = backend
             _IMPL_ERROR = ""
         except Exception as exc:
             _IMPL = None
-            _IMPL_ERROR = f"MediaPipe 初始化失败：{type(exc).__name__}: {exc}"
+            _IMPL_ERROR = f"MediaPipe Sidecar 初始化失败：{type(exc).__name__}: {exc}"
         return _IMPL, _IMPL_ERROR
 
 
@@ -114,12 +119,21 @@ def status() -> dict:
     """当前关键点后端状态（供界面/报告展示）。"""
     impl, reason = _get_impl()
     if impl is not None:
-        return {"backend": "mediapipe", "available": True,
-                "landmark_count": 478, "model": str(MODEL_PATH),
-                "reason": "MediaPipe Face Landmarker 已就绪"}
+        model = mediapipe_sidecar.model_file()
+        return {"backend": "mediapipe-sidecar", "available": True,
+                "landmark_count": 478, "model": str(model or ""),
+                "reason": "MediaPipe Face Landmarker（独立 Worker）已就绪"}
     return {"backend": "geometry", "available": True,
             "landmark_count": 5, "model": "",
             "reason": f"使用五点几何估计（{reason}）"}
+
+
+def _clamp(value: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, float(value)))
+
+
+def _empty_blendshapes() -> dict[str, float]:
+    return {name: 0.0 for name in BLENDSHAPES}
 
 
 def _label(yaw: float, pitch: float, roll: float) -> str:
@@ -183,51 +197,37 @@ def _pose_from_mesh(landmarks: np.ndarray) -> dict:
 
 
 def _analyze_mediapipe(impl, frame, box=None) -> dict | None:
-    """调用 MediaPipe；失败返回 None 由调用方降级。"""
-    import cv2
+    """调用 MediaPipe Worker；失败或未检出返回 None 由调用方降级。
 
-    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    import mediapipe as mp  # type: ignore
-
-    image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-    result = impl.detect(image)
-    faces = getattr(result, "face_landmarks", None) or []
+    Worker 返回归一化坐标（x/y∈[0,1]，z 以图像宽度为单位），这里换算成像素，
+    与 ``_pose_from_mesh`` 的像素口径保持一致。
+    """
+    reply = impl.detect(frame)
+    faces = [f for f in (reply.get("faces") or []) if f.get("landmarks")]
     if not faces:
         return None
     h, w = frame.shape[:2]
-    picked = None
+    picked = faces[0]
     if box is not None and len(box) >= 4:
         bx, by, bw, bh = [float(v) for v in box[:4]]
         cx, cy = bx + bw / 2.0, by + bh / 2.0
-        best, best_d = None, 1e18
-        for pts in faces:
-            xs = [p.x * w for p in pts]
-            ys = [p.y * h for p in pts]
-            px, py = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+        best_d = 1e18
+        for item in faces:
+            pts0 = np.asarray(item["landmarks"], dtype=np.float32)
+            px, py = float(pts0[:, 0].mean()) * w, float(pts0[:, 1].mean()) * h
             d = (px - cx) ** 2 + (py - cy) ** 2
             if d < best_d:
-                best, best_d = pts, d
-        picked = best
-    else:
-        picked = faces[0]
-    if picked is None:
+                picked, best_d = item, d
+    raw = np.asarray(picked["landmarks"], dtype=np.float32)
+    if raw.ndim != 2 or raw.shape[0] < 400:
         return None
-    pts = np.array([[p.x * w, p.y * h, getattr(p, "z", 0.0) * w] for p in picked],
-                   dtype=np.float32)
+    pts = np.column_stack([raw[:, 0] * w, raw[:, 1] * h, raw[:, 2] * w]).astype(np.float32)
     pose = _pose_from_mesh(pts)
     blendshapes = _empty_blendshapes()
-    shapes = getattr(result, "face_blendshapes", None) or []
-    if shapes:
-        target_shape = shapes[0]
-        for pts_raw, sh in zip(faces, shapes):
-            if pts_raw is picked:
-                target_shape = sh
-                break
-        for cat in target_shape:
-            name = str(getattr(cat, "category_name", "") or "")
-            if name in blendshapes:
-                blendshapes[name] = round(_clamp(float(cat.score), 0.0, 1.0), 4)
-    return {"backend": "mediapipe", "valid": True,
+    for name, score in (picked.get("blendshapes") or {}).items():
+        if name in blendshapes:
+            blendshapes[name] = round(_clamp(float(score), 0.0, 1.0), 4)
+    return {"backend": "mediapipe-sidecar", "valid": True,
             "landmarks": pts.tolist(), "landmark_count": int(pts.shape[0]),
             "landmarks_3d": True, "pose": pose, "blendshapes": blendshapes,
             "blendshape_source": "mediapipe",

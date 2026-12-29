@@ -7,6 +7,8 @@
 4. OBS 虚拟摄像头 DLL、功能说明书、许可清单齐全；
 5. 主程序/安装器 spec 仍会收集 imageio-ffmpeg、vendor 与 Models；
 6. 运行时模型安装入口不包含 download/urlopen 调用（不会偷偷联网）。
+7. 双轨策略：换脸核心模型随包；十项可选增强工具的下载只允许出现在
+   ``app/core/tools/net_download.py``，安装包 [Files] 不得复制用户数据 Tools 目录。
 
 用法：
     .\\.venv\\Scripts\\python.exe -m tools.verify_bundled_assets
@@ -74,17 +76,18 @@ _MANIFEST_PATH = _MODELS_DIR / "versions.json"
 
 def check_models() -> None:
     data = json.loads(_MANIFEST_PATH.read_text("utf-8"))
-    entries = {}
+    # 一个 key 现在可能有多个版本（如 gfpgan 下的 CodeFormer 工具版本），
+    # 必须逐版本匹配，不能只保留最后一个，否则会把随包基线模型判成未登记。
+    rows: list[tuple[str, dict]] = []
     for key, block in sorted((data.get("models") or {}).items()):
         for ver in block.get("versions") or []:
-            entries[key] = ver
+            rows.append((key, ver))
     for rel in EXPECTED_MODELS:
-        key = next((k for k, v in entries.items() if str(v.get("path", "")).endswith(rel)),
-                   "")
-        if not key:
+        hit = next(((k, v) for k, v in rows if str(v.get("path", "")).endswith(rel)), None)
+        if hit is None:
             check(False, f"模型清单 {rel}", "versions.json 未登记")
             continue
-        ver = entries[key]
+        key, ver = hit
         path = resolve(str(ver.get("path") or ""))
         if not path.is_file():
             check(False, f"随包模型 {key}", f"文件缺失：{path}")
@@ -193,6 +196,45 @@ def check_runtime_policy() -> None:
               "未引用下载函数" if not bad else f"仍引用：{bad}")
 
 
+def check_tool_layer() -> None:
+    """双轨策略：换脸核心模型必须随包；可选增强工具统一走 tools 治理层运行时补齐。"""
+    from app.core.tools import download_coordinator, tool_manifest, tool_registry
+
+    specs = tool_manifest.TOOL_SPECS
+    check(len(specs) == 10, "增强工具注册数量", f"{len(specs)} 项")
+    problems = tool_manifest.structural_problems()
+    check(not problems, "工具清单结构自检",
+          "通过" if not problems else "；".join(problems))
+    states = tool_registry.STATE_LABELS
+    check(len(states) == 11, "工具状态机 11 态", f"{len(states)} 态：{'/'.join(states)}")
+    reg = tool_registry.ToolRegistry()
+    road = reg.state_path
+    from app.core.paths import USER_DATA_ROOT
+    check(str(road).startswith(str(USER_DATA_ROOT)),
+          "工具状态文件位于用户数据目录", str(road))
+    check(callable(download_coordinator.coordinator().submit), "下载串行协调器可用",
+          "submit/run_exclusive 已提供")
+
+    # 运行时联网必须集中在 tools 层，主换脸链路不得新增下载调用
+    tools_pkg = ROOT / "app" / "core" / "tools"
+    net_files = [p.name for p in tools_pkg.glob("*.py")
+                 if any(tok in p.read_text("utf-8")
+                        for tok in ("urlopen(", "urlretrieve(", "Request("))]
+    check(net_files == ["net_download.py"], "联网实现集中在 net_download.py",
+          "、".join(net_files) or "未发现")
+
+    installer = (ROOT / "packaging" / "installer.iss").read_text("utf-8-sig")
+    source_lines = [ln for ln in installer.splitlines()
+                    if not ln.strip().startswith(";")]
+    has_tools = any("\\Tools" in ln.replace("\\\\", "\\") for ln in source_lines)
+    check(not has_tools, "安装器不复制用户数据 Tools 目录",
+          "未引用" if not has_tools else "发现 Tools 源条目")
+    auto = [p for p in tool_manifest.TOOL_SPECS if p.needs_download]
+    check(all(p.asset_state in ("candidate", "locked") for p in auto),
+          "待下载工具资产状态合法",
+          f"{len(auto)} 项：" + "、".join(f"{p.tool_id}={p.asset_state}" for p in auto))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="校验随包资源与离线策略")
     parser.add_argument("--json", action="store_true", help="以 JSON 输出结果")
@@ -203,6 +245,7 @@ def main() -> int:
     check_tools()
     check_packaging()
     check_runtime_policy()
+    check_tool_layer()
 
     failed = [r for r in results if not r["ok"]]
     if args.json:

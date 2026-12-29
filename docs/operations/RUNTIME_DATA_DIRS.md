@@ -47,3 +47,22 @@ Get-Content .\Logs\error.log -Tail 100
 - 打包与安装路径：`docs/deployment/打包与发布.md`
 - 干净机器验收：`docs/deployment/CLEAN_MACHINE_ACCEPTANCE.md`
 - 排障手册：`docs/TROUBLESHOOTING.md`
+
+## 5. 可选增强工具（v7.0.1 起）
+
+十项增强工具的权重**不进安装包**，统一落用户数据目录，安装到 `Program Files` 也可写：
+
+| 常量 | 路径 | 用途 |
+| --- | --- | --- |
+| `USER_DATA_ROOT` | `%LOCALAPPDATA%\HCSP`（可用 `HCSP_USER_DATA` 覆盖） | 用户数据根 |
+| `TOOLS_DIR` | `%LOCALAPPDATA%\HCSP\Tools\<tool_id>\` | 运行时补齐的工具权重 |
+| `TOOL_RUNTIME_DIR` | `%LOCALAPPDATA%\HCSP\Runtime\` | Sidecar 等运行时组件状态 |
+| `TOOL_DOWNLOAD_DIR` | `%LOCALAPPDATA%\HCSP\Cache\downloads\` | `.part` 续传与原始来源文件（含 pkl） |
+| `TOOL_MANIFESTS_DIR` | `%LOCALAPPDATA%\HCSP\Manifests\` | 工具状态与清单镜像 |
+| `TOOL_LOG_DIR` | `%LOCALAPPDATA%\HCSP\Logs\tool_*.log` | 安装/运行/探活/升级日志 |
+
+例外：**BiSeNet 人脸解析**按用户决策内嵌，落 `Models\face_parsing\bisenet_face_parsing.onnx`，只读、随安装包。
+`MediaPipeWorker` 是随包组件目录（`{app}\MediaPipeWorker`），其 `.task` 模型仍走 `Tools\mediapipe\`。
+
+写法约束：新增工具一律通过 `app/core/tools/tool_paths.py` 解析路径，禁止各模块自己拼字符串；
+详见 `docs/operations/TOOL_ASSET_LOCK.md`。

@@ -880,13 +880,20 @@
 
 - 目标: 承接上轮 NOT_READY(PARTIAL)，定位 S-03 身份偏低(Q-01)与 S-01 偏软/restore 缺失(Q-02)的真实环节，冻结证据；本轮不打包、不 bump、不改授权规则。
 - 变更（本轮未改产品代码，仅新增报告与诊断脚本/证据）:
-  - eports/video_quality_fix_004/BASELINE.md 新增 — 基线/证据保护/边界
-  - eports/video_quality_fix_004/EVIDENCE_INVENTORY.json 新增 — 素材/历史输出/报告哈希清单
-  - eports/video_quality_fix_004/SOURCE_HASHES.csv 新增 — sp 素材 SHA256
-  - eports/video_quality_fix_004/Q01_ROOT_CAUSE.md / Q01_BEFORE_AFTER.json 新增 — S-03 分阶段身份取证与根因 R1/R2/R3
-  - eports/video_quality_fix_004/Q02_ROOT_CAUSE.md / Q02_BEFORE_AFTER.json 新增 — S-01 人脸区清晰度/高频取证与根因
-  - eports/video_quality_fix_004/FULL_FRAME_S01/S02/S03.json、VIDEO_OUTPUT_VALIDATION.json 新增 — 全帧/音轨验证记录（NOT_RUN）
-  - eports/video_quality_fix_004/FUNCTION_REGRESSION.md、TEST_REPORT.md、BUILD_READINESS.md、SHA256SUMS 新增
+  - 
+eports/video_quality_fix_004/BASELINE.md 新增 — 基线/证据保护/边界
+  - 
+eports/video_quality_fix_004/EVIDENCE_INVENTORY.json 新增 — 素材/历史输出/报告哈希清单
+  - 
+eports/video_quality_fix_004/SOURCE_HASHES.csv 新增 — sp 素材 SHA256
+  - 
+eports/video_quality_fix_004/Q01_ROOT_CAUSE.md / Q01_BEFORE_AFTER.json 新增 — S-03 分阶段身份取证与根因 R1/R2/R3
+  - 
+eports/video_quality_fix_004/Q02_ROOT_CAUSE.md / Q02_BEFORE_AFTER.json 新增 — S-01 人脸区清晰度/高频取证与根因
+  - 
+eports/video_quality_fix_004/FULL_FRAME_S01/S02/S03.json、VIDEO_OUTPUT_VALIDATION.json 新增 — 全帧/音轨验证记录（NOT_RUN）
+  - 
+eports/video_quality_fix_004/FUNCTION_REGRESSION.md、TEST_REPORT.md、BUILD_READINESS.md、SHA256SUMS 新增
   - Cache/vqfix_004/ 新增 — 诊断 harness 与中间图（可重建临时产物）
 - 验证:
   - python -m tools.quality_gates.verify_versions PASS（7.0.0.1 一致，exit 0）
@@ -895,7 +902,8 @@
   - python -m tools.quality_gates.verify_reports --strict-tests PASS（exit 0）
   - python -m unittest tests.unit.test_install_lifecycle tests.unit.test_login_auth tests.unit.test_source_target_cache Ran 32 tests OK（3.571s）
   - 引擎级抽样：S-03 swap 身份 0.777–0.931，外层融合+修复后降至 0.245–0.644；S-01 人脸区修复后 Laplacian 33.5–81.0；图片 S-05→S-04 复现 0.616/0.901/A pass。
-- 回滚: 产品代码无改动；删除本轮 eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 TOTP/固定码、模型哈希、保护数据。
+- 回滚: 产品代码无改动；删除本轮 
+eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 TOTP/固定码、模型哈希、保护数据。
 - 文档同步: 见本报告集；PROJECT_EXECUTION_TRACKER.md 追加本轮小节。
 - 状态: **PARTIAL / NOT_READY**。根因已定位取证，但 F1–F5 修复未落地、无 A/B 前后对照；三段视频全帧、音轨有效性、AR/面板级回归 NOT RUN；摄像头 BLOCKED。
 - 编号来源: 上一条为 OP-0044。
@@ -1043,3 +1051,152 @@
 - 状态: DONE（批次 0 四条全部完成）｜已知缺口（已登记、未假实现）：① I6 设置页 UI 未落（计划归批次 5 H1，当前开关经 `Settings/app.json` 真实可用）；② 其余 22 个 `qo_*` 键仅落键未接算法；③ 基线 `seam_de` 全为 null 且仅采前 30 帧；④ 性能预算（I4）未在无并发下测。
 - 执行者: ai
 
+
+## OP-0052 · 2026-12-29 · feature+docs · P0 可选增强工具治理契约层（十项工具注册/安装生命周期/双轨门禁）
+
+- 目标: 在不内嵌可选权重的单 EXE 前提下，为 BiSeNet、MediaPipe、CodeFormer、MODNet、Real-ESRGAN、Laplacian 融合、DIS 光流、3DDFA、ByteTrack、NAFNet 建立唯一的注册表、11 态状态机、下载/校验/安装/探活/卸载生命周期、任务预检与按需调度接口，并让门禁可区分 dev 与 release。
+- 变更（路径｜类型｜说明）:
+  - `app/core/paths.py`｜修改｜新增 `USER_DATA_ROOT`（`HCSP_USER_DATA`→`%LOCALAPPDATA%\HCSP`→APP_ROOT 回退）、`TOOLS_DIR/TOOL_RUNTIME_DIR/TOOL_MANIFESTS_DIR/TOOL_DOWNLOAD_DIR/TOOL_LOG_DIR/TOOL_STATE_FILE`、`MEDIAPIPE_WORKER_DIR_NAME`、`user_data_root_writable()`，`ensure_dirs()` 建 5 类工具目录
+  - `app/core/model_manager.py`｜修改｜`Tools/` 前缀解析（含越界/symlink 校验）；外部绝对路径缺失不再静默改指 `MODELS_DIR`
+  - `app/core/settings.py`｜修改｜新增 11 个 `tools_*`/`pyramid_blend`/`dis_flow_enabled`/`bytetrack_enabled` 键（`tools_codeformer_enabled` 默认 False）
+  - `app/core/tools/{__init__,tool_manifest,tool_registry,net_download,download_coordinator,tool_paths,tool_health_check,tool_installer,tool_bootstrap,tool_preflight}.py`｜新增｜十项 ToolSpec（含实测 size/sha256 锁定表）、11 态原子持久化、HTTPS+Range 续传+Content-Range+哈希+隔离下载器、全局限流串行协调器、十项真实探针、安装/卸载/补齐/预检
+  - `app/core/tools/adapters/{_runtime,modnet,realesrgan,nafnet,three_ddfa,bytetrack,dis_flow,pyramid_blender}.py`｜新增｜真实实现（含 `selftest()`）
+  - `app/core/mediapipe_sidecar.py`、`tools/mediapipe_worker/worker.py`｜新增｜Sidecar IPC 客户端与 MediaPipe Worker（独立 venv 运行，478 点+blendshape）
+  - `tools/quality_gates/verify_bundled_assets.py`｜修改｜新增 `check_tool_layer()` 双轨校验（52 项）
+  - `tools/quality_gates/verify_tool_contracts.py`｜新增｜dev/release 双模式契约门禁
+  - `tools/model_management/probe_tool_assets.py`｜新增｜HEAD+真实下载计算哈希，输出 `docs/operations/tool_asset_probe.json`/`tool_asset_patch.json`
+  - `packaging/build_release.py`｜修改｜导 `manifests/tool_manifest.json`、复制 `Models/face_parsing` 与 `MediaPipeWorker`、拒绝载荷混入 `Tools/`/`*.part`/未锁定资产
+  - `packaging/installer.iss`｜修改｜随包 `MediaPipeWorker`（skipifdoesntexist）；不复制用户数据 `Tools`
+  - `tools/test_runner.py`、`tests/tools/{__init__,test_tool_layer}.py`｜修改/新增｜登记并实现 22 用例
+  - `docs/operations/TOOL_ASSET_LOCK.md`、`docs/operations/RUNTIME_DATA_DIRS.md`、`docs/audit/FINAL_AUDIT_REPORT.md`｜新增/修改｜资产锁定台账、工具目录说明、静态扫描事实 330→355
+  - `Models/face_parsing/bisenet_face_parsing.onnx`｜新增（53,374,205 B）｜内嵌 BiSeNet 权重，探活 READY（19 类、3 路输出、合成人脸激活 6 类）
+- 验证（命令｜结果｜摘要）:
+  - `python -m tools.quality_gates.verify_bundled_assets`｜PASS｜52/52（含工具层双轨 5 项）
+  - `python -m tools.quality_gates.verify_tool_contracts`（dev）｜PASS｜48/48，警告 1（dist 不存在跳过权重混入检查）
+  - `python -m tools.quality_gates.verify_tool_contracts --release`｜FAIL（已知待 P1）｜49/50：`MediaPipeWorker` 组件目录尚未组装（`.task` 已锁定为运行时下载，不要求本地存在）
+  - `python -m tools.quality_gates.static_check`｜PASS｜355 文件 · 错误 0 · 警告 41（与基线警告数一致）
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜7.0.0.2 → 7.0.0.2 / v7.0.0.2
+  - `python -m tools.quality_gates.verify_reports`｜PASS｜报告一致（事实区块 355）
+  - `python -m unittest tests.tools.test_tool_layer`｜PASS｜22 用例
+  - `python -m tools.test_runner --suite unit`｜PASS｜51 项：44 通过 / 0 失败 / 7 未执行（可用内存 <2500 MB 的真实推理项）/ 530 用例 / 256.47 s
+  - `python -m tools.model_management.probe_tool_assets` + `--download --lock`｜PASS｜9 个 URL 全 HTTP 200；实测锁定 9 个文件体积与 SHA256（含 CodeFormer 376,951,650 B）；证据 `docs/operations/tool_asset_probe.json`
+- 回滚: `git checkout -- app/core/paths.py app/core/model_manager.py app/core/settings.py app/ui/model_center.py packaging/ installer.iss tools/quality_gates/verify_bundled_assets.py docs/audit/FINAL_AUDIT_REPORT.md`（以实际路径为准）；删除 `app/core/tools/`、`app/core/mediapipe_sidecar.py`、`tools/mediapipe_worker/`、`tools/quality_gates/verify_tool_contracts.py`、`tools/model_management/probe_tool_assets.py`、`tests/tools/`、`docs/operations/TOOL_ASSET_LOCK.md`、`%LOCALAPPDATA%\HCSP\` 下工具状态与日志；`Models/face_parsing/` 可保留（无副作用）或删除
+- 状态: DONE（P0 契约层）｜已知待办（P1 起）：① MediaPipeWorker 独立 venv 组装与 IPC 打通；② `landmarker.py` 接入 Sidecar；③ CodeFormer 注册到 restore 家族与解锁 UI；④ scheduler/preflight 接入执行链；⑤ `main.py` 首启补齐线程
+- 执行者: ai
+
+## OP-0053 · 2026-12-29 · feature+docs · P1 首批三工具闭环（MediaPipe Sidecar 接通 / CodeFormer 修复族接入 / BiSeNet 内嵌态）
+
+- 目标: 按批准的 P0→P8 计划完成 P1——把 MediaPipe 从主程序运行时改成独立 Worker 并以真实 IPC 接通 `landmarker`；把 CodeFormer 以“授权门禁 + 真实推理探活 + 修复族登记”接入既有 `swap._restore_one_impl` 链路；BiSeNet 内嵌态复核；全过程不改主程序 NumPy/OpenCV/onnxruntime 版本，不 commit/push。
+- 变更（路径｜新增·修改·删除｜说明）:
+  - `Cache/mediapipe_build/venv`｜新增（gitignore）｜独立构建 venv：mediapipe 0.10.21 / numpy 1.26.4 / protobuf 4.25.3 / jax 0.4.30 / Pillow 11.1.0 / PyInstaller 6.16.0；主 `.venv-build` 未安装 mediapipe
+  - `tools/mediapipe_worker/{worker.py,build.py,verify_sidecar.py,requirements-worker.txt,probe_face.jpg}`｜修改/新增｜Worker 源码（`--model` 支持环境变量、探活改真实人脸）、可复现构建脚本（venv→PyInstaller onedir→发布到根 `MediaPipeWorker`）、可复跑的 9 场景验收脚本（曾以 `.tmp/p1_mediapipe_ipc.py` 开发，验收后固化为仓库内脚本）、依赖锁定、64,228 B 探活样本
+  - `MediaPipeWorker/`（生成物，gitignore）｜新增｜`MediaPipeWorker.exe` + `_internal/` + `probe_face.jpg`，375.2 MB；目标机无需 Python
+  - `app/core/mediapipe_sidecar.py`｜修改｜`worker_launch()` 优先 `MediaPipeWorker.exe`（兼容 venv/解读器）、`_prereqs_ok()` 供安装期探活、`_readline()` 带超时并在超时/写失败时 `_kill()` 清理、`selftest()` 改用真实人脸样本
+  - `app/core/landmarker.py`｜修改｜删除进程内 mediapipe 后端（媒体/ABI 冲突），改为 `_SidecarBackend`：严格递增时间戳（VIDEO 模式）、归一化点位→像素换算、blendshape 映射；Worker/模型缺失或异常时保持五点几何回退与 `backend=geometry`
+  - `app/core/tools/tool_health_check.py`｜修改｜`probe_onnx_codeformer` 按模型声明取 `weight` dtype（原 float32 触发 INVALID_ARGUMENT）
+  - `app/core/tools/tool_manifest.py`｜修改｜ToolSpec 新增 `model_key/model_version/model_family`；`codeformer` 登记为 `gfpgan` 族下 `codeformer_onnx`（family=codeformer）
+  - `app/core/tools/tool_model_bridge.py`｜新增｜工具权重→模型族登记桥（幂等、默认 `set_current=False`、`active_for()` 查询）
+  - `app/core/tools/tool_installer.py`｜修改｜READY 后按 `model_key` 调登记桥（失败不影响工具自身状态）
+  - `app/ui/model_center.py`｜修改｜图像模型页新增“可选增强工具”区（BiSeNet/MediaPipe/CodeFormer 状态 pill、CodeFormer“允许下载”勾选绑定 `tools_codeformer_enabled`、下载/校验后台线程 `_ToolWorker`）
+  - `tools/quality_gates/static_check.py`｜修改｜排除 `dist/build/_internal/site-packages/node_modules`（PyInstaller vendored 代码不计入本项目问题）
+  - `tools/quality_gates/verify_bundled_assets.py`｜修改｜模型清单逐版本匹配（一个 key 多版本时不再把随包基线判成“未登记”）
+  - `tools/test_runner.py`、`tests/tools/test_mediapipe_sidecar.py`、`tests/tools/test_tool_layer.py`｜修改/新增｜登记 P1 契约测试 8 用例；授权门禁用例改为不依赖本机安装态（新增 1 用例，共 23）
+  - `docs/operations/P1_MEDIAPIPE_CODEFORMER_EVIDENCE.md`｜新增｜P1 实测证据（构建/IPC 9 场景/CodeFormer 端到端/界面/门禁/风险）
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜静态扫描事实 355→359
+  - `.gitignore`｜修改｜忽略生成产物 `MediaPipeWorker/`
+- 验证（命令｜结果｜摘要）:
+  - `MediaPipeWorker.exe --model <task> --selftest`｜PASS｜`faces=1 landmarks=478 blendshapes=52 35.74ms`（Windows CPU）
+  - `python tools/mediapipe_worker/verify_sidecar.py`（真实子进程/真实模型，最终固化为仓库脚本）｜PASS 9/9｜安装探活、selftest、status、analyze 478 点、崩溃恢复（杀 pid→自动重启）、超时（0.02s 触发并清理进程）、组件缺失回退 geometry、五点回退 5 点、优雅关闭
+  - `python tools/mediapipe_worker/build.py --skip-install --skip-publish` + 对新产物 `--selftest`｜PASS｜构建脚本可复现重建，`faces=1 landmarks=478 blendshapes=52 17.62ms` exit 0
+  - `.tmp/p1_codeformer_install.py`｜PASS｜未解锁 BLOCKED_LICENSE；解锁后下载 376,951,650 B（34.1 s）；探活 `weight 生效（两档平均差异 0.1183）`；READY
+  - `.tmp/p1_codeformer_e2e.py`｜PASS 8/8｜登记 `gfpgan/codeformer_onnx`（幂等）、`_restore_version_for("codeformer")=codeformer_onnx`、`restore_spec.family=codeformer`、真实换脸+修复 `status=restored` 54.35 s、输出平均像素差 3.63
+  - `.tmp/p1_ui_tools.py`（Qt 离屏真实构造）｜PASS｜三行工具、状态 pill、CodeFormer 开关默认 False、真实点击 MediaPipe ensure → `READY：已就绪`
+  - `python -m tools.quality_gates.verify_bundled_assets`｜PASS｜52/52
+  - `python -m tools.quality_gates.verify_tool_contracts`（dev）｜PASS｜48/48，警告 1（dist 不存在）
+  - `python -m tools.quality_gates.verify_tool_contracts --release`｜PASS｜50/50（“发布包含 MediaPipeWorker 组件”转为 PASS）
+  - `python -m tools.quality_gates.static_check`｜PASS｜359 文件 · 错误 0 · 警告 41
+  - `python -m tools.quality_gates.verify_versions` / `verify_reports`｜PASS｜7.0.0.2 / 事实区块 357 一致
+  - `python -m unittest tests.tools.test_mediapipe_sidecar tests.tools.test_tool_layer`｜PASS｜8 + 23 用例
+  - `python -m tools.test_runner --suite unit`（P1 后全量复跑）｜PASS｜52 项：49 通过 / 0 失败 / 3 未执行（可用内存 <2500 MB 的真实推理项）· 574 用例 · 891.87 s
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块（359 文件 / 52 项 / 49 通过 / 3 未执行 / 574 用例）与两份报告一致
+  - `MediaPipeWorker.exe --model <task> --selftest`（复验）｜PASS｜构建脚本与组件目录可直接重建
+- 回滚: `git checkout -- app/core/mediapipe_sidecar.py app/core/landmarker.py app/core/tools/tool_health_check.py app/core/tools/tool_manifest.py app/core/tools/tool_installer.py app/ui/model_center.py tools/quality_gates/static_check.py tools/quality_gates/verify_bundled_assets.py tools/test_runner.py tests/tools/test_tool_layer.py .gitignore docs/audit/FINAL_AUDIT_REPORT.md`；删除新增 `app/core/tools/tool_model_bridge.py`、`tests/tools/test_mediapipe_sidecar.py`、`docs/operations/P1_MEDIAPIPE_CODEFORMER_EVIDENCE.md`、`MediaPipeWorker/`、`Cache/mediapipe_build/`；`%LOCALAPPDATA%\HCSP\Tools\{mediapipe,codeformer}` 与 `versions.json` 中 `gfpgan/codeformer_onnx` 条目需同时回滚（否则修复族残留悬空版本）
+- 状态: DONE（P1 功能与真实运行验收：独立 Worker 真实检测通过 / HCSP 接口接通 / 回退有效 / 测试清单同步）｜遗留（P7 决策，不阻塞 P2）：Worker 375.2 MB 体积、CodeFormer 修复后锐度下降、离屏截图中文字体缺失、`Tools` 内 CodeFormer 默认不启用（设置项已复原本地 False）
+- 执行者: ai
+
+## OP-0054 · 2026-12-29 · feature+test+docs · P2 MODNet 人像精细分割接入（方案 1：缩范围保留最低真实画质对比）
+
+- 目标: 按用户批准的“方案 1”接入 MODNet 单项工具：真实权重下载/校验/探活 → CPU 真实推理 → 接入 `replace_background` 实际链路 → MODNet 失败回退 SAM 2/GrabCut/椭圆 → 模型中心可下载/探活/显示状态 → 提供原图/ GrabCut / MODNet 真实对比证据；不重写 BiSeNet/SAM 2，不接入 Real-ESRGAN/NAFNet，不改视频处理与调度器，不 commit/push。
+- 变更（路径｜新增·修改·删除｜说明）:
+  - `app/core/tools/tool_health_check.py`｜修改｜`probe_onnx_modnet` 改为真实人像语义探活（新增 `_PROBE_PORTRAIT_CANDIDATES/_probe_portrait/_modnet_blob`），不再用全零输入；门槛按实测校正（std≥0.02、均值 0.03–0.93、前景>5%、背景>2%、中间透明度≥0.2%），中间比例 <2% 时文案明写“软边偏硬”
+  - `app/core/tools/adapters/modnet.py`｜修改｜新增 `release()/input_shape()`；`_fit` 改“长边≤1024、保持比例、32 对齐”；alpha 增加 NaN/Inf、形状、通道压缩、logits 兼容与 `std<0.01` 退化抛 `ToolNotReady`
+  - `app/core/sam2_segmenter.py`｜修改｜分层 `MODNet → SAM 2 → GrabCut → 椭圆`；新增 `modnet_available()/release_session()/_modnet_alpha()`；`status()` 增加 `tiers`；`release_session` 的异常改为 `note_swallowed` 记录（不吞）
+  - `app/engines/registry.py`｜修改｜`_portrait_mask` 返回三元组（mask, ellipse, backend）；`_background` 透出 `mask_backend` 与后端提示；`replace_background` 版本 `bg-1.1`、描述/回退文案改为分层；`_background_ready` 动态列出 tiers
+  - `app/ui/model_center.py`｜修改｜工具行加入 `modnet`，详情文案“已接入背景替换的人像分割链（MODNet → SAM 2 → GrabCut）”
+  - `assets/testset/portrait_probe.jpg`｜新增｜真实人像探活样本（300×790，46 KB，来自 `assets/demo/target_group.jpg` 裁切）
+  - `tests/tools/test_modnet_backend.py`｜新增｜12 用例：权重锁/动态轴/`_fit` 对齐/退化与 NaN 拒绝/GrabCut 跳过/失败回退/三返回值/`mask_backend`/tiers
+  - `tools/test_runner.py`｜修改｜登记 `test_modnet_backend`（unit + pipeline）
+  - `tests/tools/test_tool_layer.py`｜修改｜`test_inspect_reports_missing_without_network` 改用临时空 Tools 目录，避免本机已安装 MODNet 时误判（原断言依赖安装态，是真实缺陷）
+  - `tools/verification/p2_modnet_check.py`｜新增｜一键真实验收（安装/IO/6 组对比/产品链路/回退），输出 `reports/p2_modnet/`
+  - `reports/p2_modnet/`｜新增｜`report.json` / `summary.md` / 6 张四宫格对比图 / 产品链路与回退图 / 老人面部放大图
+  - `docs/operations/P2_MODNET_EVIDENCE.md`｜新增｜P2 实测证据报告
+  - `docs/operations/TOOL_ASSET_LOCK.md`｜修改｜新增 §7 MODNet 权重台账（许可/锁定值/IO/对齐/探活/已知限制）
+  - `docs/api/前后端接口文档.md`｜修改｜`segment_person` 后端枚举 + `tiers`/`modnet_available`/`release_session`
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块 359→361、52→53 项、49→46 通过、3→7 未执行、574→552 用例
+- 验证（命令｜结果｜摘要）:
+  - `python tools/verification/p2_modnet_check.py`｜PASS 27/27｜安装 0.9 s（已存在则校验）；体积 25,888,640 B 与 SHA256 逐字节一致；真实人像探活 `800×320 / 前景 68% / 背景 31% / 软边偏硬 1.0% / std 0.46 / 1.187 s` → READY；稳态 202.8 / 205.7 ms；6 组同图同框对比 + 产品链路 `mask_backend=modnet`（人像中心 68.6→68.3）；移走权重后回退 `grabcut` 且产品链路不中断；恢复后回到 `modnet`
+  - 真实画质对比｜PASS｜整幅合影 MODNet 前景 0.805 / 背景残留 0.072 vs GrabCut 0.673 / 0.591（GrabCut 把其余四人当背景，人脸被蓝块打穿）；单人裁切 MODNet 背景残留 0.066–0.069 vs GrabCut 0.925；软边 0.92–3.19%（其中 77–99% 落在真实边缘）
+  - `python -m unittest tests.tools.test_modnet_backend`｜PASS｜12 用例
+  - `python -m unittest tests.tools.test_tool_layer tests.tools.test_modnet_backend`｜PASS｜35 用例
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜7.0.0.2
+  - `python -m tools.quality_gates.static_check`｜PASS｜361 文件 · 错误 0 · 警告 41
+  - `python -m tools.quality_gates.verify_bundled_assets`｜PASS｜52/52
+  - `python -m tools.quality_gates.verify_tool_contracts`（dev）｜PASS｜48/48，警告 1（dist 不存在）
+  - `python -m tools.quality_gates.verify_tool_contracts --release`｜PASS｜50/50，警告 1
+  - `python -m tools.test_runner --suite unit`｜PASS（0 失败）｜53 项：通过 46 / 失败 0 / 错误 0 / 未执行 7（内存 <2500 MB）/ 用例 552 / 439.11 s
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块 361 / 53 / 46 / 7 / 552 与两份报告一致
+  - `placement_check.py`（新文件）｜WARN（仅“目标已存在”提示）｜`tools/verification`、`tests/tools`、`docs/operations`、`assets/testset` 均落位合规；`reports/` 为本项目既有产物目录
+- 回滚: `git checkout -- app/core/tools/tool_health_check.py app/core/tools/adapters/modnet.py app/core/sam2_segmenter.py app/engines/registry.py app/ui/model_center.py tools/test_runner.py tests/tools/test_tool_layer.py docs/api/前后端接口文档.md docs/audit/FINAL_AUDIT_REPORT.md docs/operations/TOOL_ASSET_LOCK.md`；删除 `tests/tools/test_modnet_backend.py`、`tools/verification/p2_modnet_check.py`、`assets/testset/portrait_probe.jpg`、`docs/operations/P2_MODNET_EVIDENCE.md`、`reports/p2_modnet/`；删除 `reports/test_results.json` 相关条目无需处理（下次跑测自动重写）；权重如需清理：`tool_installer.reset_state("modnet")` + 删 `%LOCALAPPDATA%\HCSP\Tools\modnet`（不影响其它工具）
+- 状态: DONE（P2 完成标准满足：MODNet 真实权重可用、CPU 推理成功、接入实际背景替换链路、回退有效、真实图片对比证据齐全）｜已知限制（记录不修）：该 Xenova 转换版 alpha 近二值（软边 1–3%）、主体贴边裁切时邻人半透明灰影、SAM 2 本机未装故无对比、模型中心离屏截图中文字体缺字
+- 执行者: ai
+
+## OP-0055 · 2026-12-30 · feature+test+docs · P3 Real-ESRGAN / NAFNet 分别接入（真实权重 + 真实 CPU 推理 + 实际链路 + 回退 + 独立画质证据）
+
+- 目标: 按用户批准的 P3 边界，把 Real-ESRGAN（P3-A）与 NAFNet（P3-B）**分别实施、分别测试、分别取证**：真实锁定权重（SHA256/体积/许可/IO 校验）→ CPU 真实推理 → 接入既有修复执行链（不是只加适配器或按钮）→ 工具不可用正常回退 → 真实图片 A/B 区分超分与降噪 → 更新 OP/台账/证据/测试清单；保留 GFPGAN/CodeFormer；不提前改 3DDFA/ByteTrack/DIS/Laplacian/视频调度/安装器；不 commit/push；不借 P3 扩大范围修 MODNet 发丝限制。
+- 变更（路径｜新增·修改·删除｜说明）:
+  - `app/core/tools/adapters/realesrgan.py`｜修改｜新增 `release()/input_shape()`；`upscale(image, scale, *, tile, overlap)` 参数化分块（`step=tile-overlap`、重叠区累计权重平均）；`_run_tile` 显式 float32；删除重复 return
+  - `app/core/upscaler.py`｜修改｜权重优先顺序改为“工具层 Real-ESRGAN（已下载且适配器可用）→ 旧 `Models/upscaler/*.onnx`”；`status()` 新增 `source=tool/legacy/none`；`_upscale_model` 先走适配器再按请求倍率 Lanczos 二次缩放；失败/缺失回退 `backend="lanczos", ai=False`，`note` 明写“非 AI 超分”
+  - `app/core/tools/adapters/nafnet.py`｜修改｜`denoise(image, strength)` 支持按比例与原图混合（0=原图、1=模型输出）；`_pad` 改 32 对齐（4 级下采样）；新增 `release()/input_shape()`；异常收敛为 `ToolNotReady`（不再写 `except (RuntimeError, MemoryError, Exception)`)
+  - `app/engines/registry.py`｜修改｜新增 `_restore_denoise()`：修复前整图降噪，受 `restore_nafnet/restore_nafnet_strength` 控制，失败/未装保留原图；`_restore` 在 `detect` 前调用并在结果新增 `denoise` 字段、`note` 标注“NAFNet 前置降噪（强度 x）”；`restore_faces` 引擎版本/许可/回退文案/内存预算（700→1100 MB）同步
+  - `app/core/settings.py`｜修改｜新增 `restore_nafnet=True`、`restore_nafnet_strength=0.5`；`segmentation_backend` 注释改为“MODNet（已装）→ SAM 2 → GrabCut”
+  - `app/core/tools/tool_health_check.py`｜修改｜`probe_onnx_realesrgan` / `probe_onnx_nafnet` 改为真实人像语义探针（新增 `_sr_blob/_highpass_std/_lapvar`）：超分要求 4× 形状、非纯色、细节 Laplacian 方差 ≥ Lanczos 1.10×、回缩 PSNR ≥15 dB；降噪要求 σ25 噪声高通 std 降至 ≤0.60×、PSNR 提升 ≥3 dB、细节≥干净图 25%、输出非平坦；不再用全零输入
+  - `app/ui/model_center.py`｜修改｜工具行加入 `realesrgan`、`nafnet`，详情文案标注“已接入输出超分链 / 修复前整图降噪（默认 0.5 混合）”
+  - `tests/tools/test_realesrgan_backend.py`｜新增｜8 用例：权重锁/分块重叠无接缝/请求倍率二次缩放/工具权重优先/权重缺失与推理失败回退 Lanczos
+  - `tests/tools/test_nafnet_backend.py`｜新增｜11 用例：权重锁/强度混合/32 对齐/推理失败转 ToolNotReady/开关关闭、强度 0、权重缺失三种回退/`denoise` 结果字段/引擎声明
+  - `tests/tools/test_tool_layer.py`｜修改｜`test_fallback_and_waiting` 改用“固定未安装状态替身”，不再依赖本机 NAFNet 安装态（P3 后该测试真实失败，属测试自身缺陷）
+  - `tools/test_runner.py`｜修改｜登记 `test_realesrgan_backend`(8)、`test_nafnet_backend`(11)，unit+pipeline
+  - `tools/verification/p3_realesrgan_check.py`｜新增｜P3-A 一键真实验收（权重锁/语义探针/IO/CPU 推理/分块接缝/内存/画质/产品链/回退），15 项检查
+  - `tools/verification/p3_nafnet_check.py`｜新增｜P3-B 一键真实验收（权重锁/探针/IO/降噪/结构保留/身份余弦/去模糊实测/修复链开关/回退/内存），21 项检查
+  - `reports/p3_realesrgan/`｜新增｜`report.json` / `summary.md` / GT-Lanczos-ESRGAN 三联 / 面部 4× / 产品超分图 / 输入对照
+  - `reports/p3_nafnet/`｜新增｜`report.json` / `summary.md` / 干净-噪声-混合-全强度四联 / 面部 3× / 修复链开/关产品图
+  - `docs/operations/P3_REALESRGAN_NAFNET_EVIDENCE.md`｜新增｜P3 独立证据报告（含已知限制）
+  - `docs/operations/TOOL_ASSET_LOCK.md`｜修改｜新增 §8（Real-ESRGAN）、§9（NAFNet）权重台账
+  - `docs/api/前后端接口文档.md`｜修改｜`restore_faces` 新增 `denoise` 字段语义、`upscaler.status()` 新增 `source`、设置项加入 `restore_nafnet*`
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块 361→365、41→42、53→55 项、46→48 通过、552→571 用例
+  - `reports/p2_modnet/_tmp_esrgan.jpg`、`_tmp_nafnet.jpg`、`_tmp_gt.jpg`｜删除｜P2 期间的临时对照图，未列入交付清单
+- 验证（命令｜结果｜摘要）:
+  - `python tools/verification/p3_realesrgan_check.py`｜PASS 15/15｜权重 67,051,650 B / SHA256 `4851ec…9291` / BSD-3-Clause；语义探针“128×128→512×512，细节 613 vs Lanczos 52，PSNR 38.9 dB”；256×256→1024×1024 23,450 ms；分块接缝平均差 0.34 vs 块内 0.39（最大 3/255）；细节方差 3,619 vs Lanczos 714（5.1×）；对真值 PSNR 33.14 vs 37.68 dB（如实标注 GAN 特性）；产品链 `source=tool` 真实产出 2× 图 5,285 ms；权重缺失回退 Lanczos 且 `ai=False`；内存 975 MB
+  - `python tools/verification/p3_nafnet_check.py`｜PASS 21/21｜权重 117,085,438 B / SHA256 `092dc3…4647a` / MIT；语义探针“高通 16.7→5.8、PSNR 20.4→28.5 dB、细节保留 56%”；σ25 实测 PSNR 20.50→25.48 dB、高通 15.61→8.91、结构相关性 0.798→0.898；全强度细节 44% / 身份余弦 0.565 故默认 0.5（混合余弦 0.706，噪声基线 0.731）；去模糊实测锐度 251→163（-35%）如实标注“不支持”；`restore_faces` 真实执行 NAFNet（`denoise.backend=nafnet`，3,749 ms，同次修复 14,018 ms/1 张脸/0 回退），关闭后仍修复 1 张脸，开/关输出确有差异；模拟权重缺失仍完成修复；内存 1,836 MB
+  - `python -m unittest tests.tools.test_realesrgan_backend tests.tools.test_nafnet_backend`｜PASS｜19 用例
+  - `python -m unittest tests.tools.test_tool_layer`｜PASS｜23 用例（修正安装态依赖后）
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜7.0.0.2
+  - `python -m tools.quality_gates.static_check`｜PASS｜365 文件 · 错误 0 · 警告 42
+  - `python -m tools.quality_gates.verify_bundled_assets`｜PASS｜52/52
+  - `python -m tools.quality_gates.verify_tool_contracts`（dev）｜PASS｜48/48，警告 1（dist 不存在）
+  - `python -m tools.quality_gates.verify_tool_contracts --release`｜PASS｜50/50，警告 1
+  - `python -m tools.test_runner --suite unit`｜PASS（0 失败）｜55 项：通过 48 / 失败 0 / 错误 0 / 未执行 7（内存 <2500 MB 跳过真实推理）/ 用例 571 / 292.85 s
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块 365 / 55 / 48 / 7 / 571 与报告一致
+  - 模型中心离屏检查｜PASS｜工具行含 `realesrgan`/`nafnet`，状态 READY，详情文案为“已接入输出超分链 / 修复前整图降噪（默认 0.5 混合）”
+- 回滚: `git checkout -- app/core/tools/adapters/realesrgan.py app/core/tools/adapters/nafnet.py app/core/upscaler.py app/engines/registry.py app/core/settings.py app/core/tools/tool_health_check.py app/ui/model_center.py tests/tools/test_tool_layer.py tools/test_runner.py docs/api/前后端接口文档.md docs/audit/FINAL_AUDIT_REPORT.md docs/operations/TOOL_ASSET_LOCK.md`；删除 `tests/tools/test_realesrgan_backend.py`、`tests/tools/test_nafnet_backend.py`、`tools/verification/p3_realesrgan_check.py`、`tools/verification/p3_nafnet_check.py`、`docs/operations/P3_REALESRGAN_NAFNET_EVIDENCE.md`、`reports/p3_realesrgan/`、`reports/p3_nafnet/`；权重清除：`tool_installer.reset_state("realesrgan"|"nafnet")` + 删除 `%LOCALAPPDATA%\HCSP\Tools\upscaler`、`Tools\nafnet`（不影响其它工具）
+- 状态: DONE（P3 完成标准满足：两工具均有真实权重、真实 CPU 推理、实际修复执行链调用、失败回退与独立画质证据）｜已知限制（记录不修）：Real-ESRGAN PSNR 低于 Lanczos 属 GAN 感知优先特性；NAFNet 为 SIDD 去噪模型不支持去模糊、混合后仍有残余噪声；P2 MODNet 发丝细节不足未在本阶段处理
+- 执行者: ai

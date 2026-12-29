@@ -78,6 +78,37 @@ def _e(name: str, target: str, kind: str, suites, requires=(), timeout=300, note
 #: 测试清单（新增测试只需在这里登记）
 ENTRIES: list[Entry] = [
     # ---- 单元测试（纯逻辑 / 模拟 / 临时文件）----
+    _e("test_tool_layer", "tests.tools.test_tool_layer", "unittest",
+       ["unit", "pipeline"], note="可选增强工具治理层（P0 契约）",
+       objective="验证十项工具注册/落位路径/11 态状态机/Content-Range 解析/体积哈希校验/"
+                 "授权门禁/预检分类，以及金字塔融合、ByteTrack、DIS 光流的真实算法自检",
+       inputs="临时目录状态文件、合成图像与检测框序列、未锁定资产的工具清单",
+       expected="所有断言通过（23 用例），不联网不下载"),
+    _e("test_mediapipe_sidecar", "tests.tools.test_mediapipe_sidecar", "unittest",
+       ["unit", "pipeline"], note="MediaPipe Sidecar 契约（P1）",
+       objective="验证 Worker 启动命令解析（优先打包 exe）、严格递增时间戳、"
+                 "归一化点位→像素换算与 478 点下限、CodeFormer 修复族登记字段",
+       inputs="临时组件目录、Stub 应答（仅换算逻辑，不冒充真实模型）、工具清单",
+       expected="所有断言通过（9 用例），不起真实子进程"),
+    _e("test_modnet_backend", "tests.tools.test_modnet_backend", "unittest",
+       ["unit", "pipeline"], note="MODNet 人像分割契约（P2）",
+       objective="验证权重锁（25,888,640B / SHA256 / Apache-2.0 免门禁）、动态输入按比例 32 对齐、"
+                 "退化与非有限 alpha 拒绝、GrabCut 设置跳过 MODNet、推理失败带原因回退、"
+                 "_portrait_mask 三返回值与背景结果 mask_backend 透出",
+       inputs="清单常量、Stub 会话输出（只测预处理与校验，不冒充真实推理）、合成人像图",
+       expected="所有断言通过（12 用例），真实推理由 tools/verification/p2_modnet_check.py 承担"),
+    _e("test_realesrgan_backend", "tests.tools.test_realesrgan_backend", "unittest",
+       ["unit", "pipeline"], note="Real-ESRGAN 超分契约（P3-A）",
+       objective="验证权重锁（67,051,650B / SHA256 / BSD-3-Clause 免门禁）、工具权重优先、"
+                 "分块重叠平均无接缝、请求倍率二次缩放、模型缺失与推理失败回退 Lanczos 且 ai=False",
+       inputs="清单常量、4× 最近邻 Stub 会话（只测分块与回退逻辑）、合成图像",
+       expected="所有断言通过（8 用例），真实推理由 tools/verification/p3_realesrgan_check.py 承担"),
+    _e("test_nafnet_backend", "tests.tools.test_nafnet_backend", "unittest",
+       ["unit", "pipeline"], note="NAFNet 降噪契约（P3-B）",
+       objective="验证权重锁（117,085,438B / SHA256 / MIT 免门禁）、强度混合、32 对齐、"
+                 "推理失败转 ToolNotReady、修复链开关/强度 0/权重缺失三种回退与 denoise 结果字段",
+       inputs="清单常量、固定输出 Stub 会话、设置替身、空白图",
+       expected="所有断言通过（11 用例），真实推理由 tools/verification/p3_nafnet_check.py 承担"),
     _e("test_tracking_fsm", "tests.unit.test_tracking_fsm", "unittest",
        ["unit", "pipeline"], note="实时跟踪状态机",
        objective="验证跟踪状态机 7 状态流转、身份再确认、低置信度策略、超时清理与结构化原因",

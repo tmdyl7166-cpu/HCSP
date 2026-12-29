@@ -1,18 +1,18 @@
-"""SAM 2 图像分割集成（v6.1，可选）+ GrabCut 降级。
+"""人像分割调度：MODNet 精细 matting → SAM 2 → GrabCut → 头肩椭圆（v6.1 / v7 P2）。
 
 用途：复杂发际线、人物轮廓与背景分离；人脸换脸本身仍使用更轻量的
 ``face_parsing``，本模块主要在背景替换/精细边缘场景被调度。
 
-模型约定（可选）::
+分层顺序（``settings["segmentation_backend"]``，默认 auto）：
 
-    Models/sam2/sam2_hiera_tiny.onnx
-    Models/sam2/sam2_hiera_small.onnx
-    Models/sam2/sam2_hiera_base_plus.onnx
+1. ``modnet``：可选增强工具（Apache-2.0），真实 ONNX 推理输出软 alpha，
+   仅在工具注册表 READY 且权重存在时启用；
+2. ``sam2``：``Models/sam2/*.onnx`` 存在时尝试，接口不符自动跳过；
+3. ``grabcut``：传统分割，不需要模型；
+4. ``ellipse``：头肩椭圆近似，最后兜底。
 
-ONNX 导出方式较多（有的只导出 image encoder，有的带 points/box prompt），
-本模块只在“能按 image(+box) 直接产出 mask logits”的导出上启用；
-任何不匹配/失败都自动回退到 GrabCut（非 AI）并在结果里标注，
-不会因为模型接口不符而让背景处理不可用。
+``grabcut`` 模式会同时跳过 MODNet 与 SAM 2；``sam2`` 模式跳过 MODNet。
+任何一层失败都不抛异常，只写进 ``note`` 并继续往下回退。
 """
 from __future__ import annotations
 
@@ -48,13 +48,47 @@ def available() -> bool:
     return model_path() is not None
 
 
+def modnet_available() -> bool:
+    """MODNet 是否就绪（工具 READY + 权重存在 + 适配器可导入）。"""
+    try:
+        from .tools.adapters import modnet as modnet_adapter
+
+        return bool(modnet_adapter.available())
+    except Exception:
+        return False
+
+
+def release_session() -> None:
+    """释放 SAM 2 与 MODNet 会话（低内存回收路径调用）。"""
+    global _SESSION, _SESSION_PATH
+    with _LOCK:
+        _SESSION = None
+        _SESSION_PATH = ""
+    try:
+        from .tools.adapters import modnet as modnet_adapter
+
+        modnet_adapter.release()
+    except Exception as exc:  # 释放失败不影响主流程，但保留日志痕迹
+        from .error_log import note_swallowed
+
+        note_swallowed("app/core/sam2_segmenter.py:release_session", exc)
+
+
 def status() -> dict:
     path = model_path()
-    if path is None:
-        return {"backend": "grabcut", "ai": False, "available": True,
-                "model": "", "reason": "未放置 SAM 2 模型，使用 GrabCut 人像分割（非 AI）"}
-    return {"backend": "sam2", "ai": True, "available": True,
-            "model": str(path), "reason": "SAM 2 分割模型已放置（接口不符时会自动回退 GrabCut）"}
+    if modnet_available():
+        backend, model = "modnet", "%LOCALAPPDATA%/HCSP/Tools/modnet"
+        reason = "MODNet 人像精细分割已就绪（SAM 2 缺失或未使用时自动回退）"
+    elif path is not None:
+        backend, model = "sam2", str(path)
+        reason = "SAM 2 分割模型已放置（接口不符时会自动回退 GrabCut）"
+    else:
+        backend, model = "grabcut", ""
+        reason = "未放置 SAM 2 模型，使用 GrabCut 人像分割（非 AI）"
+    tiers = ["modnet"] if modnet_available() else []
+    tiers += (["sam2"] if path is not None else []) + ["grabcut", "ellipse"]
+    return {"backend": backend, "ai": backend in ("modnet", "sam2"), "available": True,
+            "model": model, "reason": reason, "tiers": tiers}
 
 
 def _get_session():
@@ -165,32 +199,71 @@ def _sam2_mask(image: np.ndarray, box=None) -> np.ndarray | None:
         return None
 
 
+def _modnet_alpha(image: np.ndarray) -> tuple[np.ndarray | None, str]:
+    """跑 MODNet 得软 alpha；不可用/失败返回 (None, 原因)，由调用方继续回退。"""
+    try:
+        from .tools.adapters import modnet as modnet_adapter
+    except Exception as exc:
+        return None, f"MODNet 适配器不可导入：{type(exc).__name__}"
+    if not modnet_adapter.available():
+        return None, "MODNet 未就绪（未安装或探活未通过）"
+    try:
+        alpha = modnet_adapter.predict_alpha(image)
+    except Exception as exc:
+        return None, f"MODNet 推理失败：{type(exc).__name__}: {exc}"
+    alpha = np.asarray(alpha, dtype=np.float32)
+    if alpha.shape[:2] != image.shape[:2]:
+        return None, f"MODNet 输出尺寸不符：{alpha.shape[:2]} vs {image.shape[:2]}"
+    if float(alpha.std()) < 0.01:
+        return None, f"MODNet 输出退化（std={float(alpha.std()):.4f}）"
+    return np.clip(alpha, 0.0, 1.0), ""
+
+
 def segment_person(image: np.ndarray, box=None, *, feather: float = 0.35,
                    use_model: bool | None = None) -> dict:
-    """人像前景掩膜（0~1 浮点）；SAM 2 不可用时回退 GrabCut，再退椭圆。"""
+    """人像前景掩膜（0~1 浮点）：MODNet → SAM 2 → GrabCut → 椭圆。"""
     if image is None or getattr(image, "size", 0) == 0:
         return {"mask": None, "backend": "none", "ai": False, "fallback": True,
                 "note": "没有可分割的画面"}
-    if use_model is None:
-        try:
-            from .settings import settings
+    mode = "auto"
+    try:
+        from .settings import settings
 
-            use_model = str(settings.get("segmentation_backend", "auto")).lower() != "grabcut"
-        except Exception:
+        mode = str(settings.get("segmentation_backend", "auto")).lower()
+        if use_model is None:
+            use_model = mode != "grabcut"
+    except Exception:
+        if use_model is None:
             use_model = True
-    mask = _sam2_mask(image, box) if use_model else None
-    if mask is not None:
-        backend, ai, fallback, note = "sam2", True, False, "SAM 2 分割完成"
-    else:
-        mask, fallback = _grabcut_mask(image, box)
-        backend = "grabcut" if not fallback else "ellipse"
-        ai = False
-        note = ("SAM 2 不可用或接口不匹配，已回退 GrabCut 人像分割（非 AI）"
-                if use_model else "使用 GrabCut 人像分割（非 AI）")
-        if fallback:
-            note = "GrabCut 分割失败，已用头肩椭圆近似"
     h, w = image.shape[:2]
-    soft = mask.astype(np.float32) / 255.0
+    soft: np.ndarray | None = None
+    backend, ai, fallback, note = "", False, False, ""
+    modnet_err = ""
+    if use_model and mode in ("auto", "modnet"):
+        soft, modnet_err = _modnet_alpha(image)
+        if soft is not None:
+            backend, ai, fallback = "modnet", True, False
+            note = "MODNet 人像精细分割完成（软 alpha，发丝/半透明边缘按模型输出保留）"
+    if soft is None and use_model:
+        mask = _sam2_mask(image, box)
+        if mask is not None:
+            soft = mask.astype(np.float32) / 255.0
+            backend, ai, fallback = "sam2", True, False
+            note = "SAM 2 分割完成"
+            if modnet_err:
+                note += f"（MODNet 未使用：{modnet_err}）"
+    if soft is None:
+        mask, ellipse_fallback = _grabcut_mask(image, box)
+        soft = mask.astype(np.float32) / 255.0
+        backend = "grabcut" if not ellipse_fallback else "ellipse"
+        ai = False
+        fallback = ellipse_fallback
+        note = ("MODNet/SAM 2 不可用，已回退 GrabCut 人像分割（非 AI）"
+                if use_model else "使用 GrabCut 人像分割（非 AI）")
+        if ellipse_fallback:
+            note = "GrabCut 分割失败，已用头肩椭圆近似"
+        if modnet_err:
+            note += f"（MODNet 未使用：{modnet_err}）"
     if feather > 0:
         k = max(3, int(round(min(h, w) * feather * 0.06)) * 2 + 1)
         soft = cv2.GaussianBlur(soft, (k, k), 0)

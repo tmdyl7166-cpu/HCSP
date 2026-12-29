@@ -26,6 +26,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 REPORTS = ROOT / "reports"
 SCAN_DIRS = ("app", "tools", "installer", "packaging", "tests", "validation")
+#: 生成物/第三方运行时目录：不是本仓库源码，扫进来只会把 PyInstaller 的 vendored
+#: 代码算成本项目问题（v7.0：MediaPipeWorker 打包产物落在 tools/mediapipe_worker/dist）
+EXCLUDE_DIR_NAMES = frozenset({"dist", "build", "_internal", "site-packages", "node_modules"})
 
 WARN_LABELS: dict[str, str] = {
     "bare_except": "裸 except",
@@ -51,6 +54,8 @@ def iter_py_files() -> list[Path]:
             continue
         for path in base.rglob("*.py"):
             if "__pycache__" in path.parts:
+                continue
+            if EXCLUDE_DIR_NAMES.intersection(path.parts):
                 continue
             out.append(path)
     return sorted(out)

@@ -59,6 +59,40 @@ TEMP_DIR = CACHE_DIR / "tmp"
 SETTINGS_FILE = SETTINGS_DIR / "app.json"
 TASK_STATE_FILE = SETTINGS_DIR / "task_state.json"
 HEALTH_LOG = LOGS_DIR / "health.log"
+
+
+def _resolve_user_data_root() -> Path:
+    """可选工具的写入根：与安装目录解耦，避免 Program Files 只读与升级覆盖。
+
+    解析顺序：
+    1. ``HCSP_USER_DATA``（测试/便携覆盖，最高优先）；
+    2. ``%LOCALAPPDATA%\\HCSP``（正式安装与源码运行都用它，升级/重装不丢工具）；
+    3. 极端环境（无 LOCALAPPDATA）回退 ``APP_ROOT``。
+    """
+    override = os.environ.get("HCSP_USER_DATA", "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    if local:
+        return Path(local).resolve() / "HCSP"
+    return APP_ROOT
+
+
+USER_DATA_ROOT = _resolve_user_data_root()
+# 可选工具（MODNet/Real-ESRGAN/NAFNet/3DDFA/CodeFormer/.task 等）只写这里，
+# 永不写安装目录：卸载/升级不删用户工具，Program Files 只读目录也不受影响。
+TOOLS_DIR = USER_DATA_ROOT / "Tools"
+TOOL_RUNTIME_DIR = USER_DATA_ROOT / "Runtime"
+TOOL_MANIFESTS_DIR = USER_DATA_ROOT / "Manifests"
+TOOL_DOWNLOAD_DIR = USER_DATA_ROOT / "Cache" / "downloads"
+TOOL_LOG_DIR = USER_DATA_ROOT / "Logs"
+TOOL_STATE_FILE = TOOL_MANIFESTS_DIR / "tools_state.json"
+TOOL_INSTALL_LOG = TOOL_LOG_DIR / "tool_install.log"
+TOOL_RUNTIME_LOG = TOOL_LOG_DIR / "tool_runtime.log"
+TOOL_HEALTH_LOG = TOOL_LOG_DIR / "tool_health.log"
+TOOL_UPGRADE_LOG = TOOL_LOG_DIR / "tool_upgrade.log"
+# MediaPipe 独立子进程（Sidecar）随包目录与运行工作目录
+MEDIAPIPE_WORKER_DIR_NAME = "MediaPipeWorker"
 # 许可证文件路径
 # 正式许可证使用 %APPDATA%\\HCSP\\license\\license.json 格式
 # 旧 license.dat 格式保留为历史兼容，新安装默认使用 license.json
@@ -74,7 +108,8 @@ def resource_path(*parts: str) -> Path:
 def display_text(text: object) -> str:
     """把界面/错误里出现的本机绝对路径压成相对路径，避免换机后误读。"""
     value = str(text or "")
-    for name, folder in (("Models", MODELS_DIR), ("Outputs", OUTPUTS_DIR),
+    for name, folder in (("Models", MODELS_DIR), ("Tools", TOOLS_DIR),
+                         ("Outputs", OUTPUTS_DIR),
                          ("Projects", PROJECTS_DIR), ("Settings", SETTINGS_DIR),
                          ("Logs", LOGS_DIR), ("Cache", CACHE_DIR)):
         value = value.replace(str(folder), name)
@@ -88,8 +123,22 @@ def display_text(text: object) -> str:
 
 def ensure_dirs() -> None:
     for d in (PROJECTS_DIR, MODELS_DIR, CACHE_DIR, SETTINGS_DIR, BACKUPS_DIR,
-              LOGS_DIR, OUTPUTS_DIR, TEMP_DIR):
+              LOGS_DIR, OUTPUTS_DIR, TEMP_DIR,
+              TOOLS_DIR, TOOL_RUNTIME_DIR, TOOL_MANIFESTS_DIR,
+              TOOL_DOWNLOAD_DIR, TOOL_LOG_DIR):
         d.mkdir(parents=True, exist_ok=True)
+
+
+def user_data_root_writable() -> bool:
+    """``USER_DATA_ROOT`` 是否可写（工具补齐前置检查，返回布尔而非抛异常）。"""
+    import tempfile
+    try:
+        TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=TOOLS_DIR, prefix=".probe_", delete=True):
+            return True
+    except OSError as exc:
+        note_swallowed('app/core/paths.py:user_data_root_writable', exc)
+        return False
 
 
 VENDOR_MODULE_DIR = "obs-virtualcam"

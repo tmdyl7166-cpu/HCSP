@@ -16,17 +16,41 @@ import threading
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QScrollArea, QTabWidget,
-    QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QFrame, QGroupBox,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton,
+    QScrollArea, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from ..ai import llama_cpp_client
 from ..core import ai_presets, hardware, image_ai, model_download, model_install, models
 from ..core.settings import settings
+from ..core.tools import tool_installer, tool_model_bridge, tool_paths
+from ..core.tools.tool_manifest import get as get_tool
+from ..core.tools.tool_registry import registry as tool_registry
 from .common import Pill, label
 from .model_download_dialog import start_local_model_download
 from ..core.error_log import note_swallowed
+
+
+class _ToolWorker(QThread):
+    """可选增强工具的下载/校验/探活（真实调用 tool_installer，不阻塞界面）。"""
+
+    done = Signal(bool, str)
+
+    def __init__(self, tool_id: str, parent=None):
+        super().__init__(parent)
+        self.tool_id = tool_id
+
+    def run(self) -> None:
+        try:
+            spec = get_tool(self.tool_id)
+            if spec is None:
+                self.done.emit(False, f"未注册的工具：{self.tool_id}")
+                return
+            state, msg = tool_installer.ensure(spec)
+            self.done.emit(tool_registry().usable(self.tool_id), f"{state}：{msg}")
+        except Exception as exc:  # noqa: BLE001 - 线程内异常转成界面提示
+            self.done.emit(False, f"工具处理失败：{type(exc).__name__}: {exc}")
 
 
 class _TestWorker(QThread):
@@ -113,6 +137,7 @@ class ModelCenterDialog(QDialog):
         self.resize(w, h)
         self._worker = None
         self._pull_worker = None
+        self._tool_worker: _ToolWorker | None = None
         self._status_worker: _StatusWorker | None = None
         self._status: dict = {}
         lay = QVBoxLayout(self)
@@ -323,8 +348,113 @@ class ModelCenterDialog(QDialog):
             "缺失时可一键补齐下载；仅限非商业研究的模型会显示许可限制。",
             "Muted2", wrap=True)
         lay.addWidget(self.image_hint)
+        tools_box = QGroupBox("可选增强工具（按需下载，不随安装包内置）")
+        tv = QVBoxLayout(tools_box)
+        tv.setSpacing(6)
+        self.tool_rows: dict[str, dict] = {}
+        for tool_id in ("bisenet", "mediapipe", "modnet", "codeformer", "realesrgan", "nafnet"):
+            spec = get_tool(tool_id)
+            if spec is None:
+                continue
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            name = label(spec.name_zh, "Muted")
+            name.setToolTip(f"{spec.purpose}\n授权：{spec.license_id or '未登记'}")
+            row.addWidget(name)
+            detail = label("", "Muted2", wrap=True)
+            row.addWidget(detail, 1)
+            chk = None
+            if spec.unlock_setting:
+                chk = QCheckBox("允许下载")
+                chk.setToolTip(f"{spec.license_id}：{spec.license_note}")
+                chk.stateChanged.connect(
+                    lambda _st, t=tool_id: self._toggle_unlock(t))
+                row.addWidget(chk)
+            pill = Pill("检测中", "muted")
+            row.addWidget(pill)
+            btn = QPushButton("下载并校验")
+            btn.setObjectName("Ghost")
+            btn.clicked.connect(lambda _=False, t=tool_id: self._run_tool(t))
+            row.addWidget(btn)
+            self.tool_rows[tool_id] = {"detail": detail, "pill": pill,
+                                       "btn": btn, "chk": chk}
+            tv.addLayout(row)
+        lay.addWidget(tools_box)
         lay.addStretch(1)
         return w
+
+    # ------------------------------------------------------------------
+    # 可选增强工具：状态来自工具注册表，下载/校验走 tool_installer（真实下载+探活）
+    # ------------------------------------------------------------------
+    def _toggle_unlock(self, tool_id: str) -> None:
+        spec = get_tool(tool_id)
+        if spec is None or not spec.unlock_setting:
+            return
+        chk = self.tool_rows.get(tool_id, {}).get("chk")
+        enabled = bool(chk.isChecked()) if chk is not None else False
+        settings.set(spec.unlock_setting, enabled)
+        self._refresh_tools()
+
+    def _refresh_tools(self) -> None:
+        for tool_id, row in getattr(self, "tool_rows", {}).items():
+            spec = get_tool(tool_id)
+            if spec is None:
+                continue
+            reg = tool_registry()
+            state = reg.state(tool_id)
+            usable = reg.usable(tool_id)
+            row["pill"].set_kind("ok" if usable else "warn", state)
+            row["detail"].setText(self._tool_detail(spec, state, usable))
+            if row["chk"] is not None:
+                row["chk"].setChecked(bool(settings.get(spec.unlock_setting, False)))
+                row["chk"].setEnabled(state != "READY")
+            row["btn"].setEnabled(not usable)
+            row["btn"].setText("重新校验" if usable else "下载并校验")
+
+    @staticmethod
+    def _tool_detail(spec, state: str, usable: bool) -> str:
+        if spec.bundled:
+            return f"随包内置：{spec.files[0].rel if spec.files else ''}"
+        if state == "BLOCKED_LICENSE":
+            return f"授权受限（{spec.license_id}）：勾选“允许下载”后才补齐"
+        if usable:
+            bridge = tool_model_bridge.active_for(spec.tool_id) if spec.model_key else {}
+            extra = "，已接入修复模型族" if bridge.get("registered") else ""
+            if spec.tool_id == "modnet":
+                extra = "，已接入背景替换的人像分割链（MODNet → SAM 2 → GrabCut）"
+            if spec.tool_id == "mediapipe":
+                extra = "，478 点关键点已接入主检测链"
+            if spec.tool_id == "realesrgan":
+                extra = "，已接入输出超分链（Real-ESRGAN → Lanczos 回退）"
+            if spec.tool_id == "nafnet":
+                extra = ("，已接入修复前整图降噪（默认 0.5 混合，避免抹平纹理与身份特征）")
+            return f"已就绪{extra}：{spec.purpose}"
+        if state in ("DOWNLOADING", "VERIFYING", "INSTALLING", "PROBING", "QUEUED"):
+            return f"{state}：{spec.purpose}"
+        size = sum(f.size for f in spec.files if f.size) / 1048576.0
+        return f"未安装（约 {size:.0f} MB）：{spec.purpose}"
+
+    def _run_tool(self, tool_id: str) -> None:
+        if getattr(self, "_tool_worker", None) is not None:
+            return
+        row = self.tool_rows.get(tool_id)
+        if row is not None:
+            row["btn"].setEnabled(False)
+            row["pill"].set_kind("info", "处理中…")
+        w = _ToolWorker(tool_id, self)
+
+        def on_done(ok: bool, msg: str) -> None:
+            self._tool_worker = None
+            self._refresh_tools()
+            self._load_images()
+            if ok:
+                QMessageBox.information(self, "工具已就绪", msg)
+            else:
+                QMessageBox.warning(self, "工具未就绪", msg)
+
+        w.done.connect(on_done)
+        self._tool_worker = w
+        w.start()
 
     # ------------------------------------------------------------------
     # 随包模型检查与一键补齐
@@ -435,6 +565,7 @@ class ModelCenterDialog(QDialog):
         self._refresh_local_preset()
         self._refresh_image_ai_rows()
         self._load_images()
+        self._refresh_tools()
         # 真实状态放到后台线程检测（不阻塞界面）
         self._refresh_status()
     def _refresh_image_ai_rows(self) -> None:

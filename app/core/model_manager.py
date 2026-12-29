@@ -158,6 +158,13 @@ def _portable_rel(path: str | Path) -> str:
             tail = [x for x in parts[idx + 1:] if x not in ("", ".")]
             if tail:
                 return "Models/" + "/".join(tail)
+    # 可选工具权重统一落 Tools/（%LOCALAPPDATA%\HCSP\Tools），清单里按前缀记录
+    for anchor in ("Tools", "tools"):
+        if anchor in parts:
+            idx = len(parts) - 1 - parts[::-1].index(anchor)
+            tail = [x for x in parts[idx + 1:] if x not in ("", ".")]
+            if tail:
+                return "Tools/" + "/".join(tail)
     # 外部绝对路径：文件仍存在才保留，避免把用户自选模型误搬走
     try:
         if p.exists():
@@ -167,6 +174,12 @@ def _portable_rel(path: str | Path) -> str:
     return p.name
 
 
+def _tools_root() -> Path:
+    """工具权重根（%LOCALAPPDATA%\\HCSP\\Tools）；每次调用现读，便于测试打补丁。"""
+    from .paths import TOOLS_DIR
+    return TOOLS_DIR
+
+
 def _resolve(path: str | Path) -> Path:
     raw = str(path or "")
     if not raw:
@@ -174,6 +187,17 @@ def _resolve(path: str | Path) -> Path:
     p = Path(raw)
     if p.is_absolute():
         parts = list(p.parts)
+        for anchor in ("Tools", "tools"):
+            if anchor in parts:
+                tail = parts[len(parts) - 1 - parts[::-1].index(anchor) + 1:]
+                target = Path(*tail) if tail else Path()
+                if target.is_absolute() or ".." in target.parts:
+                    raise ModelError(f"工具路径越界：{raw}")
+                root = _tools_root()
+                resolved = (root / target).resolve()
+                if not resolved.is_relative_to(root.resolve()):
+                    raise ModelError(f"工具路径越界：{raw}")
+                return resolved
         if "Models" in parts or "models" in parts:
             rel = _portable_rel(p)
             rel = rel.removeprefix("Models/")
@@ -184,10 +208,20 @@ def _resolve(path: str | Path) -> Path:
             if not resolved.is_relative_to(MODELS_DIR.resolve()):
                 raise ModelError(f"模型路径越界：{raw}")
             return resolved
-        return p if p.exists() else MODELS_DIR / p.name
+        # 外部绝对路径：不再静默改指向当前 Models 目录，缺失由调用方按 exists() 判定
+        return p
     rel = raw.replace("\\", "/")
     if rel.startswith("Models/"):
         rel = rel[len("Models/"):]
+    elif rel.startswith("Tools/"):
+        target = Path(rel[len("Tools/"):])
+        if target.is_absolute() or ".." in target.parts:
+            raise ModelError(f"工具路径越界：{raw}")
+        root = _tools_root()
+        resolved = (root / target).resolve()
+        if not resolved.is_relative_to(root.resolve()):
+            raise ModelError(f"工具路径越界：{raw}")
+        return resolved
     target = Path(rel)
     if target.is_absolute() or ".." in target.parts:
         raise ModelError(f"模型路径越界：{raw}")

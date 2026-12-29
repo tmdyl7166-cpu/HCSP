@@ -1,0 +1,56 @@
+{
+  "bisenet": {
+    "bisenet_face_parsing.onnx": {
+      "size": 53374205,
+      "sha256": "e2be78c67f667d59d2ab4a21071b00954824c4c3b329dd92593afd319dd70a16"
+    }
+  },
+  "mediapipe": {
+    "face_landmarker.task": {
+      "size": 3758596,
+      "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+    }
+  },
+  "codeformer": {
+    "codeformer.onnx": {
+      "size": 376951650,
+      "sha256": "21710e7ab61c82683576c428e9c1b6fe1ed419586b7b39e394c3449c294b550f"
+    }
+  },
+  "modnet": {
+    "modnet_photographic_portrait_matting.onnx": {
+      "size": 25888640,
+      "sha256": "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9"
+    }
+  },
+  "realesrgan": {
+    "RealESRGAN_x4plus.onnx": {
+      "size": 67051650,
+      "sha256": "4851ec156207d271f5328605d0582eeb851e656227da8aca093ced9e60789291"
+    }
+  },
+  "three_ddfa": {
+    "mb1_120x120.onnx": {
+      "size": 13184521,
+      "sha256": "1c0a8acd50db28987773324a9b2b816361468e3aa13cb6b212c911b889e08c3e"
+    },
+    "bfm_noneck_v3.pkl": {
+      "size": 24393598,
+      "sha256": "89ac96480eddc331120f2c8401737c55a5fcc97b10f8a64574e63976c3d246ca"
+    },
+    "param_mean_std_62d_120x120.pkl": {
+      "size": 713,
+      "sha256": "090d7150f77cb66c29ddae21e4508fbde59123dcd1dea7facc24a7ed06d1c795"
+    },
+    "tri.pkl": {
+      "size": 913040,
+      "sha256": "0562a594d8369f7d1c86306522ff76fd3a2c81cf90ba9443893c1191ad0abbb8"
+    }
+  },
+  "nafnet": {
+    "nafnet_sidd_w32.onnx": {
+      "size": 117085438,
+      "sha256": "092dc37894ee36f3ceef1359f73b0e566a24c9194138458cfd92b56d8f74647a"
+    }
+  }
+}
