@@ -1004,3 +1004,42 @@
 - 回滚: `git checkout -- app/ai/assistant.py app/core/settings.py`；`git mv docs/operations/PROJECT_EXECUTION_TRACKER.md PROJECT_EXECUTION_TRACKER.md` 迁回根目录；删除 `shared/` 目录。
 - 状态: DONE（三门禁 PASS，契约可用，tracker 404 已消除）。
 - 执行者: ai
+
+---
+
+## OP-0051 · 2026-12-29 · fix+docs+cleanup · 画质专项批次 0（A1–A4）执行 + 风险清理 X1/X3/X4
+
+- 目标: 按 `docs/performance/画质专项执行清单.md` 执行批次 0（A1 解阻断 → A2 冻结双链路差异表 → A3 建可复跑画质基线 → A4 落 `qo_*` 开关骨架），并完成已授权的低风险清理 X1/X3/X4；全程以真实运行结果为证据，未验证项如实标注。
+- 变更:
+  - `app/core/settings.py`｜修改｜A1 取 `origin/main` 版本解除冲突标记（符号级比对 149/149，缺失 0）；A4 新增 24 个 `qo_*` 键（DEFAULTS 113–136）与 `quality_ops_flags()`（577）/`qo_video_params()`（598）
+  - `app/ai/assistant.py`｜修改｜A1 取 `origin/main` 版本解除冲突标记（符号级 294/294，缺失 0）
+  - `app/core/video_write.py`｜修改｜A4 `_video_params()`（45）读 `qo_video_crf`/`qo_video_preset`，`_popen` 125/130 使用；`FFmpegWriter` 记录 `crf`/`preset`（155）
+  - `app/core/swap.py`｜修改｜A4 `last_swap_info` 增 `quality_ops`（787，只增字段）；X4 `set_identity_guard(threshold=None)` 统一读 `identity_sim_threshold`
+  - `app/pipeline/quality_loop.py`｜修改｜X4 删不可达块（原 279-286）与死变量 `best_candidate_result` 全链（190/244/253-255/261-263）
+  - `app/ui/pages_extra.py`｜修改｜X4 身份阈值读取回退 `0.55`→`0.35`（1695），与 DEFAULTS 对齐
+  - `tools/quality_gates/qo_baseline.py`｜新增｜A3 可复跑画质基线采集脚本（`placement_check --kind script` PASS）
+  - `docs/performance/画质开关参数表.md`｜新增｜A4 开关参数表：默认值/生效点/配置方法/回滚/I6 同步状态
+  - `docs/performance/画质专项执行清单.md`｜修改｜13.1 加行号漂移注记；新增 13.2–13.6 执行记录
+  - `docs/archive/README.md`｜新增｜X1c 归档区索引与 `#U` 乱码名清理口径（含事实偏差登记）
+  - `docs/README.md`｜修改｜新增"性能与画质专项"索引节，登记两份 performance 文档（消除孤儿）
+  - `tools/README.md`｜修改｜`quality_gates/` 增列 `qo_baseline`
+  - `docs/**/#U*.md` 43 项｜删除｜X1 乱码重复副本（SAME=42 / ONLY=3 / DIRSAME=1 / DIFF=0，逐文件 SHA256 核对；目录 `docs/#U6d4b...#U9891` 与 `docs/测试用图视频` 5 文件哈希全同）
+  - 3 项 `#U` 文件｜改名｜迁入 `docs/archive/root-scatter/`（发布说明 / 最终落地声明 / 逻辑设计说明书）
+  - `Cache/` 16 个测试临时目录、`Logs/` 3133 个 `perf_default_2026122*` + 23 个 0 B ffmpeg 日志、`Outputs/` 16 个 `artifacts_*`｜删除｜X3，实测释放 103.73 MB，清单 `reports/quality_ops/x3_cleanup_20261229.txt`
+- 验证:
+  - `& $PY -c "import app.core.settings, app.ai.assistant, app.core.swap, app.core.video_write, app.pipeline.quality_loop, app.ui.pages_extra"`｜PASS｜`import ok`（合并后复验）
+  - `python -m tools.quality_gates.static_check`｜PASS｜330 文件 · 0 错误 · 41 警告（+1 文件为新增 `qo_baseline.py`；警告与 OP-0047 同源）
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜`7.0.0.2 → 7.0.0.2 / v7.0.0.2`
+  - `python -m unittest tests.unit.test_f1_outer_blend … test_f5_error_trace_audio tests.unit.test_quality_loop`｜PASS｜`Ran 50 tests OK`（合并后）
+  - `python -m tools.test_runner --suite pipeline`（首跑，与基线并发）｜PARTIAL｜10 通过 / 0 失败 / 7 SKIP（可用内存 <2500 MB）/ 1 超时，577.95 s → 因并发内存不足，**不作验收**
+  - `python -m tools.test_runner --suite pipeline`（合并后、无并发）｜PASS｜16 通过 / 0 失败 / 0 错误 / 1 未执行（`selftest_micro` 超时 >300 s）/ 236 用例 / 2666.41 s
+  - `& $PY tools/quality_gates/qo_baseline.py --front 30 --out reports/quality_ops/baseline_v1`｜PASS｜182 行 CSV + summary；同参数两轮**画质指标逐位相同（差异 0%）**，满足"重跑差异 <2%"
+  - `quality_ops_flags()` 断言｜PASS｜24 键、全 `qo_` 前缀、布尔键无 `True`；`qo_video_params()==(18,'veryfast')` 与原常量一致；`last_swap_info` 含 `quality_ops`
+  - `python .agents/skills/project-doc-first-protocol/scripts/doc_impact_check.py --changed …`｜PASS（登记后）｜新增文件已在 `docs/README.md`、`tools/README.md` 登记
+  - `python -m tools.quality_gates.verify_reports`｜PASS｜报告一致（同步 `docs/audit/FINAL_AUDIT_REPORT.md` 的 `static_check_files` 329→330）
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜FAIL（已知）｜审计报告事实区块仍为四套件全量数字（86/79/7/1409），当前 `test_summary` 为 pipeline 单套件（17/16/1/236）；严格模式需全量套件跑完后再同步，本轮未跑到
+- 回滚: `git checkout -- app/core/settings.py app/core/video_write.py app/core/swap.py app/pipeline/quality_loop.py app/ui/pages_extra.py docs/README.md tools/README.md`；删除 `tools/quality_gates/qo_baseline.py`、`docs/performance/画质开关参数表.md`、`docs/archive/README.md`；`#U` 删除与改名用 `git restore -- docs` 回退；原件备份 `Cache/a1_backup/`、`Cache/a4_backup/`、`Cache/oplog.bak.20261229_181610.md`
+- 备注（外部变更）: 本轮执行期间用户自行提交 `72ed61b V7.0.0.2` 并 `git pull` 合并 `origin/main`，HEAD 由 `0b6e561` 变为 `ca1b17d`；A1/A2/A4（settings、video_write）/X1 等改动随之入仓。合并后已复验 import、目录结构与 `qo_` 段存在，本记录全部门禁数据取自合并后。
+- 状态: DONE（批次 0 四条全部完成）｜已知缺口（已登记、未假实现）：① I6 设置页 UI 未落（计划归批次 5 H1，当前开关经 `Settings/app.json` 真实可用）；② 其余 22 个 `qo_*` 键仅落键未接算法；③ 基线 `seam_de` 全为 null 且仅采前 30 帧；④ 性能预算（I4）未在无并发下测。
+- 执行者: ai
+

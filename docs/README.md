@@ -109,6 +109,14 @@
 | `quality/QUALITY_RETRY_POLICY.md` | 返工策略 | 已有 `app/ai/replanner.py`，可建立 |
 | `quality/ACCEPTANCE_TESTS.md` | 验收测试 | 已有 `docs/ACCEPTANCE.md`，可迁移 |
 
+### 附、性能与画质专项（docs/performance/）
+
+| 文档 | 用途 | 状态 |
+|---|---|---|
+| [`performance/画质专项执行清单.md`](performance/画质专项执行清单.md) | 画质专项总计划：A–H 任务卡、测量合同、批次依赖、第 13 章执行记录 | **现行**（批次 0 已执行，见 OP-0051） |
+| [`performance/画质开关参数表.md`](performance/画质开关参数表.md) | 24 个 `qo_*` 开关的默认值/生效点/配置方法/回滚 | **现行** |
+| `performance/*.json` | 历史性能与画质基线数据（`realtime_fps`、`gfpgan_gate`、`baseline_ort` 等） | 历史数据，勿当现行结论 |
+
 ## 九、管理端（docs/admin/）
 
 | 文档 | 用途 | 状态 |

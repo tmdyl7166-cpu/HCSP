@@ -7,7 +7,7 @@
 
 | 位置 | 放什么 | 谁能跑 |
 | --- | --- | --- |
-| `quality_gates/` | CI 门禁：`verify_versions` `static_check` `verify_reports` `verify_bundled_assets` `gen_source_inventory` | CI + 本地 |
+| `quality_gates/` | CI 门禁：`verify_versions` `static_check` `verify_reports` `verify_bundled_assets` `gen_source_inventory`；画质基线采集 `qo_baseline` | CI + 本地 |
 | `test_runner.py` | 统一测试入口（`--suite unit/pipeline/ai/regression`） | CI + 本地 |
 | `selftest_*.py`（47 个，本层） | 单人可跑的功能自检；命名即范围（`selftest_vcam`、`selftest_identity`…） | 本地 |
 | `verification/` | 版本/发布验收（`current/` 现行、`legacy/` 旧版本、`manual/` 人工） | 本地 |

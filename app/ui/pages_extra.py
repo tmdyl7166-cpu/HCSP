@@ -1692,7 +1692,7 @@ class SettingsPage(BasePage):
         seg_idx = self.combo_segmentation.findData(
             str(settings.get("segmentation_backend", "auto")))
         self.combo_segmentation.setCurrentIndex(seg_idx if seg_idx >= 0 else 0)
-        self.spin_identity_threshold.setValue(float(settings.get("identity_sim_threshold", 0.55)))
+        self.spin_identity_threshold.setValue(float(settings.get("identity_sim_threshold", 0.35)))
         self.spin_scene_threshold.setValue(int(settings.get("scene_change_threshold", 28)))
         idx = self.combo_smoother_alpha.findData(float(settings.get("smoother_alpha", 0.75)))
         self.combo_smoother_alpha.setCurrentIndex(idx if idx >= 0 else 2)

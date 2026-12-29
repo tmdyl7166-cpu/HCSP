@@ -290,10 +290,16 @@ class SwapEngine:
         return round(self._identity_sim_mean, 4)
 
     def set_identity_guard(self, enabled: bool = True, fallback: bool = True,
-                           threshold: float = 0.55) -> None:
-        """身份一致性校验开关：低于阈值且无遮挡时标记疑似身份丢失；默认回退原帧。"""
+                           threshold: float | None = None) -> None:
+        """身份一致性校验开关：低于阈值且无遮挡时标记疑似身份丢失；默认回退原帧。
+
+        ``threshold=None`` 表示沿用设置项 ``identity_sim_threshold``（单一事实来源），
+        避免与 ``__init__`` 的默认值出现两套口径（旧签名默认 0.55，与设置默认 0.35 冲突）。
+        """
         self._identity_guard_enabled = bool(enabled)
         self._identity_fallback_enabled = bool(fallback)
+        if threshold is None:
+            threshold = float(settings.get("identity_sim_threshold", 0.35) or 0.35)
         self._identity_sim_threshold = max(0.0, min(1.0, float(threshold)))
 
     def _identity_guard(self, output_frame: np.ndarray, lm: np.ndarray,

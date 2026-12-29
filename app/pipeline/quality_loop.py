@@ -187,7 +187,6 @@ def run_quality_loop(
             key=lambda s: (_cost_order.get((s.params or {}).get("_cost", "medium"), 1),
                            s.name))
 
-        best_candidate_result = None  # (score, image, quality, strategy, step)
         round_defect = str(best_quality.get("defect") or "")
 
         for cand in cands_sorted:
@@ -241,7 +240,6 @@ def run_quality_loop(
                 result.actions.append(cand.reason or cand.name)
                 step.accepted = True
                 result.steps.append(step)
-                best_candidate_result = None  # 已有更好版本，重新评估候选
                 if progress:
                     progress(f"策略 {cand.name} 提升质量：{score_before:.3f} -> {new_score:.3f}")
                 break  # 重新评估当前最佳，重新生成候选策略
@@ -250,31 +248,15 @@ def run_quality_loop(
                 result.steps.append(step)
                 result.notes.append(
                     f"{cand.reason or cand.name}：没有带来提升，已回退")
-                # 记录最佳（但未提升）的候选，用于兜底
-                if best_candidate_result is None or new_score > best_candidate_result[0]:
-                    best_candidate_result = (new_score, new_image, new_quality, cand, step)
                 no_improve += 1
                 if no_improve >= max(1, cfg.max_no_improve):
                     result.stopped_reason = f"连续 {no_improve} 次没有改善，终止优化"
                     break
 
-        if best_candidate_result is not None and best_candidate_result[1] is not None:
-            # 所有策略均未提升，保留当前最佳（即 best 未变），记录最接近的候选
-            pass
-
         if no_improve >= max(1, cfg.max_no_improve):
             break
         if failures >= max(1, cfg.max_failures):
             break
-
-    result.image = best
-    result.quality = best_quality
-    result.score = best_score
-    result.rounds = len(result.steps)
-    result.elapsed = time.time() - t0
-    if not result.stopped_reason:
-        result.stopped_reason = "优化完成"
-    return result
 
     result.image = best
     result.quality = best_quality
