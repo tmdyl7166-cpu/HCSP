@@ -151,7 +151,7 @@
 | 文档 | 用途 | 状态 |
 |---|---|---|
 | `operations/PROJECT_STATUS.md` | 项目状态快照 | 已有，与台账对齐 |
-| `operations/PROJECT_EXECUTION_TRACKER.md` | 项目执行台账（唯一权威） | **根目录已有，建议迁移至此** |
+| `operations/PROJECT_EXECUTION_TRACKER.md` | 项目执行台账（唯一权威） | **已从根目录迁移至此，PRODUCT_OVERVIEW.md/SYSTEM_ARCHITECTURE.md/README.md 引用均可达** |
 | `operations/OPERATION_LOG.md` | 追加式操作记录（OP 编号） | 已有，追加本阶段 OP |
 | `operations/WINDOWS_VALIDATION_TRACKER.md` | 逐项能力验证台账 | 已有 |
 | `operations/WINDOWS_VALIDATION_REPORT.md` | 真实 Windows 验收结果 | 已有 |

@@ -984,3 +984,22 @@
 - 状态: **DOCUMENTATION_BASELINE_COMPLETE / READY_FOR_ARCHITECTURE_IMPLEMENTATION**（仅文档与架构基线完成，不代表产品功能已完成，亦不代表正式安装包已通过真实设备验收）
 - 编号来源: 上一条为 OP-0047。
 - 执行者: ai
+
+## OP-0049 · 2026-12-29 · docs+fix · 修复 tracker 404 路径、建立 shared/contracts 统一数据契约、修复预存在合并冲突
+
+- 目标: 消除 PRODUCT_OVERVIEW.md / SYSTEM_ARCHITECTURE.md 引用的 `docs/operations/PROJECT_EXECUTION_TRACKER.md` 404；建立 `shared/contracts/` 统一数据契约作为 v8.0 统一内核基础；修复提交仓库中预存在的、阻断静态检查门禁的合并冲突标记（assistant.py/settings.py）。
+- 变更:
+  - `PROJECT_EXECUTION_TRACKER.md`｜迁移｜`git mv` 根目录台账 → `docs/operations/PROJECT_EXECUTION_TRACKER.md`，不新建重复台账，内容不变；现有引用（PRODUCT_OVERVIEW.md/SYSTEM_ARCHITECTURE.md/README.md/docs/README.md）现均可达。
+  - `shared/__init__.py`｜新增｜跨端共享契约包入口，仅放数据结构与协议，不放私钥/管理员账户。
+  - `shared/contracts/__init__.py`｜新增｜DeviceCapability/ModelCapability/ToolDefinition/TaskRequest/ExecutionPlan/ToolExecutionResult/QualityReport/TaskResult/TaskEvent/InitReport 及枚举（TaskStatus/ToolStatus/QualityVerdict/InitState/TaskType），带 schema 版本、to_dict/from_dict 圆 trip。
+  - `app/ai/assistant.py`｜修改｜移除 3 处 `<<<<<<< / ======= / >>>>>>>` 合并冲突标记，保留传入侧 `_outer_blend_enabled()` 等 F1 代码，使文件重新可编译/导入。
+  - `app/core/settings.py`｜修改｜移除 1 处合并冲突标记，保留 F1/F2/F3 设置项（redundant_outer_blend_enabled/illumination_*/restore_*/quality_*）。
+- 验证:
+  - `python -m tools.quality_gates.verify_versions` → PASS（7.0.0.2 → 7.0.0.2 / v7.0.0.2）。
+  - `python -m tools.quality_gates.static_check` → 扫描 329 文件，错误 0，警告 41（预存在的 except:pass  swallow，非错误）。
+  - `python -m tools.quality_gates.verify_reports` → 报告一致。
+  - `python -c "from shared.contracts import ..."` → 契约导入、to_dict/from_dict 圆 trip 正常。
+  - `python -m py_compile app/ai/assistant.py app/core/settings.py` → 均通过（ImportError 仅因本机缺 libGL，与 OP-0033/0036 一致，非代码问题）。
+- 回滚: `git checkout -- app/ai/assistant.py app/core/settings.py`；`git mv docs/operations/PROJECT_EXECUTION_TRACKER.md PROJECT_EXECUTION_TRACKER.md` 迁回根目录；删除 `shared/` 目录。
+- 状态: DONE（三门禁 PASS，契约可用，tracker 404 已消除）。
+- 执行者: ai
