@@ -32,7 +32,7 @@ from . import (face_parsing, illumination_match, landmarker, models, model_specs
 from .model_manager import _ensure_ort, manager as model_manager
 from .paths import MODELS_DIR
 from .performance_monitor import FrameMetric, ProcessingMode, monitor as perf_monitor
-from .settings import settings
+from .settings import quality_ops_flags, settings
 from .error_log import note_swallowed
 
 # ArcFace 标准 5 点模板（112 版）；128 裁剪时按 128/112 缩放并整体右移 8px（insightface 约定）
@@ -776,6 +776,9 @@ class SwapEngine:
                 "stage_ms": {k: round(float(profile.get(k, 0.0)), 2) for k in
                              ("detect_ms", "track_ms", "align_ms", "swap_ms",
                               "blend_ms", "restore_ms", "parsing_ms")},
+                # 画质专项：本帧实际生效的 QO 开关（只增不改，不变量 I5）。
+                # 关闭态下值全部等于旧行为，便于 A/B 侧逐项断言“另一侧确实关闭”。
+                "quality_ops": quality_ops_flags(),
             }
             self.monitor.record(FrameMetric(
                 mode=selected_mode.value,

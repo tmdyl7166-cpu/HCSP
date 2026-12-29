@@ -105,6 +105,36 @@ DEFAULTS: dict[str, Any] = {
     "smoother_low_conf_alpha": 0.90,        # 低置信度时的平滑强度（更依赖历史）
     "smoother_max_lost_frames": 5,          # 跟踪丢失超过该帧数后移除平滑器
     "tracking_key_every": 8,                # 关闭自适应跟踪后的固定全图间隔（帧）
+
+    # ===== 画质专项（QO）开关骨架 =====
+    # 定义见 docs/performance/画质专项执行清单.md 第 3 章任务卡；
+    # A4 只落键与读取点，具体算法在 B/C/D/E 阶段接入。
+    # 不变量 I1：每个开关的默认值必须等于旧行为（关闭/0/旧参数），
+    # 关闭时输出与基线一致；括号内为计划给出的“建议开启值”，不等于默认值。
+    "qo_temporal_smooth_enabled": False,    # B1 离线双链路时域平滑（建议开）
+    "qo_temporal_smooth_alpha": 0.65,       # B1 新观测权重（越小越平滑、越滞后）
+    "qo_param_stabilize_enabled": False,    # B2 后处理参数跨帧低通（建议开）
+    "qo_param_stabilize_alpha": 0.20,       # B2 新值权重
+    "qo_guard_hysteresis_frames": 0,        # B3 0=旧硬切；建议 2（连续 N 帧失败才回退）
+    "qo_guard_ramp_frames": 0,              # B3 0=旧硬切；建议 10（回退/恢复渐变帧数）
+    "qo_scene_reset_enabled": False,        # B4 切镜/跟踪丢失时重置平滑与增益状态
+    "qo_semantic_mask_enabled": False,      # C1 语义遮罩（需 BiSeNet 模型，缺失自动回退椭圆）
+    "qo_mask_refresh_frames": 15,           # C1 遮罩重算间隔（帧）
+    "qo_mask_warp_propagate": False,        # C1 中间帧用光流传播遮罩
+    "qo_neck_band_ratio": 0.0,              # C2 颈部过渡带高度占比；0=关闭（建议 0.03）
+    "qo_region_light_enabled": False,       # C3 分区光照（额/颊/鼻/下巴/颈）
+    "qo_region_light_regions": 5,           # C3 分区数上限
+    "qo_occlusion_local_enabled": False,    # C4 遮挡区域局部换脸（旧行为=整脸跳过）
+    "qo_blur_match_enabled": False,         # D1 按目标帧模糊类型匹配换脸 ROI 模糊
+    "qo_grain_field_consistent": False,     # D2 时序一致噪声场（旧行为=逐帧提取）
+    "qo_restore_region_enabled": False,     # D3 分区域修复 + 高频回填（旧行为=全脸修复）
+    "qo_restore_family": "gfpgan",          # D4 修复模型族：gfpgan | codeformer
+    "qo_segment_quality_enabled": False,    # E1 分段质量分改用真实画质评估（旧行为=覆盖率分）
+    "qo_temporal_gate_enabled": False,      # E2 时序阈值门禁（只标记+返工，初始不阻断出片）
+    "qo_fullframe_audit_enabled": False,    # E4 整片复检抽样（切镜/遮挡/快运动/首尾）
+    "qo_video_crf": 18,                     # F1 18=旧值（≈视觉无损）；建议 15
+    "qo_video_preset": "veryfast",          # F1 veryfast=旧值；建议 medium
+    "qo_single_pass_encode": False,         # F2 拼接降级避免二次有损编码
     # ORT 运行参数；默认顺序执行 + 按物理核数显式线程（v6.2.1：最多 6）
     "ort_execution_mode": "sequential",     # sequential | parallel
     "ort_intra_op_threads": _default_ort_threads(),  # 默认=物理核数（上限 6）；0=自动
@@ -208,9 +238,7 @@ DEFAULTS: dict[str, Any] = {
     "illumination_match_enabled": True,         # 换脸融合时使用 LAB 颜色与光照匹配
     "illumination_match_strength": 1.0,         # 光照匹配强度 0~1
     "illumination_shadow_aware": True,          # 阴影区分区亮度协调
-<<<<<<< Updated upstream
-=======
-    "illumination_highlight_guard": True,       # F3：高光溢出保护（候选使高光截断像素占比增加超限时回退）
+    "illumination_highlight_guard": True,         # F3：高光溢出保护（候选使高光截断像素占比增加超限时回退）
     "illumination_highlight_clip_max": 0.03,    # F3：允许的高光截断占比最大增量
     "illumination_side_face_pose_offset": 0.22, # F3：超过该鼻偏移比例按侧脸抑制色度强拉，保护阴影层次
     "redundant_outer_blend_enabled": True,     # F1：冗余外层通用二次融合开关；True 走外层接缝融合，False 旁路直接用引擎内部结果
@@ -224,7 +252,6 @@ DEFAULTS: dict[str, Any] = {
     "quality_face_sharpness_enabled": True,     # F4：清晰度评分与偏软重试优先用人脸区清晰度（不被人为保留字段替代）
     "quality_face_sharpness_min": 25.0,         # F4：人脸区清晰度偏软阈值（替代整帧 Laplacian<25）
     "quality_threshold_overrides": {},          # F4：质量门禁/维度阈值覆盖字典（空=默认阈值）
->>>>>>> Stashed changes
     "smart_scheduler_enabled": True,            # 智能工具调度：按素材条件决定是否调用增强模块
     "quality_report_enabled": True,             # 输出多维度质量报告（写入任务报告）
     "restore_auto_select": True,                # True=按人脸清晰度自动选择 CodeFormer(<35)/GFPGAN
@@ -540,3 +567,45 @@ class AppSettings:
 
 
 settings = AppSettings()
+
+
+QO_PREFIX = "qo_"
+QO_VIDEO_PRESETS = ("ultrafast", "superfast", "veryfast", "faster", "fast",
+                    "medium", "slow", "slower", "veryslow")
+
+
+def quality_ops_flags(source: Any = None) -> dict[str, Any]:
+    """返回画质专项（QO）全部开关的当前生效值。
+
+    报告与 sidecar 用它记录“本帧/本段实际生效的开关值”（不变量 I5），
+    也方便 A/B 对比时确认另一侧确实关闭。传入 ``source`` 可读取任意
+    字典或 AppSettings（默认读全局 settings），便于测试注入。
+    """
+    src = settings if source is None else source
+    out: dict[str, Any] = {}
+    for key, default in DEFAULTS.items():
+        if not key.startswith(QO_PREFIX):
+            continue
+        try:
+            value = src.get(key, default)
+        except Exception as exc:
+            note_swallowed(f"app/core/settings.py quality_ops_flags:{key}", exc)
+            value = default
+        out[key] = value
+    return out
+
+
+def qo_video_params() -> tuple[int, str]:
+    """F1 编码参数：CRF 与 preset 由设置决定，默认 18/veryfast 等价旧行为。
+
+    非法值收敛到旧值，避免用户误填导致 ffmpeg 失败或画质/体积失控。
+    """
+    try:
+        crf = int(settings.get("qo_video_crf", 18) or 18)
+    except (TypeError, ValueError):
+        crf = 18
+    crf = max(0, min(51, crf))
+    preset = str(settings.get("qo_video_preset", "veryfast") or "veryfast").strip().lower()
+    if preset not in QO_VIDEO_PRESETS:
+        preset = "veryfast"
+    return crf, preset

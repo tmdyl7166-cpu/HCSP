@@ -534,6 +534,8 @@
 - 回滚: 删除 `.venv/` 目录即可还原未部署状态；无源码改动
 - 状态: DONE（环境已就绪，GUI 已启动，等待用户手动验证）
 - 执行者: ai
+
+## OP-0031 · 2026-12-25 · verify · 以 de09233 基线复核并复跑自动化回归、订正契约与脚本口径
 - 目标: 以 `de09233` 真实代码为准复核基线，复跑自动化回归并订正复测中发现的两处契约/脚本口径问题；不重复造模块、不降低质量门禁、未实测项不标 VERIFIED。
 - 基线: `main` @ `de09233f37b07feee4c37190b519c7559a4168a7`，== `origin/main`（0/0）；`.venv` Python 3.12.10 x64；Windows 离线 CPU-only，无 GPU/外网/摄像头；可用物理内存约 2.34GB。
 - 变更:
@@ -559,7 +561,7 @@
 - 状态: 自动化回归当前代码态无 FAIL（跳过项均有明确前置条件）；真机弹窗/完整启动/离线重启/二机绑定/发行包扫描、物理摄像头/真人实时/云端 API/本地 llama.cpp 推理/长视频音画同步/人工观感验收仍 BLOCKED 或 NOT TESTED；安装器旧门禁 TASK-LICENSE-003 DEFERRED。本轮未关闭 TASK-LICENSE-001。
 - 执行者: ai
 
-## OP-0032 · 2026-12-25 · fix · 版本口径统一、测试数字对齐、根目录散落脚本下沉
+## OP-0032b · 2026-12-25 · fix · 版本口径统一、测试数字对齐、根目录散落脚本下沉
 - 目标: 消除文档与代码间的版本口径不一致（7.0.0 / 7.0.0.0 / v6.3.2.1 三种口径）、两处状态记录的单元测试数字互不一致，并按落位规范将根目录散落脚本下沉到 tools/，使根目录仅保留登记入口。
 - 变更:
   - `app/core/paths.py`｜修改｜`APP_VERSION = "7.0.0"` → `"7.0.0.0"`，与 README 显示版本及 PROJECT_STATUS 归一口径一致
@@ -578,6 +580,7 @@
 - 回滚: `git checkout -- app/core/paths.py docs/README.md docs/operations/PROJECT_STATUS.md docs/operations/WINDOWS_VALIDATION_REPORT.md PROJECT_EXECUTION_TRACKER.md`；`git mv tools/<script> <script>.py` 移回根目录。
 - 状态: DONE（代码/文档口径统一，三门禁 PASS，根目录脚本下沉）；测试当前因缺少随包模型文件呈现部分失败，属环境前置缺失而非代码回退。
 - 执行者: ai
+- 编号说明: 与 OP-0032（2026-12-26 deploy）编号重复，本条按 OP-0032b 引用；正文未改动。
 
 ## OP-0033 · 2026-12-25 · feature · 主程序本地登录门禁：内嵌 TOTP 动态码 + 固定激活码，Ed25519 许可证作兜底
 - 目标: 按确认方向在主程序实现本地登录门禁——未授权时先弹本地登录窗，输入谷歌动态验证码（TOTP，内嵌 Base32 密钥）或任一内置固定激活码即可放行本次会话；取消后退回管理端 Ed25519 许可证导入窗。同步授权手册与模块索引。
@@ -897,22 +900,6 @@
 - 状态: **PARTIAL / NOT_READY**。根因已定位取证，但 F1–F5 修复未落地、无 A/B 前后对照；三段视频全帧、音轨有效性、AR/面板级回归 NOT RUN；摄像头 BLOCKED。
 - 编号来源: 上一条为 OP-0044。
 - 执行者: ai
-<<<<<<< Updated upstream
-
-## OP-0046 · 2026-12-28 · docs · TASK-HCSP-VIDEO-QUALITY-FIX-005 章程固化（F1–F5 独立开关/A/B/全帧准入）
-
-- 目标: 把 004 已定位的两个质量缺陷转成下一轮可执行的 005 章程：F1–F5 定义、独立开关要求、硬性准入条件与六阶段执行顺序；本轮不改动产品代码、不打包、不 bump。
-- 变更:
-  - `reports/video_quality_fix_005/CHARTER.md` 新增 — 005 范围/F1–F5 落点与 A/B 证据/准入条件/执行顺序
-  - `PROJECT_EXECUTION_TRACKER.md` 修改 — 追加第 10 节 005 PLANNED 计划；修正第 9 节两处路径前缀笔误
-- 验证:
-  - 代码落点已对照真实源码复核：外层融合 `assistant.py` 图片 ~959-962 / 视频 ~2256-2259，实现 `registry.py` `_blend` 236-293（回填公式 292）；修复强度 `registry.py` `_restore` 178-230；光照键 `settings.py` 208-209。
-  - 本轮未跑门禁（用户要求不重复已通过的基础门禁）；产品代码零改动。
-- 回滚: 删除 `reports/video_quality_fix_005/`，回退 tracker 第 10 节与第 9 节笔误修正；无代码/资源/授权改动。
-- 文档同步: 本章程与 tracker 第 10 节；005 执行阶段的报告与证据将落 `reports/video_quality_fix_005/`、临时产物落 `Cache/`。
-- 状态: **PLANNED / PARTIAL**。005 未开工；F1–F5 修复、全帧、音轨、AR/面板回归均 NOT RUN；摄像头 BLOCKED。
-- 编号来源: 上一条为 OP-0045。
-=======
 
 ## OP-0046 · 2026-12-28 · docs · TASK-HCSP-VIDEO-QUALITY-FIX-005 章程固化（F1–F5 独立开关/A/B/全帧准入）
 
@@ -956,5 +943,19 @@
 - 文档同步: 本日志、`PROJECT_EXECUTION_TRACKER.md` 追加第 11 节；12_RELEASE 五份与最终交付报告；历史/归档/validation 目录内 7.0.0.0/7.0.0.1 快照保留不改。
 - 状态: **PARTIAL**。自动化门禁、源码优化与正式打包已闭合；三素材 QA verdict 仍为 `retry`，干净目录安装闭环、卸载-重装用户数据保留、新设备人工观感/实播验收 NOT RUN / DEFERRED；`quality_mode=full` 长档与逐帧内存序列（缺 psutil）未采。
 - 编号来源: 上一条为 OP-0046。
->>>>>>> Stashed changes
+- 执行者: ai
+
+## OP-0050 · 2026-12-29 · docs/plan · 画质专项执行清单落盘（计划态，未开工、未改代码）
+
+- 目标: 把前两轮"合成真实感短板分析"与"全局优化清单"固化为一份无上下文即可开工的计划文件，同时给出文档更新方案与"沉积／多余内容"清理方案；本轮只落计划，不执行任何画质改动。
+- 变更:
+  - docs/performance/画质专项执行清单.md｜新增｜12 章 / 547 行 / 45,535 B：冷启动协议（解释器 .venv-build 3.12.10、六步、禁止项、状态词）→ 基线证据（双链路差异表、贴回实现、编码拼接、质量评估、可复用能力、4 项阻断）→ 目标与非目标与 7 条不变量 → 任务卡 A1–A4／B1–B4／C1–C4／D1–D4／E1–E4／F1–F4／G1–G2／H1–H4（含改动落点、开关名、验收、回滚、尺寸、依赖）→ 测量与 A/B 合同（同仓既有指标、先标定后门禁）→ 文档更新方案（8 份文档责任矩阵 + 5 条口径规则 + v8.0 目录衔接）→ 清理方案 X1–X6（42 项乱码重复副本逐条清单 / 3 项 ONLY 重命名 / 1 个目录级副本 / 台账冲突与重复编号 / Cache 155.5MB 等运行堆积 / 代码沉积 / 根台账迁移 / 环境缺口）→ 依赖图与冲突热点 → 10 条风险与回滚 → 10 项人工验收 → 分批 DoD → 最小命令集与常见失败处理。
+- 验证:
+  - `python .agents\skills\project-doc-first-protocol\scripts\placement_check.py --root . --path "docs/performance/画质专项执行清单.md" --kind doc`｜PASS（WARN=目标已存在，就地写入，未新建同义文件）
+  - 事实性数据均来自只读实测：`git ls-files docs | Select-String '#U'` 为空（46 项乱码名均未被跟踪）；42 项 SHA256 与中文正本一致；`docs/#U6d4b...#U9891` 与 `docs/测试用图视频` 5 个文件逐一哈希相同；`Logs/perf_default_*.json` 3107 个；`OPERATION_LOG.md` 冲突标记 908/923/967、OP-0046 重复（910/925）、OP-0032 重复且内容不同（523/562）、OP-0031 缺失、本地最大 OP-0047。
+  - 本轮**未运行**：未改任何 .py，未跑测试套件，未执行清理动作。因此画质优化与清理均为 PLANNED，不得视为已验证。
+- 回滚: 删除 `docs/performance/画质专项执行清单.md`；删除本 OP 记录；无代码/数据改动需回退。
+- 文档同步: 本日志新增一条；计划文件第 5 章已内置后续文档责任矩阵（README / 发布说明 / PROJECT_STATUS / 性能与画质基线 / 手动验证清单 / docs README / 设置页说明），第 6 章内置清理台账；`AGENTS.md` 未改动。
+- 状态: **IMPLEMENTED**（仅文档落盘）；计划内所有优化项与清理项 = PLANNED / NOT_RUN。
+- 编号来源: 本地最大 OP-0047（0046、0032 存在重复），origin/main 已有 OP-0048/0049，为不与远端编号冲突顺延取 OP-0050；本记录物理位置在历史合并冲突标记（967 行 `>>>>>>> Stashed changes`）之后，待计划内 X2 清理时一并归位。
 - 执行者: ai

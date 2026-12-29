@@ -42,6 +42,21 @@ CRF = 18
 PRESET = "veryfast"
 
 
+def _video_params() -> tuple[int, str]:
+    """F1：CRF/preset 改由设置决定（``qo_video_crf`` / ``qo_video_preset``）。
+
+    默认值与模块常量一致，用户未改设置时命令与旧实现逐字节相同（不变量 I1）；
+    设置在模块内每次取用，便于同一进程内 A/B 切换而不重启。
+    """
+    try:
+        from .settings import qo_video_params
+
+        return qo_video_params()
+    except Exception as exc:                    # 设置读失败绝不能阻断编码
+        note_swallowed('app/core/video_write.py _video_params', exc)
+        return CRF, PRESET
+
+
 def _log_path() -> str:
     """ffmpeg 的 stderr 写文件而不是管道（P3-13）。
 
@@ -107,11 +122,12 @@ def _popen(exe: str, size: str, fps: float, path: str, err_path: str) -> subproc
     stderr 指向文件而不是 ``PIPE``：避免长时间编码时管道写满导致双方互等，
     失败时由 ``_tail()`` 从文件读取最后一段原因。
     """
+    crf, preset = _video_params()
     cmd = [
         exe, "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", size,
         "-r", f"{max(1.0, float(fps)):.6f}", "-i", "-",
-        "-an", "-c:v", "libx264", "-preset", PRESET, "-crf", str(CRF),
+        "-an", "-c:v", "libx264", "-preset", preset, "-crf", str(crf),
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", path,
     ]
     handle = open(err_path, "wb")
@@ -136,6 +152,7 @@ class FFmpegWriter:
         self._frames = 0
         self._closed = False
         self._err_path = _log_path()
+        self.crf, self.preset = _video_params()   # 供报告/sidecar 回溯（I5、F4）
         self._proc = _popen(audio.ffmpeg_exe(), f"{self.size[0]}x{self.size[1]}",
                             self.fps, self.path, self._err_path)
 

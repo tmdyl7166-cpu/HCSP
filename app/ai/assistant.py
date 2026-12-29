@@ -375,8 +375,6 @@ def _step_params(plan: Plan, engine_id: str) -> dict:
     return {}
 
 
-<<<<<<< Updated upstream
-=======
 def _outer_blend_enabled() -> bool:
     """F1：是否启用冗余的外层通用二次融合（图片/视频两路共用同一语义）。
 
@@ -441,7 +439,6 @@ def _persist_process_trace(out_dir: str, stamp: str, trace_doc: dict) -> str:
     return p
 
 
->>>>>>> Stashed changes
 def _only_largest(swap_p: dict, plan: Plan, embs: dict | None = None) -> bool:
     """统一“只换最大脸”的判定，避免计划参数与执行层各说各话。
 
@@ -1028,15 +1025,6 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
               pose=swap_info.get("pose") or {},
               note=degrade)
 
-<<<<<<< Updated upstream
-    lead = ledger.start("blend", feather=float(blend_p.get("feather", 0.22)))
-    blended = registry.get("blend_fusion").run(
-        before=img, after=raw, box=None,
-        color=bool(blend_p.get("color", True)),
-        feather=float(blend_p.get("feather", 0.22)))["image"]
-    blend_path = _save_image(os.path.join(art, "02_blend.jpg"), blended)
-    ledger.ok(lead, artifact=blend_path)
-=======
     if _outer_blend_enabled():
         lead = ledger.start("blend", feather=float(blend_p.get("feather", 0.22)),
                             illumination_strength=illum_arg)
@@ -1051,7 +1039,6 @@ def _run_image_once(source_path: str, target_path: str, request: str, out_dir: s
         rec["outputs"]["artifact"] = blend_path
         rec["outputs"]["blend_mode"] = "bypassed_by_f1_flag"
         ledger.save()
->>>>>>> Stashed changes
 
     if restore_usm:
         lead = ledger.start("restore_usm", strength=float(restore_p.get("strength", 1.0)))
@@ -2454,12 +2441,6 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
                               faces=faces,
                               face_parsing=sched_args.get("face_parsing"),
                               illumination_strength=sched_args.get("illumination_strength"))
-<<<<<<< Updated upstream
-            out = registry.get("blend_fusion").run(
-                before=frame, after=out, box=None,
-                color=bool(blend_p.get("color", True)),
-                feather=float(blend_p.get("feather", 0.22)))["image"]
-=======
             swap_details = (eng.last_swap_info or {}).get("restore_details") or []
             # F1：统一走 _outer_blend 助手；OFF 时保持引擎内部合成结果，不做外层回填
             out, _ = _outer_blend(frame, out, blend_p,
@@ -2482,7 +2463,6 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
                 if len(restore_trace_rows) < 400 and (frame_no % 10 == 0 or swap_details):
                     restore_trace_rows.append({"frame": frame_no, "strength": round(eff_rs, 3),
                                                "details": swap_details[:3]})
->>>>>>> Stashed changes
             if bool((_step_params(plan, "restore_faces") or {}).get("usm")):
                 out = registry.get("restore_faces").run(
                     image=out, strength=1.0, usm=True)["image"]
