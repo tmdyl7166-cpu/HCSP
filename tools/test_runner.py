@@ -109,6 +109,13 @@ ENTRIES: list[Entry] = [
                  "推理失败转 ToolNotReady、修复链开关/强度 0/权重缺失三种回退与 denoise 结果字段",
        inputs="清单常量、固定输出 Stub 会话、设置替身、空白图",
        expected="所有断言通过（11 用例），真实推理由 tools/verification/p3_nafnet_check.py 承担"),
+    _e("test_pyramid_blender_backend", "tests.tools.test_pyramid_blender_backend", "unittest",
+       ["unit", "pipeline"], note="pyramid_blender 多尺度融合契约（P4-A）",
+       objective="验证纯算法工具无权重不下发、金字塔 blends 全遮罩/零遮罩/半透明语义、"
+                 "小 ROI 自动降级级别、形状不匹配抛 ValueError、_pyramid_plan 开关与 384px 上限、"
+                 "_paste_back 多尺度真实改变像素且关闭/超限/工具不可用/适配器异常四种回退逐像素一致",
+       inputs="合成基底/补丁/遮罩、帧→脸仿射、强迫回退的适配器替身",
+       expected="所有断言通过（15 用例），真实换脸 A/B 由 tools/verification/p4_pyramid_check.py 承担"),
     _e("test_tracking_fsm", "tests.unit.test_tracking_fsm", "unittest",
        ["unit", "pipeline"], note="实时跟踪状态机",
        objective="验证跟踪状态机 7 状态流转、身份再确认、低置信度策略、超时清理与结构化原因",

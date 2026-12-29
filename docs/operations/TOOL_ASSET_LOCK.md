@@ -140,3 +140,18 @@
 | 真实性能 | CPU：256×256 混合 0.5 约 2.3 s（首调 5.2 s 含会话）、全强度约 1.0 s；完整修复（NAFNet+GFPGAN）约 14 s/脸 |
 | 已知限制 | 全强度输出还有可见偏色（面部放大图最右一格），故默认混合；SIDD 去噪模型**不支持去模糊**：9×9 均匀模糊后锐度 251→163（-35%），模糊恢复仍由 GFPGAN/USM 承担；混合后仍有残余噪声（高频 8.9 vs 干净 5.3） |
 | 验收证据 | `tools/verification/p3_nafnet_check.py` → `reports/p3_nafnet/report.json` + `summary.md` + `compare_clean_noisy_denoise.jpg` / `compare_face_zoom.jpg` / `product_restore_on.jpg` / `product_restore_off.jpg`（21/21 PASS） |
+
+## 10. Laplacian 金字塔融合（P4-A 落地，2026-12-30）
+
+| 项目 | 事实 |
+|---|---|
+| 工具 ID | `pyramid_blender`（纯 OpenCV 算法，`files=()`、`auto_install=False`、`asset_state` 无权重条目、**无授权门禁**） |
+| 许可 | `OpenCV/NumPy 现有依赖`（不额外分发第三方权重） |
+| 落位 | 无资产；运行时用 `cv2.pyrDown/pyrUp`，能力判定 `available()` |
+| 接入 | `app/core/swap.py::_paste_back` 唯一主贴回入口；判定见 `_pyramid_plan`：`pyramid_blend=auto|on|off` + ROI 上限 `pyramid_blend_max_roi=384` + `pyramid_blend_levels=4` |
+| 透出 | `SwapEngine.last_swap_info["pyramid"]` = `{backend: tool|single|fallback, levels, roi, reason, ms}` |
+| 回退 | 开关 off / ROI 超限 / `available()` False / 适配器抛错 → 原单尺度羽化贴回，输出与关闭态**逐像素一致**（真实注入 RuntimeError 验证过） |
+| 真实性能 | CPU：ROI 166×166 单次 1.76 ms；ROI 285×311 单次 20.7 ms（贴回阶段总耗时由 BiSeNet 解析主导，不可作对比） |
+| 画质（真实换脸 A/B） | `seam_index` 1.69→1.65（降 0.04，低于阈值）、`color_step` 0.014→0.016、`edge_stop` 0.436→0.570、细节拉普拉斯 204.7→196.7 → **无可测量的整体改善**，不宣称画质提升 |
+| 已知限制 | 差异集中在人脸轮廓环带（>4 灰度仅 0.18% 像素）；ROI 放大到 285×311 仍无层次性改善；默认值保持 `auto`（按已批准 384 上限），是否改 `off` 待用户决策 |
+| 验收证据 | `tools/verification/p4_pyramid_check.py` → `reports/p4_pyramid/`（report.json 20/20 PASS、compare_single_vs_pyramid.jpg、diff_heatmap.jpg）+ `docs/operations/P4_PYRAMID_EVIDENCE.md` |

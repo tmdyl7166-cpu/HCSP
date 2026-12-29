@@ -114,7 +114,7 @@ def test_paste_equivalence(rng: np.random.Generator) -> None:
             want = legacy_paste(frame, face, mat, boost, feather, color=color,
                                 face_ratio=ratio)
             got = _paste_back(frame, face, mat, boost, feather, color=color,
-                              face_ratio=ratio)
+                              face_ratio=ratio, pyramid=False)
             mx, mean = diff_stats(want, got)
             diff = np.abs(want.astype(np.int16) - got.astype(np.int16))
             share = float((diff > tol).mean())
@@ -133,7 +133,8 @@ def test_paste_equivalence(rng: np.random.Generator) -> None:
         for angle, k in ((0.0, 1.0), (8.0, 0.55), (23.0, 0.8)):
             mat = face_matrix(900, 520, k, 512, angle=angle)
             want = legacy_paste(frame, face, mat, 512, 0.3, color=True, face_ratio=0.3)
-            got = _paste_back(frame, face, mat, 512, 0.3, color=True, face_ratio=0.3)
+            got = _paste_back(frame, face, mat, 512, 0.3, color=True, face_ratio=0.3,
+                              pyramid=False)
             mx, mean = diff_stats(want, got)
             p999 = float(np.percentile(np.abs(want.astype(np.int16)
                                               - got.astype(np.int16)), 99.9))
@@ -146,7 +147,7 @@ def test_paste_equivalence(rng: np.random.Generator) -> None:
     frame = rng.integers(0, 256, (240, 320, 3), dtype=np.uint8)
     face = rng.integers(0, 256, (128, 128, 3), dtype=np.uint8)
     mat = face_matrix(-4000, -4000, 1.0, 128)
-    out = _paste_back(frame, face, mat, 128, 0.22, color=True)
+    out = _paste_back(frame, face, mat, 128, 0.22, color=True, pyramid=False)
     check("脸在画面外时原样返回", out.shape == frame.shape and np.array_equal(out, frame)
           and out is not frame)
 

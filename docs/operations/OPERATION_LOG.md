@@ -1200,3 +1200,66 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: `git checkout -- app/core/tools/adapters/realesrgan.py app/core/tools/adapters/nafnet.py app/core/upscaler.py app/engines/registry.py app/core/settings.py app/core/tools/tool_health_check.py app/ui/model_center.py tests/tools/test_tool_layer.py tools/test_runner.py docs/api/前后端接口文档.md docs/audit/FINAL_AUDIT_REPORT.md docs/operations/TOOL_ASSET_LOCK.md`；删除 `tests/tools/test_realesrgan_backend.py`、`tests/tools/test_nafnet_backend.py`、`tools/verification/p3_realesrgan_check.py`、`tools/verification/p3_nafnet_check.py`、`docs/operations/P3_REALESRGAN_NAFNET_EVIDENCE.md`、`reports/p3_realesrgan/`、`reports/p3_nafnet/`；权重清除：`tool_installer.reset_state("realesrgan"|"nafnet")` + 删除 `%LOCALAPPDATA%\HCSP\Tools\upscaler`、`Tools\nafnet`（不影响其它工具）
 - 状态: DONE（P3 完成标准满足：两工具均有真实权重、真实 CPU 推理、实际修复执行链调用、失败回退与独立画质证据）｜已知限制（记录不修）：Real-ESRGAN PSNR 低于 Lanczos 属 GAN 感知优先特性；NAFNet 为 SIDD 去噪模型不支持去模糊、混合后仍有残余噪声；P2 MODNet 发丝细节不足未在本阶段处理
 - 执行者: ai
+
+## OP-0056 · 2026-12-30 · audit+docs · P4 四项工具只读审计（pyramid_blender / dis_flow / bytetrack / three_ddfa）+ 分阶段实施计划
+
+- 目标: 按用户批准的唯一授权（P4 第一步：四项工具只读审计），只检查代码、真实调用链、权重与依赖、现有调度关系，不修改任何业务代码；产出审计结论与 P4-A/P4-B/P5/P6 实施计划，供用户决定是否进入 P4-A。
+- 变更（路径｜新增·修改·删除｜说明）:
+  - `docs/operations/P4_TOOLS_AUDIT.md`｜新增｜审计结论 + 计划正文（结论表 / 逐项审计 / 实测数据 / 行号落点 / 四阶段计划 / 不做清单 / 复现命令 / 待决策 4 点）
+  - `docs/README.md`｜修改｜运维目录索引新增 `docs/operations/P4_TOOLS_AUDIT.md`（并补登 P2/P3 两份证据文档），消除孤儿文档
+  - `.tmp/p4_audit_state.py`｜新增（临时）｜状态与探针快照，`persist=False` 不写 registry
+  - `.tmp/p4_audit_measure.py`｜新增（临时）｜金字塔融合开销 + 接缝可行性测量
+  - `.tmp/p4_audit_measure2.py`｜新增（临时）｜BiSeNet 解析与 DIS 光流开销测量
+  - `.tmp/p4_audit_measure3.py`｜新增（临时）｜TrackedDetector ID 稳定性（遮挡/翻转）实测
+  - **业务代码改动：0**（未改 `app/`、`tests/`、`tools/` 下任何文件；未新增/删除任何模型资产）
+- 验证（命令｜结果｜摘要）:
+  - `python .agents/skills/project-doc-first-protocol/scripts/placement_check.py --root . --path docs/operations/P4_TOOLS_AUDIT.md --kind doc`｜PASS｜落位符合 kind=doc 约定目录
+  - `python .agents/skills/project-doc-first-protocol/scripts/doc_impact_check.py --root . --changed docs/operations/P4_TOOLS_AUDIT.md`｜PASS｜已由 `docs/README.md:169` 登记，无 MISSING
+  - `python -m tools.quality_gates.static_check`｜PASS｜365 文件 · 错误 0 · 警告 42（与 P3 基线一致，证明确无代码改动）
+  - `python -m tools.quality_gates.verify_tool_contracts`（dev）｜PASS｜48/48 · 警告 1（dist 不存在）
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块与 static_check/test_results 吻合
+  - `.tmp\p4_audit_state.py`｜PASS（只读）｜registry 6 项 READY（bisenet/codeformer/mediapipe/modnet/nafnet/realesrgan）；四项工具均无 READY 条目；3DDFA 4 资产 `locked=True` 但 `exists=False`；`probe`：pyramid TRUE / dis TRUE / bytetrack TRUE / 3ddfa FALSE（模型缺失）；`three_ddfa.available()=False`、`bfm_file()=None`
+  - `.tmp\p4_audit_measure.py`｜完成｜金字塔融合 128px 4.3 ms / 230×272 15.5 ms / 512px 151.5 ms（对照单尺度 32.1 ms）/ 1024px 362.0 ms；真实合影合成贴回对照：边界环带梯度 单尺度 41.92 vs 多尺度 41.60（差异可忽略 → P4-A 必须用真实换脸做 A/B，不能用合成近似图自证）
+  - `.tmp\p4_audit_measure2.py`｜完成｜BiSeNet `protected_mask(512)` 首次 8,027.6 ms（含会话加载）、二次 915.5 ms/脸/帧；DIS 1600×900 step 766.6 ms（整帧不可用）、512×512 step 89.7 ms
+  - `.tmp\p4_audit_measure3.py`｜完成｜同一真实合影：右半遮挡后 5 张脸 → 3 张脸，ID 由 (0,1,2,3,4) 重排为 (0,1,2)，恢复后 x=530 的脸由 id=1 变为 id=3 → `_full` 用 enumerate 下标当 ID 会串号（`MultiFaceSmoother` 按 track_id 维护状态）
+  - 3DDFA 官方核对（`TDDFA_ONNX.py` / `utils/tddfa_util.py`）｜完成｜确认适配器 4 处缺陷：归一化应为 `(img-127.5)/128`（现值 ImageNet）、缺 `param*std+mean` rescale、62 维布局应为 `12+40+10`（现用 `p[:40]/p[40:50]`）、`p[0:12]` 是 3×4 位姿矩阵（现按弧度欧拉角）；另有 `bfm_file()` 用 `.rel.endswith("bfm.npz")` 而清单 rel 为 `.pkl` → 装完也取不到 BFM
+- 回滚: 删除 `docs/operations/P4_TOOLS_AUDIT.md`；`git checkout -- docs/README.md`；删除 `.tmp/p4_audit_state.py`、`.tmp/p4_audit_measure.py`、`.tmp/p4_audit_measure2.py`、`.tmp/p4_audit_measure3.py`；无业务代码与资产改动，无需其它回滚
+- 状态: DONE（只读审计与 P4 计划已交付）｜未授权部分：P4-A/P4-B/P5/P6 代码修改（0 行改动，等待用户批准）｜待用户决策：P4-A ROI 上限（默认 384）、P4-B 解析复用间隔（默认 3 帧 / IoU ≥0.90）、P6 前置修复 D1–D5、外层 `blend_fusion` 是否保持不动
+- 执行者: ai
+
+## OP-0057 · 2026-12-30 · feature+test+docs · P4-A 金字塔融合接入（pyramid_blender 进真实贴回链 + 四类回退 + 真实换脸 A/B）
+
+- 目标: 按用户批准（P4-A 优先、仅改三处业务文件、384px ROI 上限、必须真实换脸 A/B、关闭逐像素一致、异常与不可用自动回退、无真实改善不得宣称提升）把 `pyramid_blender` 接入唯一贴回入口 `swap.py::_paste_back`，并留下单测、真实验收与证据。
+- 变更（路径｜新增·修改·删除｜说明）:
+  - `app/core/tools/adapters/pyramid_blender.py`｜修改｜新增 `available()`；修 `:45` 级别下采样条件运算符优先级并 `lv=max(1,lv)`；`selftest()` 增“半透明遮罩落在 base/patch 区间内”判据
+  - `app/core/settings.py`｜修改｜`pyramid_blend` 语义 `auto|on|off`（默认 auto）；新增 `pyramid_blend_max_roi=384`、`pyramid_blend_levels=4`
+  - `app/core/swap.py`｜修改｜新增 `_pyramid_plan(rw,rh,force=None)`；`_paste_back` 增 `pyramid` 参数与门控段（成功写 `stats["pyramid"]`、异常 `note_swallowed` 回退）；`_swap_one/_swap_impl/swap()` 透出 `pyramid`（只增不改）
+  - `tools/selftest_perf_p0.py`｜修改（仅测试）｜`_paste_back` 等价性用例显式 `pyramid=False`，保持“与 legacy 逐像素等价”门禁成立
+  - `tests/tools/test_pyramid_blender_backend.py`｜新增｜15 用例（清单契约 / 适配器语义 / `_pyramid_plan` 五种门控 / 开关·超限·异常·不可用回退一致性）
+  - `tools/verification/p4_pyramid_check.py`｜新增｜一键真实验收（真实 `SwapEngine.swap` A/B、2× ROI、四类回退、legacy 等价子进程）
+  - `tools/test_runner.py`｜修改｜登记 `test_pyramid_blender_backend`（unit+pipeline）
+  - `reports/p4_pyramid/`｜新增｜`report.json`、`summary.md`、`compare_single_vs_pyramid.jpg`、`diff_heatmap.jpg`、`full_single.jpg`、`full_pyramid.jpg`
+  - `docs/operations/P4_PYRAMID_EVIDENCE.md`｜新增｜P4-A 证据报告
+  - `docs/operations/TOOL_ASSET_LOCK.md`｜修改｜追加 §10 pyramid_blender 段落
+  - `docs/README.md`｜修改｜运维索引登记 P4-A 证据文档
+  - `docs/api/前后端接口文档.md`｜修改｜登记 `last_swap_info.pyramid` 与三个新设置键
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块 365/55/48/571 → 367/56/49/586（由 `verify_reports` 校验一致）
+- 验证（命令｜结果｜摘要）:
+  - `python .agents/skills/project-doc-first-protocol/scripts/placement_check.py --root . --path docs/operations/P4_PYRAMID_EVIDENCE.md --kind doc`｜PASS｜落位符合约定目录；另两个新文件（script/test）为 WARN“目标已存在，就地复用”
+  - `python .agents/skills/project-doc-first-protocol/scripts/doc_impact_check.py --root . --changed <7 个改动文件>`｜PASS｜影响面已逐项核对并同步（OPERATION_LOG / TOOL_ASSET_LOCK / docs/README / API 文档 / FINAL_AUDIT_REPORT）
+  - `python -m unittest tests.tools.test_pyramid_blender_backend -v`｜PASS｜15/15
+  - `python tools/verification/p4_pyramid_check.py`｜PASS｜20/20；真实换脸 6 组（off/on、2× ROI、不可用、异常、3× 超限）+ legacy 等价子进程 FAILS 0
+  - `python -m tools.test_runner --suite unit`｜PASS｜56 项 / 通过 49 / 失败 0 / 错误 0 / 未执行 7 / 586 用例
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜7.0.0.2 一致
+  - `python -m tools.quality_gates.static_check`｜PASS｜367 文件 · 错误 0 · 警告 42
+  - `python -m tools.quality_gates.verify_tool_contracts`（dev）｜PASS｜48/48 · 警告 1（dist 不存在）
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块与 static_check/test_results 吻合
+- 关键实测（`reports/p4_pyramid/report.json`）:
+  - 判定：auto+ROI≤384 → `True,4`；off → 单尺度；ROI 600×420 → 单尺度（超上限）；`available()=False` → 单尺度（缺 pyrDown/pyrUp）
+  - 真实换脸 A/B（ROI 166×166）：seam 1.69→1.65、color_step 0.014→0.016、edge_stop 0.436→0.570、细节 204.7→196.7；输出差异 max=17 / >4 灰度 0.1815%；金字塔单次 1.76 ms
+  - 2× ROI（285×311）：seam 1.58→1.54、color_step 0.038→0.037、edge_stop 0.564→0.596、细节 31.9→31.4；金字塔单次 20.7 ms
+  - 回退：不可用/异常两次输出与关闭态逐像素一致；异常仍出图 5 张脸；3× 放大图 ROI 489×490 自动单尺度
+- 结论（如实）: **无可测量的整体画质改善**，除接缝梯度比微降（幅度低于 0.05 阈值）外三项变差；不宣称画质提升。`pyramid_blend` 默认保持 `auto`（按已批准 384 上限），是否改默认 `off` 待用户决定。
+- 回滚: `git checkout -- app/core/swap.py app/core/settings.py app/core/tools/adapters/pyramid_blender.py tools/selftest_perf_p0.py tools/test_runner.py docs/README.md docs/api/前后端接口文档.md docs/audit/FINAL_AUDIT_REPORT.md docs/operations/TOOL_ASSET_LOCK.md docs/operations/OPERATION_LOG.md`；删除 `tests/tools/test_pyramid_blender_backend.py`、`tools/verification/p4_pyramid_check.py`、`docs/operations/P4_PYRAMID_EVIDENCE.md`、`reports/p4_pyramid/`；无模型资产与数据库改动
+- 状态: DONE（P4-A 已接入并有真实证据）｜未授权：P4-B（dis_flow）、P5（bytetrack）、P6（three_ddfa）代码改动；外层 `registry._blend` 未动
+- 执行者: ai

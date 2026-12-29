@@ -778,6 +778,7 @@ class SwapEngine:
                 "landmarker": str(profile.get("landmarker", "")),
                 "pose": dict(profile.get("pose") or {}),
                 "parsing": dict(profile.get("parsing") or {}),
+                "pyramid": dict(profile.get("pyramid") or {}),
                 "illumination": dict(profile.get("illumination") or {}),
                 "stage_ms": {k: round(float(profile.get(k, 0.0)), 2) for k in
                              ("detect_ms", "track_ms", "align_ms", "swap_ms",
@@ -818,7 +819,7 @@ class SwapEngine:
                    "restore_skipped": 0, "restore_failed": 0,
                    "restore_details": [],
                    "occlusion_skipped": 0, "landmarker": "", "pose": {},
-                   "parsing": {}, "illumination": {}}
+                   "parsing": {}, "illumination": {}, "pyramid": {}}
         self._last_profile = profile
         self._last_restore_error = ""
         self._restore_strength = max(0.0, min(1.0, float(restore_strength or 0.0)))
@@ -905,6 +906,8 @@ class SwapEngine:
                 profile["parsing"] = dict(times["parsing"])
             if times.get("illumination"):
                 profile["illumination"] = dict(times["illumination"])
+            if times.get("pyramid"):
+                profile["pyramid"] = dict(times["pyramid"])
             # 身份一致性校验：换脸后再次提取该人脸 embedding，与来源对比
             guard_on = self._identity_guard_enabled if identity_guard is None else (
                 self._identity_guard_enabled and bool(identity_guard))
@@ -1089,6 +1092,7 @@ class SwapEngine:
             "align_ms": align_ms, "swap_ms": swap_ms, "blend_ms": blend_ms,
             "parsing_ms": float(stats.get("parsing_ms", 0.0)),
             "parsing": parsing_stats, "illumination": illum_stats,
+            "pyramid": dict(stats.get("pyramid") or {}),
             "_protected_mask": stats.get("_protected_mask"),
             "tiles": len(tiles), "boost": boost}
 
@@ -1330,6 +1334,43 @@ def _match_skin_grain(swapped: np.ndarray, original: np.ndarray,
     return np.clip(out, 0.0, 255.0).astype(np.uint8)
 
 
+def _pyramid_plan(rw: int, rh: int, force: bool | None = None) -> tuple[bool, int, str]:
+    """多尺度融合启用判定：返回（是否启用, 层数, 原因）。
+
+    规则（P4-A 批准口径）：
+    - ``force=False`` → 强制单尺度，逐像素等价于 P4-A 之前；
+    - ``force=True`` → 视为 ``on``（仍受 ROI 上限与能力判定约束）；
+    - ``pyramid_blend=off`` → 不启用，走原单尺度混合；
+    - 贴回 ROI 任一边超过 ``pyramid_blend_max_roi``（默认 384）→ 不启用，走原单尺度；
+    - OpenCV 缺少金字塔能力 / 适配器不可导入 → 不启用；
+    - 其余 ``auto`` / ``on`` 启用。
+    """
+    if force is False:
+        return False, 1, "调用方强制单尺度"
+    mode = "on" if force is True else \
+        str(settings.get("pyramid_blend", "auto") or "auto").strip().lower()
+    if mode in ("off", "false", "0", "no", ""):
+        return False, 1, "开关关闭"
+    try:
+        from .tools.adapters import pyramid_blender as _pyramid_adapter
+    except Exception as exc:                     # 适配器缺失：保持原有功能
+        note_swallowed("app/core/swap.py:_pyramid_plan:import", exc)
+        return False, 1, "适配器不可用"
+    if not _pyramid_adapter.available():
+        return False, 1, "当前 OpenCV 缺少 pyrDown/pyrUp"
+    try:
+        max_roi = int(settings.get("pyramid_blend_max_roi", 384) or 384)
+    except Exception:
+        max_roi = 384
+    if max_roi > 0 and max(int(rw), int(rh)) > max_roi:
+        return False, 1, f"ROI {rw}x{rh} 超过上限 {max_roi}"
+    try:
+        levels = max(1, int(settings.get("pyramid_blend_levels", 4) or 4))
+    except Exception:
+        levels = 4
+    return True, levels, f"启用（levels={levels}）"
+
+
 def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
                 feather: float, color: bool = True,
                 face_ratio: float | None = None,
@@ -1339,12 +1380,15 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
                 color_strength: float | None = None,
                 use_lab: bool = False,
                 in_place: bool = False,
-                grain_match: float = 0.0) -> np.ndarray:
+                grain_match: float = 0.0,
+                pyramid: bool | None = None) -> np.ndarray:
     """把 ``size×size`` 的对齐脸图贴回 ``frame``：羽化 + 可选色彩匹配 + 颗粒匹配 + 混合。
 
     ``parse_source`` 应为换脸前的**原目标对齐裁切图**；缺省时回退到 ``face``。
     ``in_place=True`` 时直接写 ``frame`` 的 ROI 切片（调用方保证已复制原帧），
     避免多人脸场景每张脸分配一次整帧拷贝。
+    ``pyramid``：``None`` 按设置判定（``pyramid_blend`` + ROI 上限），
+    ``False`` 强制单尺度（逐像素等价于 P4-A 之前），``True`` 在 ROI 上限内强制启用。
     """
     import cv2
     stats = stats if stats is not None else {}
@@ -1404,7 +1448,32 @@ def _paste_back(frame: np.ndarray, face: np.ndarray, mat: np.ndarray, size: int,
                 stats["illumination"] = illum_stats
     if grain_match > 0.0:
         warped = _match_skin_grain(warped, base, alpha[..., 0], float(grain_match))
-    blended = base_f * (1 - alpha) + warped.astype(np.float32) * alpha
+    # P4-A：多尺度（Laplacian 金字塔）混合；任何一步失败/超限/关闭都回到原单尺度
+    use_pyramid, pyr_levels, pyr_reason = _pyramid_plan(rw, rh, force=pyramid)
+    blended_f: np.ndarray | None = None
+    if use_pyramid:
+        t_pyr = perf_counter()
+        try:
+            from .tools.adapters import pyramid_blender as _pyramid_adapter
+            m8 = np.clip(alpha[..., 0] * 255.0, 0.0, 255.0).astype(np.uint8)
+            blended_f = _pyramid_adapter.blend(
+                base, warped, m8, levels=pyr_levels).astype(np.float32)
+            stats["pyramid"] = {"backend": "tool", "levels": pyr_levels,
+                                "roi": [int(rw), int(rh)], "reason": pyr_reason,
+                                "ms": (perf_counter() - t_pyr) * 1000.0}
+        except Exception as exc:
+            blended_f = None
+            note_swallowed("app/core/swap.py:_paste_back:pyramid", exc)
+            stats["pyramid"] = {"backend": "fallback", "levels": pyr_levels,
+                                "roi": [int(rw), int(rh)],
+                                "reason": f"{type(exc).__name__}: {exc}"[:120],
+                                "ms": (perf_counter() - t_pyr) * 1000.0}
+    if blended_f is None:
+        blended = base_f * (1 - alpha) + warped.astype(np.float32) * alpha
+        stats.setdefault("pyramid", {"backend": "single", "levels": 1,
+                                     "roi": [int(rw), int(rh)], "reason": pyr_reason})
+    else:
+        blended = blended_f
     out = frame if in_place else frame.copy()
     out[y0:y1, x0:x1] = blended.clip(0, 255).astype(np.uint8)
     return out

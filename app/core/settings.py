@@ -179,7 +179,9 @@ DEFAULTS: dict[str, Any] = {
     "tools_nafnet_enabled": True,                 # 去噪
     "tools_three_ddfa_enabled": True,             # 三维几何
     "tools_mediapipe_enabled": True,              # 478 点关键点（Sidecar）
-    "pyramid_blend": "auto",                      # auto | off（Laplacian 多尺度融合）
+    "pyramid_blend": "auto",                      # auto | on | off（Laplacian 多尺度融合；auto/on 受 ROI 上限约束）
+    "pyramid_blend_max_roi": 384,                 # 贴回 ROI 短边上限（超过则走原单尺度融合）
+    "pyramid_blend_levels": 4,                    # 金字塔层数（1 等价单层重建）
     "dis_flow_enabled": True,                     # 视频光流传播
     "bytetrack_enabled": True,                    # 视频目标关联
 
