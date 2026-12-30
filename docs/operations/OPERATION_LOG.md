@@ -1397,3 +1397,41 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: 仅文档改动，`git checkout -- docs/audit/FINAL_AUDIT_REPORT.md docs/operations/OPERATION_LOG.md` 即可；不涉及代码与运行数据。
 - 状态: DONE（完整基线 59/59 · 690 用例，0 SKIP、0 失败、0 错误；perf 单次 FAIL 判定为并行套件撞车，非代码缺陷）
 - 执行者: Doubao / MainAgent（用户 2026-12-30 批准“先复跑完整回归基线”后执行）
+
+## OP-0063 · 2026-12-30 · audit · P7 视频合成效果证据审计（只读）
+
+- 目标: 在不动业务代码的前提下，用真实视频素材量化视频换脸的逐帧 ID 稳定性、遮罩抖动、时序闪变与性能分布，给出可复核的证据与结论，供后续决定是否改码。
+- 变更:
+  - `docs/operations/P7_VIDEO_QUALITY_AUDIT.md`｜新增｜10 节审计报告（素材条件/ID 稳定性/遮罩抖动/闪变/质评口径问题/性能分布/视觉证据/结论/建议/未覆盖项）
+  - `docs/README.md`｜修改｜运维索引新增 P7 审计一行
+  - `reports/p7_video_quality/{metrics.json,flow_metrics.json,contact_sheet.jpg,flicker_curve.jpg}`｜新增｜逐帧度量、光流对比、8 帧三联拼图、闪变曲线（证据产物）
+  - `reports/p7_video_quality/work/`｜新增｜真实换脸产物 `result_20261230_090417_retry.mp4`（150 帧）、`report_20261230_090417.md`、`pipeline_20261230_090417.json`
+  - 业务代码零改动；`Settings/app.json` 未改；未 commit / 未 push
+- 验证:
+  - `python .tmp\audit\run_video_direct.py`｜完成｜150 帧 5 人 720p 真实换脸，总耗时 5298.6 s（首轮 4574.1 s + 定向返工 700.7 s），成片解码 150 帧、可播放
+  - `python .tmp\audit\measure_video.py`｜完成｜750 个检测框、**ID 换号 0 次**；换脸像素面积 4024.9±333.8（CV 8.29%），最大帧间跳变 442 px 且不在任何分片边界；人脸区帧间差 2.177 vs 原片 2.378（**−0.201**），对照区 0.845 vs 0.910（−0.065）
+  - `python .tmp\audit\measure_flow.py`｜完成｜人脸区 Farneback 光流 0.2796 vs 原片 0.2869（**比值 0.974**），150 帧中低于一半 0 帧、高于两倍 0 帧
+  - 产品记录复核｜发现｜质评仅抽 3 帧（150 帧的 2%）即判定「表情突变 0.73」并触发 700.7 s 返工；详细报告写「缺陷：修复失真」而 `restore=false`（restored_frames=0），口径自相矛盾
+  - 性能复核｜发现｜`process` 4574.1 s 占 86%、返工 700.7 s 占 13%；检测复用 14/150（9.3%）、单帧检测 30.47 ms，瓶颈在换脸/解析/融合而非检测；峰值内存 1945 MB
+- 回滚: 删除 `docs/operations/P7_VIDEO_QUALITY_AUDIT.md` 与 `reports/p7_video_quality/`，回退 `docs/README.md` 索引行即可；业务与配置零影响。
+- 状态: DONE（只读审计；结论=ID/遮罩/闪变达标，性能为短板，质评抽样与报告口径两处待决策；未改任何业务代码）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 批准“先做视频合成效果只读审计”后执行）
+
+## OP-0064 · 2026-12-30 · audit · P7 视频性能瓶颈审计（只读）
+
+- 目标: 在不动业务代码的前提下，用真实帧级日志 + 真帧单元实验，把视频单帧 30.5 s 的耗时拆到可归因的层级，判断瓶颈到底在引擎推理、调度链路还是返工策略，并给出需用户批准的优化候选。
+- 变更:
+  - `docs/operations/P7_PERFORMANCE_AUDIT.md`｜新增｜9 节审计报告（口径与环境/阶段级实测/swap 内部拆解/会话层归因/非换脸环节/返工成本/建议/未覆盖/复跑命令）
+  - `docs/README.md`｜修改｜运维索引新增性能审计一行
+  - `reports/p7_video_quality/{perf_summary.json,swap_units.json,ort_latency.json,io_bench.json,perf_breakdown.jpg}`｜新增｜172 帧聚合、11 个真帧换脸用例、6 组 ORT 会话、20 帧读写、耗时构成图
+  - 业务代码零改动；`Settings/app.json` 未改；未 commit / 未 push
+- 验证:
+  - `python .tmp\audit\perf_aggregate.py`｜完成｜扫 756 个 `Logs/perf_*.json`，采样窗内去重 172 帧真实样本：swap 均值 28 682.6 ms（**89.89%**）、restore 1 326.8（4.16%）、blend 921.5（2.89%）、detect 25.9、align 4.2、swap() 内未归因 948.4（2.97%）、total 31 909.4 ms
+  - `python .tmp\audit\bench_swap_units.py`｜完成｜真帧（第 31 帧，5 脸）：128 档 1 tile 1.29/1.31 s；256 档 4 tile 3.11/3.37 s；512 档 16 tile 11.61 s；**5 脸 20 tile 21.26/22.38 s（单 tile 954–1 026 ms）**；关解析 blend 1 307→50 ms（解析单脸 0.25–0.53 s）
+  - `python .tmp\audit\bench_ort_latency.py`｜完成｜产品会话 `inswapper_128` 单次 p50 **877 ms**（mean 924 ms）；新建 CPU 会话 intra=1/2/3/4/6 → p50 4 022/2 707/3 193/1 820/1 680 ms；实测 `get_providers()` 全部 `CPUExecutionProvider`（Azure EP 可用但未使用）
+  - `python .tmp\audit\bench_io.py`｜完成｜1280×720 读 15.95 ms/帧、写 5.60 ms/帧，合计 21.6 ms（0.07%），I/O 非瓶颈
+  - 台账复核｜发现｜`process` 150 帧内 `full_detections=14`（检测复用），检测+跟踪实测 30.5 ms/帧；但 `FrameMetric.track_ms` 恒为 0（未接 `TrackedDetector.stats`），监控口径存在缺口，仅登记未改码
+  - 返工成本量化｜发现｜`evaluate` 3 样帧判 expression 后触发 `retry_segments` 700.7 s = 整任务 **13%**，折算每个抽样帧判罚成本 ≈234 s
+- 回滚: 删除 `docs/operations/P7_PERFORMANCE_AUDIT.md` 与上述 5 个证据文件、回退 `docs/README.md` 索引行即可；业务与配置零影响。
+- 状态: DONE（只读审计；结论=瓶颈为 inswapper 推理 89.9%，其次为返工策略 13%；建议 P0–P3 均未实施，等用户批准）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 要求“接着做第 2 项性能瓶颈审计”后执行）
