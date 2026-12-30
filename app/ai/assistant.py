@@ -1548,8 +1548,12 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
 
     attempts, retries = 1, []
     retry_gate = ""          # R-3：连续帧复核未复现异常时，禁止进入返工
-    if quality.get("verdict") != "pass" and not restore_wanted and 0 < res["frames"] <= 3000:
+    rework_restore = {"restore": False, "defect": "undetermined", "reason": "未进入返工"}
+    # R-5：返工是否发生不再取决于首轮是否开过修复（原先 restore_wanted=True 时整段返工分支
+    # 一个都不执行，缺陷永远得不到针对性返工）；返工里是否修复则只看缺陷类型。
+    if quality.get("verdict") != "pass" and 0 < res["frames"] <= 3000:
         attempts += 1
+        rework_restore = _rework_restore_decision(quality)
         segs = state["segments"]
         bad = _bad_segments(quality, segs)
         alt_path = os.path.join(out_dir, f"result_{stamp}_retry.mp4")
@@ -1663,13 +1667,16 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                          f"{'、'.join(str(s['index']) for s in bad)} 片")
             rec = ledger.start("retry_segments", attempt=attempts,
                                reason=quality.get("reason"),
-                               segments=[s["index"] for s in bad])
+                               segments=[s["index"] for s in bad],
+                               rework_restore=rework_restore["restore"],
+                               restore_reason=rework_restore["reason"])
             try:
                 with _restore_model_for(
-                        eng, sched_args.get("restore_model") if restore_wanted else ""):
+                        eng, sched_args.get("restore_model") if rework_restore["restore"] else ""):
                     res2 = _rework_segments(target_path, bad, meta, face, swap_p, blend_p,
                                             plan, embs, progress, "局部返工",
-                                            sched_args=sched_args)
+                                            sched_args=sched_args,
+                                            restore=rework_restore["restore"])
                 ok2, note2 = _concat_segments(segs, alt_path, meta)
                 if not ok2:
                     raise RuntimeError(note2)
@@ -1686,12 +1693,24 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                 _record_shot_rework(
                     state, indexes=[s["index"] for s in bad],
                     reason=str(quality.get("reason") or "分片返工"))
+                restore_failed = int((res2 or {}).get("restore_failed") or 0)
+                if _mark_rework_restore_failure(quality, restore_failed):
+                    # 修复失败不能算“已修复”：台账降级 + 质量结论留痕，避免静默当成成功
+                    ledger.fallback(
+                        rec, f"返工修复失败 {restore_failed} 张脸",
+                        "保留换脸结果继续输出，未计为已修复")
                 ledger.ok(rec, frames=res2["frames"], verdict=quality.get("verdict"),
-                          concat=note2, segments=res2["segments"])
+                          concat=note2, segments=res2["segments"],
+                          rework_restore=bool(rework_restore["restore"]),
+                          restore_failed=restore_failed,
+                          restore_skipped=int((res2 or {}).get("restore_skipped") or 0))
                 retries.append({"action": "restore_segments", "attempt": attempts,
                                 "segments": res2["segments"],
                                 "verdict": quality.get("verdict"),
-                                "reason": quality.get("reason")})
+                                "reason": quality.get("reason"),
+                                "rework_restore": bool(rework_restore["restore"]),
+                                "restore_reason": rework_restore["reason"],
+                                "restore_failed": restore_failed})
                 part_done = True
             except Exception as exc:
                 ledger.fail(rec, str(exc))
@@ -1703,12 +1722,18 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
             state.update(segments=[], done_frames=0, samples=[], status="running")
             _save_state(state_path, state)
             rec = ledger.start("retry_restore", attempt=attempts, reason=quality.get("reason"),
-                               error_code=ledger_mod.classify_error(quality.get("reason") or "restore"))
-            retry_sched_args = dict(sched_args,
-                                    restore_strength=scheduler.retry_restore_base_strength())
-            with _restore_model_for(eng, sched_args.get("restore_model") if restore_wanted else ""):
+                               error_code=ledger_mod.classify_error(quality.get("reason") or "restore"),
+                               rework_restore=rework_restore["restore"],
+                               restore_reason=rework_restore["reason"])
+            retry_sched_args = dict(
+                sched_args,
+                restore_strength=(scheduler.retry_restore_base_strength()
+                                  if rework_restore["restore"] else 0.0))
+            with _restore_model_for(
+                    eng, sched_args.get("restore_model") if rework_restore["restore"] else ""):
                 res2 = _process_segments(target_path, out_dir, stamp + "_retry", meta, face,
-                                         swap_p, blend_p, plan, True, False, state, progress, embs,
+                                         swap_p, blend_p, plan, rework_restore["restore"], False,
+                                         state, progress, embs,
                                          sched_args=retry_sched_args)
             ok2, note2 = _concat_segments(state["segments"], alt_path, meta)
             if not ok2:
@@ -1743,6 +1768,8 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
     ledger.meta["retry_diagnosis"] = state.get("retry_diagnosis") or {}
     ledger.meta["retry_warnings"] = state.get("retry_warnings") or []
     ledger.meta["retry_gate"] = retry_gate
+    ledger.meta["rework_restore"] = rework_restore
+    quality["rework_restore"] = rework_restore
     ledger.meta["restore_summary"] = res.get("restore_summary") or state.get("restore_summary")
     rec = ledger.start("output_check")
     ok_out, out_msg = _output_check(out_path, res["frames"], meta)
@@ -1772,6 +1799,8 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                                      "micro_segments": state.get("micro_history") or [],
                                      "blocked_micro": state.get("blocked_micro") or [],
                                      "retry_diagnosis": state.get("retry_diagnosis") or {},
+                                     "rework_restore": quality.get("rework_restore") or {},
+                                     "rework_restore_failed": quality.get("rework_restore_failed") or 0,
                                      "retry_gate": retry_gate,
                                      "shots": state.get("shots") or [],
                                      "shots_stats": state.get("shots_stats") or {},
@@ -2930,6 +2959,50 @@ def _bad_segments(quality: dict, segments: list[dict]) -> list[dict]:
     return [s for s in segments if s["index"] in idx]
 
 
+REWORK_RESTORE_DEFECTS = ("sharpness",)   # R-5：只有“锐度不足”才允许在返工里启用修复
+
+
+def _rework_restore_decision(quality: dict) -> dict:
+    """R-5：返工是否执行修复，只由缺陷类型决定。
+
+    审计 R-1 实测强制 restore 占返工墙钟 37.8%（+11.0 s/帧），而 expression / flicker /
+    seam / color_step / identity / occlusion 这些缺陷修复无效。所以：
+    - 样帧里存在判不达标的 sharpness 缺陷（或整体 defect=sharpness）→ 允许修复；
+    - 其它缺陷（含多种缺陷并存但没有 sharpness）→ 返工不修复，只做换脸/融合。
+    这里只回答“要不要修复”，不决定返工是否发生（返工触发仍走 verdict + R-3 复核门禁）。
+    """
+    per_frame = quality.get("per_frame") or []
+    bad_defects = {str(p.get("defect") or "") for p in per_frame
+                   if str(p.get("verdict") or "") != "pass"}
+    defect = str(quality.get("defect") or "")
+    if "sharpness" in bad_defects:
+        return {"restore": True, "defect": defect or "sharpness",
+                "reason": "样帧缺陷含锐度不足（sharpness）"}
+    if defect in REWORK_RESTORE_DEFECTS:
+        return {"restore": True, "defect": defect,
+                "reason": f"缺陷类型={defect}"}
+    return {"restore": False, "defect": defect or "undetermined",
+            "reason": f"缺陷类型={defect or '未判定'}，修复对该类缺陷无效"}
+
+
+def _rework_restore_params(restore: bool, sched_args: dict | None = None) -> tuple[bool, float]:
+    """把“返工是否修复”换成 swap 的实参：不修复时强度必须是 0.0，避免引擎按默认强度偷跑。"""
+    sched_args = dict(sched_args or {})
+    if not restore:
+        return False, 0.0
+    strength = float(sched_args.get("restore_strength") or 0.0) or scheduler.retry_restore_base_strength()
+    return True, strength
+
+
+def _mark_rework_restore_failure(quality: dict, restore_failed: int) -> bool:
+    """R-5：返工里修复失败要留痕，不能因为“返工跑完了”就说修复成功。"""
+    n = int(restore_failed or 0)
+    if n <= 0:
+        return False
+    quality["rework_restore_failed"] = n
+    return True
+
+
 def _frame_map_bad_count(frame_map: list[dict] | None) -> int:
     """帧级质量图里判不达标的帧数（R-3 判断是否需要连续帧复核的入口条件之一）。"""
     return sum(1 for r in (frame_map or []) if str(r.get("verdict") or "") != "pass")
@@ -3023,16 +3096,24 @@ def _diagnose_retry_window(out_path: str, quality: dict, source_path: str, plan:
 def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
                      swap_p: dict, blend_p: dict, plan: Plan, embs: dict | None,
                      progress: Progress, note: str,
-                     sched_args: dict | None = None) -> dict:
-    """只重跑指定分片（带修复），成功后原子替换该分片文件；失败的旧分片不会被破坏。"""
+                     sched_args: dict | None = None,
+                     restore: bool = True) -> dict:
+    """只重跑指定分片（按缺陷决定是否带修复），成功后原子替换该分片文件。
+
+    R-5：修复不再无条件执行（原先硬编码 restore=True，审计 R-1 实测占返工墙钟 37.8%）；
+    是否修复由调用方按缺陷类型判定后通过 ``restore`` 传入。修复失败会被如实统计，
+    不视为“已修复”。
+    """
     eng = registry.engine()
     sched_args = dict(sched_args or {})
+    swap_restore, swap_restore_strength = _rework_restore_params(restore, sched_args)
     cap = cv2.VideoCapture(target_path)
     if not cap.isOpened():
         raise RuntimeError("返工时打不开目标视频")
     size = (int(meta["width"]), int(meta["height"]))
     fps = max(1.0, float(meta["fps"]))
     done, swapped = [], 0
+    restore_failed, restore_skipped = 0, 0
     try:
         for seg in segments:
             start, end = int(seg["start"]), int(seg["end"])
@@ -3053,9 +3134,8 @@ def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
                 if embs and not targets:
                     out, n = frame, 0
                 else:
-                    out, n = eng.swap(frame, face, targets, restore=True,
-                                      restore_strength=(float(sched_args.get("restore_strength") or 0.0)
-                                                        or scheduler.retry_restore_base_strength()),
+                    out, n = eng.swap(frame, face, targets, restore=swap_restore,
+                                      restore_strength=swap_restore_strength,
                                       color=bool(swap_p.get("color", True)),
                                       feather=float(swap_p.get("feather", 0.22)),
                                       only_largest=_only_largest(swap_p, plan, embs),
@@ -3065,6 +3145,10 @@ def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
                     out, _ = _outer_blend(frame, out, blend_p,
                                           illum_strength=sched_args.get("illumination_strength"),
                                           faces=faces)
+                    if swap_restore:
+                        info = getattr(eng, "last_swap_info", {}) or {}
+                        restore_failed += int(info.get("restore_failed") or 0)
+                        restore_skipped += int(info.get("restore_skipped") or 0)
                 writer.write(out)
                 got += 1
                 swapped += n
@@ -3080,7 +3164,9 @@ def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
     finally:
         cap.release()
     return {"frames": sum(int(s["end"]) - int(s["start"]) for s in segments),
-            "face_swaps": swapped, "segments": done}
+            "face_swaps": swapped, "segments": done,
+            "restore": bool(swap_restore), "restore_strength": swap_restore_strength,
+            "restore_failed": restore_failed, "restore_skipped": restore_skipped}
 
 
 def _refresh_samples(out_path: str, state: dict) -> None:
@@ -3580,6 +3666,13 @@ def _write_report(out_dir: str, stamp: str, kind: str, request: str,
                      f"（要求 ≥{RETRY_DIAG_MIN_RUN} 帧），窗口表情最大变化 "
                      f"{float(diagd.get('expr_worst') or 0):.2f}"
                      f" → {verdict_txt}；{diagd.get('note') or ''}")
+    rw = extra.get("rework_restore") or {}
+    if rw.get("restore") is not None and rw.get("defect"):
+        action = "执行修复" if rw.get("restore") else "不执行修复"
+        lines.append(f"- 返工修复决策：{action}（{rw.get('reason') or ''}）")
+    if int(extra.get("rework_restore_failed") or 0):
+        lines.append(f"- 返工修复失败：{int(extra['rework_restore_failed'])} 张脸未修复成功"
+                     "（已保留换脸结果，未计为已修复）")
     micros = extra.get("micro_segments") or []
     if micros:
         shown = "；".join(

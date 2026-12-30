@@ -1528,3 +1528,32 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: 删除 `docs/operations/P7A_REWORK_AUDIT.md`、回退 `docs/README.md` 该索引行即可；业务代码与配置零改动，无运行时影响。
 - 状态: DONE（只读审计完成；R-1…R-8 修复方案与 D-1…D-3 决策点待用户批准，未进入代码修改）
 - 执行者: Doubao / MainAgent（用户 2026-12-30 批准 P7-A 只读审计后执行）
+
+## OP-0069 · 2026-12-30 · fix · P7-A 第一阶段（R-1 / R-2 / R-3 + D-1 / D-2 / D-3）
+
+- 目标: 按用户批准边界修复"单帧异常触发 700 s 级返工"的三个成因环——R-1 先测成本结构、R-2 只让相邻帧参与表情/闪烁判定、R-3 返工前用真实连续帧复核（连续 ≥2 帧异常才放行）；D-1 把相邻性校验放在 `assistant._evaluate_samples`（不动共用 `registry.evaluate_sequence`），D-2 条件强制复核，D-3 抽样上限 12 帧并保证每个真实分片至少 1 帧。不批 R-4～R-8、不改 `track_ms`、不改快速模式/默认 boost/模型/画质参数、不 commit/push。
+- 变更:
+  - `app/ai/assistant.py`｜修改｜新增 `RETRY_DIAG_SPAN`/`RETRY_DIAG_MIN_RUN`/`SAMPLE_MIN`/`SAMPLE_MAX`；`_sample_targets`（每 2 秒一帧 ∪ 每片中心 ∪ 末帧，上限 12）；`_process_segments` 抽样改为按"真实分片长度 `min(segment_frames, _micro_span(limit))`"；`_contiguous_sample_runs`、`_adjacency_metrics`、`_rejudge_samples`、`_evaluate_samples` 改造（写 `q["adjacency"]`）；`_frame_map_bad_count`、`_read_frame_window`、`_diagnose_retry_window`；返工入口 `diagnose_window` 门禁与三处返工分支 `and not retry_gate`；`ledger.meta` 记录 `retry_diagnosis`/`retry_warnings`/`retry_gate`；`_write_report` 三处文案（相邻帧校验/闪烁观察值/返工前复核）
+  - `tests/unit/test_p7a_rework_gate.py`｜新增｜26 用例（抽样覆盖与上限、720p 300 帧/片陷阱、连续段切分、相邻性指标、重判、连续帧复核六种情形、坏帧计数）
+  - `tools/test_runner.py`｜修改｜登记 `test_p7a_rework_gate`（不登记则新增文件不会被套件发现，套件仍是 59 项）
+  - `docs/operations/P7A_REWORK_FIX_EVIDENCE.md`｜新增｜11 节证据文档（结论摘要/变更清单/R-1 成本拆分/R-2 实测/R-3 实测/D-3 与二次修复/四次真实运行对照/三次套件尝试/未修项/回滚/复核命令）
+  - `docs/README.md`｜修改｜运维索引新增本文件一行
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块 376→377、test_items 59→60、test_passed 59→60、test_cases 690→716（`verify_reports --strict-tests` 机器校验通过）
+  - `Settings/app.json`｜零改动｜未写任何键
+- 验证:
+  - R-1 成本拆分｜PASS｜`.tmp/audit/p7a_r1_split.json`：`restore=True` 15 帧 493.25 s（32.9 s/帧），其中 restore 186.26 s = 墙钟 37.8%（75 次、2.48 s/脸）；`restore=False` 327.53 s（21.8 s/帧）；Δ +165.7 s / +11.0 s 每帧（+50.6%）；检测 3.31 s（0.67%）、外层融合 0.85 s（0.17%）、编码 0.07 s（0.02%）
+  - R-2 间隔样帧不再误判｜PASS｜V1b `reports/p7a_work/v1b/pipeline_20261230_172053.json`：150 帧、10 片、11 样帧 `[7,21,37,51,67,81,97,111,127,141,149]`、`pairs=0`/`runs=11`、`verdict=pass`、`attempts=1`、`retries=[]`、reason"样帧之间不连续（11 段）"，evaluate 16.06 s
+  - R-2 真实相邻帧异常不吞｜PASS｜V3 `reports/p7a_work/v3/pipeline_20261230_165739.json`：24 帧硬切 `verdict=retry`、`expression=0.844`、`jump=[12,23]`、`pairs=23`（阈值未放宽）
+  - R-3 复核放行且真实返工｜PASS｜同 V3 台账：`diagnose_window` 9.58 s、`confirmed=true`、`window=[7,17]`、`checked=11`、`max_run=2`、`bad_frames=[11,12]`、`expr_worst=0.832`；随后 `retry_segments` 146.81 s、`segments=[3]`、`attempts=2`、`retries=[restore_segments]`；报告同步输出"返工前连续帧复核…复核成立"
+  - R-3 反向（未确认不放行）｜PASS（单测）｜`_diagnose_retry_window` 干净窗口/单帧异常/无锚点均 `confirmed=false`，返工分支被 `retry_gate` 挡住并写 warning
+  - D-3 抽样覆盖｜PASS｜V1 首跑暴露真实缺口（720p 配置 300 帧/片导致只抽 4 帧）；修为按 `min(segment_frames, _micro_span(150)=15)` 计算后，V1b 抽 11 帧覆盖 10/10 分片；单测 `test_720p_segment_trap` 钉住该陷阱
+  - 单元用例｜PASS｜`python -m unittest tests.unit.test_p7a_rework_gate`：26/26；`--only test_p7a_rework_gate`：PASS 26 用例 0.94 s
+  - `test_workbench_flow` 隔离复核｜PASS｜`--only test_workbench_flow`：PASS 31 用例 65.12 s（完整套件里的 `3221226505` 崩溃是内存/负载撞车，非本轮改动）
+  - 全量套件（三次尝试，如实记录）｜1 次 59 项 50 通过/1 失败/8 未执行（981.38 s，可用内存 1.3 GB，`test_p7a_rework_gate` 当时尚未登记）；2 次父进程在 22/60 项被系统回收（同机用户侧 2 个自建仓库 pytest 占满内存）；**3 次（定稿）60 项全 PASS、716 用例、0 失败/0 错误/0 未执行/0 超时、660.03 s**（可用内存 4.69 GB）
+  - 静态检查｜PASS｜377 文件、错误 0、警告 42
+  - 版本/契约｜PASS｜`verify_versions` 7.0.0.2 一致；`verify_tool_contracts` 48/48（1 条 `dist/` 不存在警告）
+  - 报告一致性｜PASS｜`verify_reports --strict-tests`：事实区块与 `reports/static_check.json`、`reports/test_results.json` 吻合
+  - 落位/文档影响｜PASS｜`placement_check.py --path docs/operations/P7A_REWORK_FIX_EVIDENCE.md --kind doc` → PASS；`doc_impact_check.py` 登记引用 1 处（`docs/README.md:180`）
+- 回滚: 回退 `app/ai/assistant.py` 到 OP-0068 之后的状态（新增常量与 7 个函数、`_process_segments` 抽样行、返工门禁块、`_write_report` 三处文案）；删除 `tests/unit/test_p7a_rework_gate.py` 与 `tools/test_runner.py` 中的登记项；删除 `docs/operations/P7A_REWORK_FIX_EVIDENCE.md` 并回退 `docs/README.md` 索引行、`docs/audit/FINAL_AUDIT_REPORT.md` 事实区块（377/60/60/716 → 376/59/59/690）、本 OP；`reports/p7a_work/{v1,v1b,v2,v3}` 与 `.tmp/audit/p7a_*` 可直接删除。回退后行为等价于 P7-A 之前。
+- 状态: DONE（R-1/R-2/R-3/D-1/D-2/D-3 全部落地并有真实运行证据；误返工已消除、真实连续异常可放行返工；**未修项如实登记**：`restore_wanted=True` 时永不返工（PA-3/R-5，未批）、复核放行后选片仍走"最差样帧"退化路径（R-4/R-6，未批）、返工后无 before/after 采纳门禁（R-4，未批）、`restore=false` 仍打印"修复失真"（PA-7/R-8，未批）、`track_ms` 恒为 0（P7-B，未批）；未 commit/push）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 批准 P7-A 第一阶段 R-1→R-2→R-3 后执行）

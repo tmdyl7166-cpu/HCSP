@@ -168,6 +168,19 @@ ENTRIES: list[Entry] = [
        expected="所有断言通过（16 用例）"),
     _e("test_quality_loop", "tests.unit.test_quality_loop", "unittest",
        ["unit", "ai", "pipeline"], note="质量闭环与 Agent 规则优化"),
+    _e("test_p7a_rework_gate", "tests.unit.test_p7a_rework_gate", "unittest",
+       ["unit", "pipeline"], note="P7-A 返工策略（相邻帧判定/连续帧复核门禁/抽样覆盖）",
+       objective="验证抽样覆盖每个真实分片且上限 12 帧、相邻样帧才参与表情与闪烁判定、"
+                 "间隔样帧不得触发 retry、返工前连续帧复核需连续 ≥2 帧异常、复核未复现时禁止返工",
+       inputs="纯函数调用（伪造质量字典/临时小视频窗口，无真实推理）",
+       expected="所有断言通过（26 用例）"),
+    _e("test_p7a_rework_restore", "tests.unit.test_p7a_rework_restore", "unittest",
+       ["unit", "pipeline"], note="P7-A R-5 返工修复决策（只有 sharpness 允许 restore）",
+       objective="验证返工是否执行修复只由缺陷类型决定（sharpness 才允许）、"
+                 "expression/flicker/seam/color_step 等缺陷不再被返工强制修复、"
+                 "restore 失败时不得标记为修复成功、无缺陷与遮挡跳过行为不退化",
+       inputs="桩引擎与伪造质量字典（不加载真实模型、不触发换脸推理）",
+       expected="所有断言通过（11 用例）", timeout=600, retry_timeout=True),
     _e("test_login_auth", "tests.unit.test_login_auth", "unittest",
        ["unit"], note="本地登录 TOTP + 固定激活码校验",
        objective="验证固定时间 TOTP 计算与 ±1 时段容错、错误码/空码拒绝、固定码规范化与 10 条内置码全部通过",
