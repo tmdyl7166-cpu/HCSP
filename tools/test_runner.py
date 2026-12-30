@@ -181,6 +181,12 @@ ENTRIES: list[Entry] = [
                  "restore 失败时不得标记为修复成功、无缺陷与遮挡跳过行为不退化",
        inputs="桩引擎与伪造质量字典（不加载真实模型、不触发换脸推理）",
        expected="所有断言通过（11 用例）", timeout=600, retry_timeout=True),
+    _e("test_p7a_tail_seed", "tests.unit.test_p7a_tail_seed", "unittest",
+       ["unit", "pipeline"], note="P7A-TAIL-001 复核窗口锚点锁脸（跟踪种子）",
+       objective="验证首轮锚点框作为复核跟踪种子后，窗口即使起点目标脸不是画面最大脸也能跟住同一张脸、"
+                 "复核异常来自同一张脸的连续帧；不传种子（默认 None）时行为与改动前一致",
+       inputs="桩引擎与合成帧（不加载真实模型、不触发换脸推理）",
+       expected="所有断言通过（10 用例）"),
     _e("test_login_auth", "tests.unit.test_login_auth", "unittest",
        ["unit"], note="本地登录 TOTP + 固定激活码校验",
        objective="验证固定时间 TOTP 计算与 ±1 时段容错、错误码/空码拒绝、固定码规范化与 10 条内置码全部通过",

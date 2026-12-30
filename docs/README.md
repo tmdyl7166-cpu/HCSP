@@ -178,7 +178,9 @@
 | `docs/operations/B_PHASE_FAST_MODE_REPORT.md` | B 阶段快速模式（boost=128 显式选项）接入证据（默认关/开启 128/关闭恢复 256、界面警示、跨进程持久化、1·2·5 脸真机 A/B、门禁不被绕过、全量回归） | 新增 2026-12-30（六臂真机 + 8+4 用例 + 59/59 套件） |
 | `docs/operations/P7A_REWORK_AUDIT.md` | P7-A 返工策略只读审计（抽样 3/150 帧、间隔样帧当相邻帧被判"表情突变 0.73"、缺陷与落点错配、返工硬编码 restore、无采纳门禁；附 R-1–R-8 修复方案） | 新增 2026-12-30（只读审计，业务代码零改动） |
 | `docs/operations/P7A_REWORK_FIX_EVIDENCE.md` | P7-A 返工策略修复证据（R-1 成本拆分 / R-2 相邻帧才判表情 / R-3 连续帧复核门禁 / D-3 抽样覆盖每分片，含三次套件尝试与未修项） | 新增 2026-12-30（真实 150 帧 + 硬切素材 A/B） |
-| `docs/operations/P7A_R5_RESTORE_EVIDENCE.md` | R-5 返工修复决策证据（restore 只由缺陷类型决定：sharpness 才修、其余不修；PA-3 不对称已消除；V4/V4b 真机 + 阶段耗时） | **状态 PARTIAL**：V5 正向证据与全量门禁待跑，2026-12-30 草拟 |
+| `docs/operations/P7A_R5_RESTORE_EVIDENCE.md` | R-5 返工修复决策证据（restore 只由缺陷类型决定：sharpness 才修、其余不修；PA-3 不对称已消除；V4/V4b 真机 + V5f sharpness 正向证据 + 阶段耗时 + 全量门禁记录） | 状态 **DONE**（V5f 正向证据成立 + 全量门禁 61/61 PASS / 727 用例 / 937.71 s，2026-12-31） |
+| `docs/operations/P7A_TAIL_AUDIT.md` | P7A-TAIL-001 只读审计：复核"未复现"的真实根因是**窗口重新锁脸**（`_track_face` 首帧取最大脸），片尾截断事实存在但不是成因；含五口径对照、逐帧锁脸表与候选方案 A/B/C | 状态 **审计 DONE**（修复已按方案 A 实施，见下一条），2026-12-31 |
+| `docs/operations/P7A_TAIL_FIX_EVIDENCE.md` | P7A-TAIL-001 修复证据（方案 A 锚点锁脸）：`evaluate_sequence` 可选 `track_box` + `focus_boxes`，复核沿用首轮锚点目标脸；含 10 条单测、V4/V3/V1b 三组真机复核与遗留项 | 状态 **修复 DONE**（V4/V3 `confirmed=true, bad=[22,23]`，V1b 保持 `false`），2026-12-31 |
 | `operations/P2_MODNET_EVIDENCE.md` | P2 MODNet 分割接入证据 | 已有 |
 | `operations/P3_REALESRGAN_NAFNET_EVIDENCE.md` | P3 超分/降噪接入证据 | 已有 |
 | 操作记录各 Phase/Phase 记录 | 阶段修复与回归记录 | 历史，保留 |

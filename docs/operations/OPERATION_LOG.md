@@ -1557,3 +1557,53 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: 回退 `app/ai/assistant.py` 到 OP-0068 之后的状态（新增常量与 7 个函数、`_process_segments` 抽样行、返工门禁块、`_write_report` 三处文案）；删除 `tests/unit/test_p7a_rework_gate.py` 与 `tools/test_runner.py` 中的登记项；删除 `docs/operations/P7A_REWORK_FIX_EVIDENCE.md` 并回退 `docs/README.md` 索引行、`docs/audit/FINAL_AUDIT_REPORT.md` 事实区块（377/60/60/716 → 376/59/59/690）、本 OP；`reports/p7a_work/{v1,v1b,v2,v3}` 与 `.tmp/audit/p7a_*` 可直接删除。回退后行为等价于 P7-A 之前。
 - 状态: DONE（R-1/R-2/R-3/D-1/D-2/D-3 全部落地并有真实运行证据；误返工已消除、真实连续异常可放行返工；**未修项如实登记**：`restore_wanted=True` 时永不返工（PA-3/R-5，未批）、复核放行后选片仍走"最差样帧"退化路径（R-4/R-6，未批）、返工后无 before/after 采纳门禁（R-4，未批）、`restore=false` 仍打印"修复失真"（PA-7/R-8，未批）、`track_ms` 恒为 0（P7-B，未批）；未 commit/push）
 - 执行者: Doubao / MainAgent（用户 2026-12-30 批准 P7-A 第一阶段 R-1→R-2→R-3 后执行）
+
+## OP-0070 · 2026-12-31 · fix · P7-A R-5（返工是否执行修复只由缺陷类型决定）
+
+- 目标: 按用户批准边界修复 PA-3 的逻辑不对称——“首轮开了 restore 就永不返工”，并让“返工是否执行 restore”只由缺陷类型决定：只有 `sharpness` 允许修复，`expression`/`flicker`/`seam`/`color_step`/`identity`/`occlusion` 一律不修但仍允许返工；修复失败不得记成已修复。不改质量阈值、抽样规则、诊断窗口（R-3 的片尾窗口问题只登记 `P7A-TAIL-001`）、选片策略、返工后采纳门禁与回退（R-4/R-6 未批）；不改 `track_ms`（P7-B 未批）；不改快速模式/默认 boost/模型/画质参数；不 commit/push。
+- 变更:
+  - `app/ai/assistant.py`｜修改｜新增 `REWORK_RESTORE_DEFECTS=("sharpness",)`；`_rework_restore_decision`（先看 per_frame 中判不达标帧的缺陷、再看顶层 defect）、`_rework_restore_params`（不修→强度 0.0，修→sched 强度或 `retry_restore_base_strength()`=0.55）、`_mark_rework_restore_failure`；返工总入口条件去掉 `and not restore_wanted`（R-3 复核门禁与帧数上限保留）；`retry_segments` 与 `retry_restore` 两分支按决策传 `restore`/`restore_strength` 并写 `rework_restore`/`restore_reason`/`restore_failed`；`_rework_segments(..., restore=...)` 内部改用 `_rework_restore_params` 并逐帧累计 `restore_failed`/`restore_skipped`；`_write_report` 新增“返工修复决策”“返工修复失败”两行
+  - `tests/unit/test_p7a_rework_restore.py`｜新增｜11 用例（六类缺陷决策矩阵、pass 帧不触发、未判定不修、零强度/基准强度、失败留痕、桩引擎实跑 `_rework_segments` 断言 swap 实参）
+  - `tools/test_runner.py`｜修改｜登记 `test_p7a_rework_restore`（`["unit","pipeline"]`、`timeout=600`、`retry_timeout=True`），套件 60 项 → 61 项
+  - `docs/operations/P7A_R5_RESTORE_EVIDENCE.md`｜新增｜13 节证据文档（边界/变更/单测矩阵/真机八次运行总览/V4/V4b/阶段耗时/V5 两条素材死路/V5f 正向证据/未证明两事/后续问题登记/证据索引/全量门禁记录）
+  - `docs/README.md`｜修改｜本文件索引行状态改 DONE
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块 377→378、test_items 60→61、test_passed 60→61、test_cases 716→727，并补 R-5 实测口径段落（`verify_reports --strict-tests` 机器校验通过）
+  - `Settings/app.json`｜零改动｜未写任何键
+- 验证:
+  - 单测决策矩阵｜PASS｜`python -m unittest tests.unit.test_p7a_rework_restore -v`：11/11、49.246 s；套件内 PASS 3.25 s
+  - PA-3 不对称已消除｜PASS｜V4 `reports/p7a_work/v4/pipeline_20261230_194414.json`：首轮 restore 默认开仍 `attempts=2` 并产生 `diagnose_window` 阶段（旧代码同条件 V2 `attempts=1`、1022.18 s 根本进不到返工分支）；`meta.rework_restore={restore:false,defect:"expression"}`；该次被 R-3 复核拦下（`anchor=23`→窗口 18–28 被片尾截成 6 帧、`max_run=0`），未返工
+  - expression 不修仍返工｜PASS｜V4b `reports/p7a_work/v4b/pipeline_20261230_195733.json`：`retry_segments` 108.23 s、`segments=[3]`、`rework_restore=false`、`restore_reason="缺陷类型=expression，修复对该类缺陷无效"`、`restore_failed=0`、`attempts=2`；对照 V3（旧代码返工带 restore）146.81 s → −26.3%（36.70→27.06 s/帧）
+  - sharpness 触发修复（正向）｜PASS｜V5f `reports/p7a_work/v5f/pipeline_20261230_230034.json`：素材 1286×1286/15 帧/单脸（`r5_bigface3x.mp4`，预检 `face_sharpness=7.7 → retry/sharpness`）；15/15 帧 `retry/sharpness`（11.4–14.2 < 25）；`attempts=2`，返工走 `retry_micro` 两轮（390.48 s + 480.33 s，micro_segments 1–10 / 11–15，`actions=["restore"]`）；包裹 `retry_restore_base_strength` 计数 **45 次全为 0.55**（首轮 selective 15 + 两轮微片各 15）；逐帧锐度 12.61 → **17.68**，15/15 帧提升，但仍 < 25 阈值 → 最终仍 `retry`（属 R-4/R-6）；`rework_restore_failed=null`；报告打印“返工修复决策：执行修复（样帧缺陷含锐度不足（sharpness））”；总耗时 1660.85 s、峰值内存 3860 MB
+  - 素材迭代两条死路保留｜如实记录｜整帧 σ=3 模糊（v5b，首轮输出 110.2 → pass）、2× 脸区放大（v5d/v5e，首轮 33.01 → pass，仅由序列级 expression 触发且 `rework_restore=false`，`p7a_r5_v5e_decision.json` 证明决策输入全 pass 属正确行为）；均不覆盖、不重跑
+  - 修复失败不误报成功｜单测 PASS（桩引擎 `restore_failed=8` → `rework_restore_failed=8`）；真实失败证据 **NOT RUN**（用户明确禁止人为破坏模型）
+  - 阶段耗时取证｜PASS｜`.tmp/audit/p7a_r5_stages.py` → `p7a_r5_stages.json`（v3/v4/v4b/v5b/v5d/v5e/v5f）；V5f：prepare 10.17 / first_pass 770.50 / evaluate 7.21 / rework 870.81（占比 52.4%）/ writeout 0.44 / 总 1660.85 s
+  - 全量 unit 套件（定稿轮）｜PASS｜`python -m tools.test_runner --suite unit`：**61 项全 PASS / 0 失败 / 0 错误 / 0 未执行 / 0 超时，727 用例，937.71 s**（`reports/test_results.json` generated 2026-12-31 02:28:26，日志 `.tmp/audit/gate8.out`，起跑可用内存 3625 MB）；**7 项内存门禁全部真实执行**（report 139.79 s、quality、ai 33.23 s、audio 188.29 s、model_hotswap 75.25 s、degradation 15.97 s、session_lifecycle 167.87 s 均 PASS）
+  - 失败尝试如实作废｜不作结论｜6 次未完成轮次（内存 SKIP 54/61、掉线中断 30/61 与 56/61、内存跌到 1505 MB 主动终止 46/61、掉线 43/61、`^C` 中断 28/61、计划任务环境导致 `test_modnet_backend` 0 用例误 FAIL 的整轮）均不拼数据、不替代定稿轮
+  - 静态检查｜PASS｜378 文件、错误 0、警告 42
+  - 版本/契约｜PASS｜`verify_versions` 7.0.0.2 一致；`verify_tool_contracts` 48/48（1 条 `dist/` 不存在警告）
+  - 报告一致性｜PASS｜`verify_reports --strict-tests`：事实区块与 `reports/static_check.json`、`reports/test_results.json` 吻合
+- 回滚: 回退 `app/ai/assistant.py` 的 R-5 改动（`REWORK_RESTORE_DEFECTS` 与三个 helper、返工入口 `not restore_wanted` 条件、两分支 restore 传参、`_rework_segments` 新增形参、报告两行）；删除 `tests/unit/test_p7a_rework_restore.py`、`docs/operations/P7A_R5_RESTORE_EVIDENCE.md`，回退 `tools/test_runner.py` 登记项、`docs/README.md` 索引行、`docs/audit/FINAL_AUDIT_REPORT.md` 事实区块（378/61/61/727 → 377/60/60/716）与本 OP。回退后行为等价于 OP-0069 结束状态。
+- 状态: DONE（V5f 正向证据成立 + 文档事实一致 + 全量门禁 61/61 PASS；**未证明/未修项如实登记**：真实修复失败链路 NOT RUN（禁破坏模型）、返工后无 before/after 采纳门禁（R-4/R-6 未批）、`P7A-TAIL-001` 片尾复核窗口截断（未改 R-3）、`P7A-RESTORE-STATS-001` 微片修复不进 `restore_summary`、`P7A-RESTORE-STRENGTH-001` 两条返工路径强度口径不同、`track_ms` 恒 0（P7-B 未批）；未 commit/push）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 批准 R-5 边界、2026-12-31 批准设备恢复后按 V5→阶段耗时→文档登记→全量门禁执行）
+
+## OP-0071 · 2026-12-31 · audit · P7A-TAIL-001 只读审计（复核"未复现"的真实根因）
+
+- 目标: 只读查清 `P7A-TAIL-001`（返工前连续帧复核被片尾截断）是否就是 V4 判"未复现"的成因，并给出候选修复方案。**不改任何业务代码、配置、阈值；不改 R-3 行为；不 commit/push**；修复方案等用户批准。
+- 变更:
+  - `docs/operations/P7A_TAIL_AUDIT.md`｜新增｜8 节审计文档（取证边界/现场事实/五口径对照/锁脸机制/影响面/候选方案 A–D/与登记描述的差异/证据索引）
+  - `docs/README.md`｜修改｜运维索引新增本文件一行
+  - `.tmp/audit/p7a_tail_probe.py`、`p7a_tail_probe2.py`、`p7a_tail_probe3.py` 及同名 `.json`｜新增｜只读探针（复用真实 `registry`，无 Mock）
+  - `app/ai/assistant.py`、`app/engines/registry.py`、`Settings/app.json`｜**零改动**｜只读
+- 验证:
+  - 首轮现场复读｜PASS｜`reports/p7a_work/v4/report_20261230_194414.json`：`sample_frames=0..23`（24 帧全抽、`pairs=23`）、`per_frame[23].expression_change=0.850`、`expression_worst_frame=23`、序列 `defect=expression`
+  - 复核现场复读｜PASS｜`meta.retry_diagnosis={anchor:23,start:18,end:28,checked:6,max_run:0,bad_frames:[],expr_worst:0.414,verdict:"pass"}`；24 帧视频下窗口只剩 18..23 共 6 帧
+  - 整段复评｜PASS（异常真实存在）｜成片 24 帧重评：`expr_worst=0.833`、bad runs `[[11,12],[22,23]]`、`max_run=2`
+  - 窗口 18..23（现状）｜实测｜`checked=6`、`expr_worst=0.414`、无 bad run → 未复现
+  - 窗口 13..23（补满 11 帧）｜实测｜与 18..23 **逐帧同值**（0.414、无 run）⇒ **截断不是本次成因**
+  - 双帧口径（只喂 22/23）｜实测｜`expr_worst=0.045` → 失真更极端
+  - 锁脸机制｜PASS（根因）｜`p7a_tail_probe3.json` 逐帧：整段从 f0 锁 x≈164 左脸、硬切后跟到 x≈205 并在 f23 得 0.833；窗口从 f18 起锁 **x≈594 右脸**（另一个人），f20=0.414、f23=0.050；`identity` 因 5 脸同源换脸全在 0.747–0.797，无区分度
+  - 反证（换对脸即成立）｜PASS｜同一窗口 18..23 用整段序列的锁脸结果复算 R-3 规则：`bad=[22,23]`、`max_run=2` → `confirmed=True`
+  - 落位｜PASS｜`placement_check.py --path docs/operations/P7A_TAIL_AUDIT.md --kind doc` → PASS
+- 回滚: 删除 `docs/operations/P7A_TAIL_AUDIT.md`、回退 `docs/README.md` 该索引行与本 OP；`.tmp/audit/p7a_tail_probe*` 可直接删除。业务代码与配置零改动，无运行时影响。
+- 状态: DONE（只读审计完成；**结论修正登记**：`P7A-TAIL-001` 应改为"复核窗口重新锁脸导致未复现，片尾截断为叠加风险"；修复方案 A/B/C/D 未授权、未实施，V4 现场保持"不返工"原状）
+- 执行者: Doubao / MainAgent（用户 2026-12-31 指示"开始"按只读审计→方案→拍板顺序推进）

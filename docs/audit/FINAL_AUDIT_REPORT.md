@@ -14,15 +14,15 @@
 ## 0. 报告事实（机器校验，禁止手抄）
 
 <!-- REPORT_FACTS_BEGIN -->
-- static_check_files: 377
+- static_check_files: 378
 - static_check_errors: 0
 - static_check_warnings: 42
-- test_items: 60
-- test_passed: 60
+- test_items: 61
+- test_passed: 61
 - test_failed: 0
 - test_error: 0
 - test_not_run: 0
-- test_cases: 716
+- test_cases: 727
 <!-- REPORT_FACTS_END -->
 
 > 以上数字由 `python -m tools.verify_reports` 与 `reports/static_check.json`、
@@ -43,6 +43,13 @@
 > 完整套件复跑为 **59 项全 PASS / 690 用例 / 0 失败 / 0 错误 / 0 未执行（1006.22 s，无内存门禁 SKIP）**，
 > 事实区块以上述数字为准。同一轮另执行 `verify_versions`（7.0.0.2 一致）与
 > `verify_tool_contracts`（48/48，1 条 `dist` 缺失警告）。
+>
+> **P7-A R-5（2026-12-31，返工修复决策）实测口径**：新增 `tests/unit/test_p7a_rework_restore.py`(11 用例)
+> 并登记进 `tools/test_runner.py` 的 ENTRIES 后，静态检查文件数 377 → **378**（错误 0、警告仍 42）；
+> 完整套件为 **61 项全 PASS / 727 用例 / 0 失败 / 0 错误 / 0 未执行（937.71 s，7 项内存门禁全部真实执行）**，
+> 事实区块以这次完整运行为准。此前在可用内存 <2500 MB 时的一轮曾出现 7 项 `selftest_*` 按内存门禁 SKIP
+> （54 PASS / 7 未执行 / 675 用例），以及三次因设备掉线或可用内存跌到 1.5 GB 而中断的尝试，
+> 均已作废、不作结论；**未用历史结果或中断轮次的拼凑替代本次完整运行**。
 
 ## 1. 第一阶段：v6.3.0 复核结论
 

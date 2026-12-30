@@ -1,9 +1,8 @@
 # P7-A / R-5 返工修复决策证据（restore 只由缺陷类型决定）
 
-> 状态：**PARTIAL / NOT READY**（2026-12-30，全量门禁执行中）
-> 已完成：代码接入 + 单测 11/11 PASS + V4/V4b 真实链路证据 + **V5f 正向证据（sharpness → 返工执行修复）** + 阶段耗时取证。
-> **待完成**：全量门禁（unit / static_check / verify_versions / verify_tool_contracts / verify_reports --strict-tests）
-> 结果回填。门禁通过后本文件状态才改为 DONE。
+> 状态：**DONE**（2026-12-31，V5 正向证据成立 + 全量门禁 61/61 PASS）
+> 已完成：代码接入 + 单测 11/11 PASS + V4/V4b 真实链路证据 + **V5f 正向证据（sharpness → 返工执行修复）** + 阶段耗时取证
+> + **全量门禁真实执行（见 §13）**。
 > 关联：`docs/operations/P7A_REWORK_AUDIT.md`（OP-0068 只读审计）、
 > `docs/operations/P7A_REWORK_FIX_EVIDENCE.md`（OP-0069 R-1/R-2/R-3）。
 
@@ -221,3 +220,35 @@ v5f 返工两轮：`retry_micro` 第 1 次 390.48 s、第 2 次 480.33 s（各 1
 | `reports/p7a_work/v5d/`、`v5e/` | 2× 大脸素材与 expression 返工结果（死路 2） |
 | `reports/p7a_work/v5f/` | **3× 大脸素材、首轮与返工成片、report、pipeline（R-5 正向证据）** |
 | `tests/unit/test_p7a_rework_restore.py` | R-5 单测（11 用例，已登记 ENTRIES） |
+
+## 13. 全量门禁执行记录（2026-12-31，真实单次运行）
+
+| 门禁 | 命令 | 结果 |
+|---|---|---|
+| unit 套件 | `python -m tools.test_runner --suite unit` | **61 项全 PASS / 0 失败 / 0 错误 / 0 未执行 / 0 超时，727 用例，937.71 s**（`reports/test_results.json` generated 2026-12-31 02:28:26） |
+| 静态检查 | `python -m tools.static_check` | **378 文件 / 0 错误 / 42 警告** |
+| 版本一致性 | `python -m tools.quality_gates.verify_versions` | PASS（7.0.0.2 一致） |
+| 工具契约 | `python -m tools.quality_gates.verify_tool_contracts` | PASS 48/48，1 条警告（`dist/` 不存在，跳过权重混入检查） |
+| 报告一致性 | `python -m tools.quality_gates.verify_reports --strict-tests` | PASS（事实区块与 `reports/static_check.json`、`reports/test_results.json` 吻合） |
+
+**7 项内存门禁真实执行（不是 SKIP）**：`selftest_report`（15 用例 / 139.79 s）、`selftest_quality`、
+`selftest_ai`（33.23 s）、`selftest_audio`（14 用例 / 188.29 s）、`selftest_model_hotswap`（75.25 s）、
+`selftest_degradation`（12 用例 / 15.97 s）、`selftest_session_lifecycle`（6 用例 / 167.87 s）——全部 PASS。
+判定口径：`tools/test_runner.py` 的 `MEMORY_MIN_MB=2500`，由 `resources.available_mb()`（`ullAvailPhys`）在每个
+`requires=("memory",)` 条目开始时判定一次；本轮起跑可用内存 3625 MB（`.tmp/audit/gate8_mem.txt`），运行中在
+1.4–3.7 GB 间波动，上述 7 项判定时均 ≥2500 MB，因此未触发 SKIP。
+
+**此前失败尝试如实保留（全部作废，不作结论）**
+| 轮次 | 日志 | 结果 |
+|---|---|---|
+| 1 | `.tmp/audit/p7a_r5_unit_gate.log` | 30/61 时设备掉线，进程被杀 |
+| 2 | `.tmp/audit/p7a_r5_unit_gate2.log` | 61 项跑完但 **54 PASS / 7 未执行**（可用内存 <2500 MB，7 项内存门禁 SKIP） |
+| 3 | `.tmp/audit/p7a_r5_unit_gate3.log` | 1–56 项全 PASS（含前一轮 SKIP 的 3 项）后设备掉线，剩 5 项未跑 |
+| 4 | `.tmp/audit/gate4.out` | 46/61 时可用内存跌到 1505 MB，主动终止（后续内存门禁必 SKIP） |
+| 5 | `.tmp/audit/gate5.out` | 43/61 时设备掉线中断 |
+| — | `.tmp/audit/gate6.out` / `.err` | 28/61 时进程收到 `^C` 中断 |
+| — | `.tmp/audit/gate7.out` | 用计划任务起进程，环境与原会话不同导致 `test_modnet_backend` 报 0 用例 FAIL（单独与会话内复跑均 12 用例 PASS），该轮作废 |
+| **定稿** | **`.tmp/audit/gate8.out`** | **61/61 PASS / 727 用例 / 937.71 s，7 项内存门禁全部真实执行** |
+
+> 口径纪律：定稿轮由 `Start-Process -WindowStyle Hidden` 起独立进程（PID 4452，独立控制台，避免 `^C` 广播），
+> 起跑可用内存写在 `.tmp/audit/gate8_mem.txt`；掉线、`^C`、内存不足而中断的轮次一律不拼数据、不当作通过。

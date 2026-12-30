@@ -889,7 +889,8 @@ def _track_face(faces: list, prev_box):
 
 
 def evaluate_sequence(frames: Iterable[np.ndarray], source_path: str, source_box=None,
-                      threshold: float = 0.45, model_version: str | None = None) -> dict:
+                      threshold: float = 0.45, model_version: str | None = None,
+                      track_box=None) -> dict:
     """视频时序质评：逐帧评估 + 身份稳定性/闪烁指标。
 
     ``frames`` 既可以是列表也可以是生成器：坏分片动辄几百帧 1080p（≈1.8GB），
@@ -898,6 +899,10 @@ def evaluate_sequence(frames: Iterable[np.ndarray], source_path: str, source_box
     - identity_min 用最差帧把关，避免“抽到最好的一帧就宣布通过”；
     - identity_std 反映身份在帧间的漂移；
     - flicker 是相邻帧人脸区域的平均灰度差（0~255），越大越像“闪”。
+
+    P7A-TAIL-001：``track_box`` 是**可选**跟踪种子（默认 None，行为与既往完全一致）。
+    复核"从视频中段截一段"重新评估时，若不传种子，``_track_face`` 会用本段第一帧
+    里面积最大的脸起步，可能锁到另一个人；传首轮锚点帧的 ``focus_box`` 就能跟住同一张脸。
     """
     _use_version("arcface", model_version)
     import cv2
@@ -910,9 +915,10 @@ def evaluate_sequence(frames: Iterable[np.ndarray], source_path: str, source_box
     ref = _source_ref(e, src_face) if src_face is not None else None
     per = []
     crops = []
+    focus_boxes: list = []
     prev_expr = None
     expr_changes = []
-    track_box = None
+    track_box = list(track_box)[:4] if track_box is not None else None
     for f in chain((first,), stream):
         faces = e.detect(f)
         focus = _track_face(faces, track_box)
@@ -931,6 +937,7 @@ def evaluate_sequence(frames: Iterable[np.ndarray], source_path: str, source_box
         q["expression_parts"] = cmp["parts"] if prev_expr is not None else {}
         prev_expr = expr
         per.append(q)
+        focus_boxes.append([float(v) for v in (q.get("focus_box") or [])] or None)
         if focus is not None:
             track_box = list(q.get("focus_box") or focus.box)
             x, y, w, h = [int(round(v)) for v in track_box]
@@ -1014,6 +1021,7 @@ def evaluate_sequence(frames: Iterable[np.ndarray], source_path: str, source_box
             "sharpness": round(float(np.mean(sharp)), 1),
             "flicker": round(flicker, 2), "frames_checked": len(per),
             "per_frame": per_frame, "worst_index": int(np.argmin(ids)),
+            "focus_boxes": focus_boxes,
             "seam_index": max(p.get("seam_index", 0.0) for p in per),
             "occlusion_ratio": round(max(occ_ratios), 3),
             "occlusion_types": occ_types, "occlusion_frames": occ_bad,

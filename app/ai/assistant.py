@@ -3031,6 +3031,30 @@ def _read_frame_window(path: str, start: int, end: int) -> list:
     return frames
 
 
+def _anchor_focus_box(quality: dict) -> list | None:
+    """P7A-TAIL-001：首轮评估里"锚点帧锁定的那张脸"的框，作为复核的跟踪种子。
+
+    必须取首轮 ``evaluate_sequence`` 返回的 ``focus_boxes``（按样帧顺序），
+    而不是复核窗口重新检测出来的最大脸——两者可能是不同的人（V4 实测：
+    首轮锁 x≈205 的左脸、窗口从 f18 起锁到 x≈594 的右脸）。
+    """
+    boxes = quality.get("focus_boxes") or []
+    frames = quality.get("sample_frames") or []
+    anchor = quality.get("expression_worst_frame")
+    if anchor is None:
+        anchor = quality.get("worst_frame")
+    try:
+        idx = frames.index(int(anchor))
+    except (TypeError, ValueError):
+        return None
+    if 0 <= idx < len(boxes) and boxes[idx]:
+        try:
+            return [float(v) for v in list(boxes[idx])[:4]]
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
 def _diagnose_retry_window(out_path: str, quality: dict, source_path: str, plan: Plan,
                           span: int = RETRY_DIAG_SPAN) -> dict:
     """R-3：样帧判不达标时，用真实连续帧复核是否真有异常。
@@ -3038,10 +3062,14 @@ def _diagnose_retry_window(out_path: str, quality: dict, source_path: str, plan:
     复核窗口内帧号连续（gap==1），registry 的"相邻帧语义"在这里才成立；
     只有连续 ≥2 帧不合格（或表情变化 ≥0.55）才认定复核成立并放行返工，
     否则只登记 warning、不做整片重跑（P7 实测一次误判返工 700.68 s）。
+
+    P7A-TAIL-001：复核必须沿用首轮锚点锁定的那张脸（``anchor_focus_box`` 作跟踪种子），
+    否则窗口会从"本段第一帧里最大的脸"重新起步，可能换人（V4：0.833 → 0.414 假性未复现）。
     """
     doc = {"span": int(span), "confirmed": False, "anchor": None, "start": None, "end": None,
            "checked": 0, "max_run": 0, "bad_frames": [], "bad_runs": [],
-           "expr_worst": 0.0, "flicker": None, "verdict": "", "reason": "", "note": ""}
+           "expr_worst": 0.0, "flicker": None, "verdict": "", "reason": "", "note": "",
+           "track_seed": None, "focus_boxes": []}
     anchor = quality.get("expression_worst_frame")
     if anchor is None:
         anchor = quality.get("worst_frame")
@@ -3058,7 +3086,8 @@ def _diagnose_retry_window(out_path: str, quality: dict, source_path: str, plan:
     if len(frames) < 2:
         doc["note"] = "复核窗口读不出连续帧，未做判定"
         return doc
-    r = registry.evaluate_sequence(frames, source_path, None, plan.threshold)
+    seed = _anchor_focus_box(quality)
+    r = registry.evaluate_sequence(frames, source_path, None, plan.threshold, track_box=seed)
     per = r.get("per_frame") or []
     bad: list[int] = []
     for i, p in enumerate(per):
@@ -3082,7 +3111,10 @@ def _diagnose_retry_window(out_path: str, quality: dict, source_path: str, plan:
                 "max_run": max((b - a + 1 for a, b in runs), default=0),
                 "expr_worst": round(float(r.get("expression_worst_change") or 0.0), 3),
                 "flicker": r.get("flicker"), "verdict": r.get("verdict"),
-                "reason": r.get("reason")})
+                "reason": r.get("reason"),
+                "track_seed": ([round(float(v), 1) for v in seed] if seed else None),
+                "focus_boxes": [([round(float(v), 1) for v in b] if b else None)
+                                for b in (r.get("focus_boxes") or [])]})
     doc["confirmed"] = int(doc["max_run"]) >= RETRY_DIAG_MIN_RUN
     if doc["confirmed"]:
         doc["note"] = (f"窗口第 {start + 1}–{end + 1} 帧连续 {doc['max_run']} 帧异常，"
@@ -3435,6 +3467,7 @@ def _evaluate_samples(state: dict, source_path: str, plan: Plan) -> dict:
         q["expression_worst_frame"] = sf[i] if 0 <= i < len(sf) else None
     else:
         q["expression_worst_frame"] = None
+    q["anchor_focus_box"] = _anchor_focus_box(q)      # P7A-TAIL-001：复核跟踪种子
     for i, p in enumerate(q.get("per_frame") or []):
         if i < len(sf):
             p["frame"] = sf[i]
