@@ -1378,3 +1378,22 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: `git checkout -- app/core/tools/adapters/three_ddfa.py app/core/tools/tool_health_check.py app/ai/assistant.py app/core/scheduler.py tools/test_runner.py`；删除 `tests/tools/test_three_ddfa_backend.py`、`tools/verification/p6_3ddfa_check.py`；卸载资产可删 `%LOCALAPPDATA%\HCSP\Tools\3ddfa\` 并把 `Manifests\tools_state.json` 的 `three_ddfa` 置为卸载态；无三维姿态时调度自动回到 2D 口径（与 P6 之前逐条一致）。
 - 状态: DONE（真实权重可用、CPU 推理成功、真实调度链路接入、四类回退成立、双进程真实换脸逐像素一致；本轮 7 项 selftest_* 因内存门禁 SKIP，非省略验证）
 - 执行者: Doubao / MainAgent（用户 2026-12-30 授权 P6 后执行）
+
+## OP-0062 · 2026-12-30 · verify · P0–P6 全量回归基线复跑（内存门禁 SKIP 清零）
+
+- 目标: 在可用内存 ≥2500 MB 的环境下重跑 `--suite unit` 全量套件，确认 P0–P6 十项工具接入后仍保持此前基线（58/58 项 · 667 用例），并记录所有 SKIP/失败/错误，不允许用历史结果替代。
+- 变更:
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块同步为 374/0/42/59/59/0/0/0/690，并把 P6 实测口径改写为“受限内存一轮 + 清理撞车后完整一轮”的两次记录，写明 perf 用例撞车根因
+  - `docs/operations/OPERATION_LOG.md`｜修改｜本记录
+  - 业务代码零改动；`Settings/app.json` 未改动
+- 验证:
+  - 环境准备：关闭 Edge（2091 MB）、Chrome（637 MB）、GitHub Desktop（428 MB）、kilo（464 MB）并经用户确认；清理 `TaskStop` 未杀干净的残留套件进程（18392/7304/15652/7972，其中 `selftest_quality` 子进程驻留 1469 MB），可用内存 749 → 4153 MB
+  - `python -m tools.test_runner --suite unit`｜PASS｜**59 项 / 通过 59 / 失败 0 / 错误 0 / 未执行 0（超时 0）/ 690 用例 / 1573.06 s**（日志 `.tmp\p64_unit.log`）；对照上一轮内存受限结果为 52 通过 + 6 未执行 + 1 失败（638 用例）
+  - `python -m tools.quality_gates.verify_versions`｜PASS｜7.0.0.2 一致
+  - `python -m tools.quality_gates.static_check`｜PASS｜374 文件 · 错误 0 · 警告 42
+  - `python -m tools.quality_gates.verify_tool_contracts`｜PASS｜48/48 · 警告 1（dist 不存在，跳过权重混入检查）
+  - `python -m tools.quality_gates.verify_reports --strict-tests`｜PASS｜事实区块与 374/59/59/0/690 吻合
+  - 撞车用例复核｜PASS｜`selftest_performance_monitor` 单独 8/8（11.67 s）、双核满载 8/8、内存压至 1 GB + 单核满载 8/8、套件内 8 用例 4.88 s PASS
+- 回滚: 仅文档改动，`git checkout -- docs/audit/FINAL_AUDIT_REPORT.md docs/operations/OPERATION_LOG.md` 即可；不涉及代码与运行数据。
+- 状态: DONE（完整基线 59/59 · 690 用例，0 SKIP、0 失败、0 错误；perf 单次 FAIL 判定为并行套件撞车，非代码缺陷）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 批准“先复跑完整回归基线”后执行）

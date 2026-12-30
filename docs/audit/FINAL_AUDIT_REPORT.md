@@ -18,11 +18,11 @@
 - static_check_errors: 0
 - static_check_warnings: 42
 - test_items: 59
-- test_passed: 52
+- test_passed: 59
 - test_failed: 0
 - test_error: 0
-- test_not_run: 7
-- test_cases: 638
+- test_not_run: 0
+- test_cases: 690
 <!-- REPORT_FACTS_END -->
 
 > 以上数字由 `python -m tools.verify_reports` 与 `reports/static_check.json`、
@@ -31,12 +31,12 @@
 > 测试数量受运行环境影响，CI 只校验静态检查事实；交付前本机执行
 > `python -m tools.verify_reports --strict-tests`。
 >
-> **P6（2026-12-30）实测口径**：本机可用物理内存 1.5 GB（Doubao/Edge/Chrome/VS Code 占用约 3 GB），
-> 7 个 `selftest_*` 真实推理模块按内存门禁（< 2500 MB）**主动 SKIP**：`selftest_quality`、
-> `selftest_ai`、`selftest_audio`、`selftest_model_hotswap`、`selftest_degradation`、
-> `selftest_session_lifecycle`（及同一门禁下的同类模块）。这 7 项在 P5 基线（内存充足时）为
-> **58/58 PASS · 667 用例**；P6 自身模块 `test_three_ddfa_backend`（23 用例，含真实权重推理）
-> 在本轮 **PASS**。SKIP 是环境限制，不是省略验证，需要完整基线时请在内存 ≥2.5 GB 的时段复跑。
+> **P6（2026-12-30）实测口径**：先在内存受限（可用 1.5 GB）时跑过一轮，7 个 `selftest_*` 按内存门禁
+> （< 2500 MB）主动 SKIP；清理掉并行残留的第二个套件进程、并在可用内存 4.1 GB 时**重跑一次完整套件**，
+> 结果为 **59 项全 PASS / 690 用例 / 0 失败 / 0 错误 / 0 未执行（1573.06 s）**，事实区块以这次完整基线为准。
+> 期间出现过一次 `selftest_performance_monitor` FAIL，根因是同一台机器上并行跑了两个完整套件
+> （撞车进程 18392/7304/15652，其中 `selftest_quality` 子进程驻留 1.5 GB）；清掉后该用例单独 8/8 PASS、
+> 在完整套件中也 PASS（4.88 s），属环境撞车而非代码缺陷。
 
 ## 1. 第一阶段：v6.3.0 复核结论
 
