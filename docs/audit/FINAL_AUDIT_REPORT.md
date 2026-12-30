@@ -14,7 +14,7 @@
 ## 0. 报告事实（机器校验，禁止手抄）
 
 <!-- REPORT_FACTS_BEGIN -->
-- static_check_files: 374
+- static_check_files: 376
 - static_check_errors: 0
 - static_check_warnings: 42
 - test_items: 59
@@ -37,6 +37,12 @@
 > 期间出现过一次 `selftest_performance_monitor` FAIL，根因是同一台机器上并行跑了两个完整套件
 > （撞车进程 18392/7304/15652，其中 `selftest_quality` 子进程驻留 1.5 GB）；清掉后该用例单独 8/8 PASS、
 > 在完整套件中也 PASS（4.88 s），属环境撞车而非代码缺陷。
+>
+> **B 阶段（2026-12-30，快速模式）实测口径**：新增 `tests/unit/test_fast_mode_boost.py`(8 用例)、
+> `tests/gui/test_fast_mode_ui.py`(4 用例) 后，静态检查文件数 374 → **376**（错误 0、警告仍 42）；
+> 完整套件复跑为 **59 项全 PASS / 690 用例 / 0 失败 / 0 错误 / 0 未执行（1006.22 s，无内存门禁 SKIP）**，
+> 事实区块以上述数字为准。同一轮另执行 `verify_versions`（7.0.0.2 一致）与
+> `verify_tool_contracts`（48/48，1 条 `dist` 缺失警告）。
 
 ## 1. 第一阶段：v6.3.0 复核结论
 

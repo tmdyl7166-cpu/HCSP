@@ -1435,3 +1435,76 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: 删除 `docs/operations/P7_PERFORMANCE_AUDIT.md` 与上述 5 个证据文件、回退 `docs/README.md` 索引行即可；业务与配置零影响。
 - 状态: DONE（只读审计；结论=瓶颈为 inswapper 推理 89.9%，其次为返工策略 13%；建议 P0–P3 均未实施，等用户批准）
 - 执行者: Doubao / MainAgent（用户 2026-12-30 要求“接着做第 2 项性能瓶颈审计”后执行）
+## OP-0065 · 2026-12-30 · experiment · P0 boost=128 vs 256 真实 A/B（只读）
+
+- 目标: 按用户批准的 P0，只读验证 boost=128 相对 256 的真实耗时收益与画质代价；固定素材/源脸/模型/设备/链路，只改 pixel_boost 一个因子；产出证据供用户决定是否调整默认增强档位。
+- 变更:
+  - `docs/operations/P0_BOOST_AB_REPORT.md`｜新增｜7 节 A/B 报告（口径/耗时/画质/视觉证据/结论/未覆盖/复跑命令）
+  - `docs/README.md`｜修改｜运维索引新增 P0 A/B 报告一行
+  - `reports/p0_boost_ab/{arm128/arm128.mp4,arm256/arm256.mp4,arm*/timing_*.json,metrics_ab.json,ab_contact_sheet.jpg,ab_frame37_zoom.jpg}`｜新增｜两档 15 帧完整输出、逐帧耗时、逐帧质评、视觉三联
+  - 业务代码零改动；`Settings/app.json` 未改（`swap_pixel_boost=0`、`swap_boost_auto=true` 保持原位）；未 commit / 未 push
+- 验证:
+  - `python .tmp\audit\p0_ab_run.py --boost 256`｜完成｜15 帧 × 5 脸，0 失败；单帧 wall 均值 32 852.4 ms、合计 492.8 s、swap 合计 452.0 s、p50 33 341.4 ms
+  - `python .tmp\audit\p0_ab_run.py --boost 128`｜完成｜同 15 帧 × 5 脸，0 失败；单帧 wall 均值 13 011.5 ms、合计 195.2 s、swap 合计 141.9 s、p50 9 081.8 ms
+  - `python .tmp\audit\p0_ab_metrics.py`｜完成｜产品自带质评逐帧：身份 0.7623 vs 0.7807（−0.0184）、人脸锐度 107.7 vs 111.0（−3.3）、seam 1.388 vs 1.418、color_step 0.0465 vs 0.0334（128 差 39%）、遮挡 0 vs 0、通过 14/15 vs 15/15、帧间闪变 2.138 vs 2.173
+  - 逐帧一致性｜完成｜身份 256 在 14/15 帧更高；锐度 256 在 11/15 帧更高
+  - `python .tmp\audit\p0_ab_visual.py`｜完成｜三帧三联图（原片/128/256 × 2.2× 放大 + 全帧），两档均保留发丝与边缘
+  - 端到端倍数复核｜发现｜推理层 3.19×、端到端 2.52×（解析/贴回/检测不随 boost 变化，128 档非 swap 开销占比升到 27%）
+- 回滚: 删除 `docs/operations/P0_BOOST_AB_REPORT.md` 与 `reports/p0_boost_ab/`、回退 `docs/README.md` 索引行即可；业务与配置零影响。
+- 状态: DONE（只读 A/B，结论=128 未达“可无痛替换默认”的标准；默认值保持 256，是否新增“快速模式”待用户决策）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 批准 P0 只读 A/B 后执行）
+## OP-0066 · 2026-12-30 · experiment · C 阶段 1 脸 / 2 脸素材 boost=128 vs 256 A/B（只读）
+
+- 目标: 按用户选定的 C 方案，在真实 1 脸、2 脸素材上重做 128 vs 256 对照，验证“普通场景提速与画质损失”，为是否批准 B（新增“快速模式”）提供本机真实证据；不改代码/配置/默认值/界面。
+- 变更:
+  - `docs/operations/C_PHASE_BOOST_AB_REPORT.md`｜新增｜8 节 A/B 报告（素材口径/耗时/画质/视觉/与 P0 横向对照/结论/未覆盖/复跑命令）
+  - `docs/README.md`｜修改｜运维索引新增 C 阶段报告一行
+  - `reports/p0_boost_ab/material/{one_face.mp4,two_faces.mp4,material_spec.json}`｜新增｜从 `Cache/demo/target_video.mp4` 第 30–44 帧裁出的 15 帧素材 + 逐帧人数核验
+  - `reports/p0_boost_ab/{c_one_128,c_one_256,c_two_128,c_two_256}/`｜新增｜四臂完整输出 mp4、逐帧耗时、样张
+  - `reports/p0_boost_ab/{timing_c_summary.json,metrics_c_ab.json,material_probe.json,target_boxes_28_46.json}`｜新增｜耗时汇总/逐帧质评/候选素材探测/帧级框坐标
+  - `reports/p0_boost_ab/{c_one_face_contact_sheet.jpg,c_one_face_tight_zoom.jpg,c_two_faces_contact_sheet.jpg,c_two_faces_tight_zoom.jpg}`｜新增｜视觉对照
+  - 业务代码零改动；`Settings/app.json` 未改；未 commit / 未 push
+- 验证:
+  - 素材探测｜完成｜`Cache`/`assets` 下 196 个视频文件全部纳入候选清单，仅 4 段为 1 脸原生（最长 161 帧）；2 脸最长连续段仅 6 帧，故两素材均从真实 5 脸视频裁切，人脸像素尺度与 P0 基线同量级
+  - 逐帧人数核验｜完成｜`p0_build_material.py`：1 脸素材 15/15 帧 =1 脸，2 脸素材 15/15 帧 =2 脸；四臂运行 `face_count_mismatch=0`
+  - 臂 1 脸/128｜完成｜wall 均值 1 323.8 ms（去首帧 949.5）、p50 930.1、15 帧 19.9 s、swap 734.8 ms、0 失败
+  - 臂 1 脸/256｜完成｜wall 均值 5 993.0 ms（去首帧 5 520.9）、p50 4 076.6、15 帧 89.9 s、swap 5 201.1 ms、0 失败
+  - 臂 2 脸/128｜完成｜wall 均值 3 620.2 ms（去首帧 2 939.5）、p50 2 450.9、15 帧 54.3 s、swap 2 313.4 ms、0 失败
+  - 臂 2 脸/256｜完成｜wall 均值 12 112.4 ms（去首帧 11 680.2）、p50 9 943.3、15 帧 181.7 s、swap 11 008.7 ms、0 失败
+  - 倍数｜完成｜1 脸端到端 4.53×（去首帧 5.81×、swap 7.08×），2 脸 3.35×（去首帧 3.97×、swap 4.76×）；每帧省 4.57 s / 8.74 s
+  - 逐帧质评｜完成｜1 脸身份 0.4872 vs 0.5005（−2.7%）、锐度 75.39 vs 83.11（−9.3%）、seam 1.2953 vs 1.2673、color_step 0.0445 vs 0.0447、15/15 pass；2 脸身份 0.6629 vs 0.6705（−1.1%）、锐度 97.41 vs 102.32（−4.8%）、seam 1.0653 vs 1.0527、color_step 0.0416 vs 0.0402、15/15 pass
+  - 逐帧同向性｜完成｜锐度 256 档 14/15 帧更高（1 脸 Δ+7.71、2 脸 Δ+4.91）；身份 1 脸 15/15、2 脸 10/15；2 脸两臂序列 verdict 均 retry（flicker 3.85/4.34），非 boost 差异，已登记
+  - 视觉对照｜完成｜3 时间点 × 2 素材三联 + 4× 紧裁；两档均保留发丝/无硬边/无背景溢出，3–4× 放大可见 256 纹理更清晰
+- 回滚: 删除 `docs/operations/C_PHASE_BOOST_AB_REPORT.md` 与 `reports/p0_boost_ab/` 下 C 阶段产物（material、c_*、c_*_contact_sheet/tight_zoom、timing_c_summary、metrics_c_ab、material_probe、target_boxes_28_46），回退 `docs/README.md` 索引行即可；业务与配置零影响。
+- 状态: DONE（只读 A/B；结论=提速真实但画质代价可觉，默认保持 256，是否开发“快速模式”待用户批准 B）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 选定 C 方案后执行）
+## OP-0067 · 2026-12-30 · feature · B 阶段快速模式（swap_fast_mode → boost=128）接入与真机验收
+
+- 目标: 按用户批准的 B 阶段边界，新增“快速模式”作为用户可显式开启的画质/速度选项：默认关闭仍用 256、开启用 128、界面带指定警示、设置持久化；不改 YuNet/ArcFace/Inswapper/融合/跟踪/遮罩与其他画质参数；不绕过质量门禁与回退；单脸/双脸/多人真实视频验证 + 全量回归；不 commit/push。
+- 变更:
+  - `app/core/settings.py`｜修改｜新增 `FAST_MODE_BOOST=128`、`swap_fast_mode` 默认 False（含注释）、`get_effective_boost` 快速模式分支、`fast_mode_enabled()`
+  - `app/ui/pages_extra.py`｜修改｜新增 `chk_fast_mode` 复选框（“快速模式（更快，画质略降）”）、`fast_mode_note`（含用户指定警示原文）、`_on_fast_mode_toggled`、加载/保存接线与提示
+  - `tests/unit/test_fast_mode_boost.py`｜新增｜8 用例：默认关/关闭等价 256/显式 512 仍生效/开启=128/关闭恢复/实时不受影响/无副作用/save-load 往返；导入前指向临时 HCSP_HOME（修复会把 true 写进真实 Settings/app.json 的隔离缺陷）
+  - `tests/gui/test_fast_mode_ui.py`｜新增｜4 用例（offscreen）：默认关/警示文案/开启落盘 true/关闭恢复 256/显式 512 被快速模式优先
+  - `docs/operations/B_PHASE_FAST_MODE_REPORT.md`｜新增｜11 节验收报告（边界/改动/优先级/界面/真机 A/B/画质/门禁/回归/限制/工作区/复跑命令）
+  - `docs/audit/FINAL_AUDIT_REPORT.md`｜修改｜事实区块 `static_check_files` 374→376，补 B 阶段实测口径段
+  - `docs/README.md`｜修改｜运维索引新增 B 阶段报告一行
+  - `reports/fast_mode/`｜新增｜六臂 mp4 + `run_*.json`、`metrics_fast_mode.json`、`ab_summary.json`、`persistence_check.json`、四张对照图（`fast_mode_one_face_ab.jpg`、`fast_mode_two_faces_ab.jpg`、`fast_mode_five_faces_ab.jpg`、`fast_mode_one_face_zoom3x.jpg`）
+  - 融合/跟踪/遮罩/模型与其它设置代码零改动；`Settings/app.json` 仅新增 `swap_fast_mode=false`（实测被测试污染为 true 后已恢复 false）；未 commit / 未 push
+- 验证:
+  - 单元测试｜PASS｜`python -m unittest tests.unit.test_fast_mode_boost`：8 用例 OK（0.156 s）
+  - 界面测试｜PASS｜`QT_QPA_PLATFORM=offscreen python -m unittest tests.gui.test_fast_mode_ui`：4 用例 OK（12.8 s）
+  - 真机臂 one_face on/off｜PASS｜boost 128/256，wall 1 559.2 / 3 468.3 ms（2.22×），swap 944.5 / 2 772.7 ms（2.94×），0 失败、人数不符 0、设置差异键 []
+  - 真机臂 two_faces on/off｜PASS｜wall 1 930.6 / 6 208.7 ms（3.22×），swap 1 387.0 / 5 469.3 ms（3.94×），其余同上
+  - 真机臂 target_video(f30–32, 5 脸) on/off｜PASS｜wall 6 349.8 / 17 912.5 ms（2.82×），swap 3 903.1 / 14 663.5 ms（3.76×）
+  - 画质｜PASS（有代价）｜身份 1 脸 0.4872 vs 0.5005、2 脸 0.6629 vs 0.6705、5 脸 0.7613 vs 0.7753；锐度 75.39/83.11、97.41/102.32、113.40/119.27；逐帧通过 15/15·15/15、15/15·15/15、3/3·1/3；1 脸 2 脸指标与 C 阶段逐项一致（产物可复现）
+  - 门禁不被绕过｜PASS｜快速模式开 + 阈值 0.0：2/2 帧 `occlusion_skipped`、`swapped=0`、单帧 108 ms（未进入 inswapper 推理）
+  - 跨进程持久化｜PASS｜隔离 HCSP_HOME，进程 1 写 true → 磁盘 true；进程 2 读回 raw=true、effective_offline=128
+  - 全量回归｜PASS｜`python -m tools.test_runner --suite unit`：59/59 项、690 用例、0 失败/0 错误/0 未执行（1 006.22 s，无内存门禁 SKIP）
+  - 静态检查｜PASS｜376 文件、错误 0、警告 42
+  - 版本/契约｜PASS｜`verify_versions` 7.0.0.2 一致；`verify_tool_contracts` 48/48（1 条 `dist/` 不存在警告）
+  - 报告一致性｜PASS｜`verify_reports --strict-tests`：事实区块与 `reports/static_check.json`、`reports/test_results.json` 吻合
+  - 测试隔离缺陷｜已修复｜单元用例原先 `pop HCSP_HOME` 会把 `swap_fast_mode=true` 写入真实 `Settings/app.json`（13:22:53、13:23:27 实测污染），改为临时 HCSP_HOME 后复测不再写入；真实文件已恢复 `swap_fast_mode=false`
+- 回滚: 删除 `docs/operations/B_PHASE_FAST_MODE_REPORT.md` 与 `reports/fast_mode/`、回退 `docs/README.md` 索引行与 `docs/audit/FINAL_AUDIT_REPORT.md` 事实区块；代码侧回退 `app/core/settings.py`、`app/ui/pages_extra.py` 三处改动并删除两个新测试文件即可；默认 `swap_fast_mode=false`，回退后行为与改动前一致。
+- 状态: DONE（默认关=256、开启=128、关闭恢复、门禁与回退未被绕过、六臂真机证据 + 59/59 全量回归齐备；默认值不变，是否改默认待用户决策）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 批准 B 阶段后执行）

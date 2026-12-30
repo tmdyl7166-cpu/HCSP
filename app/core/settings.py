@@ -34,6 +34,9 @@ def _default_ort_threads() -> int:
     return 0
 
 
+# 快速模式（swap_fast_mode）固定使用的像素增强边长：1 tile/脸，速度优先。
+FAST_MODE_BOOST = 128
+
 DEFAULTS: dict[str, Any] = {
     "engine": "auto",                       # auto | inswapper | passthrough
     "swap_model": "Models/inswapper_128.onnx",
@@ -93,6 +96,9 @@ DEFAULTS: dict[str, Any] = {
     "swap_pixel_boost_realtime": 0,         # 实时默认不增强（保帧率）
     # 设备感知的自动增强：True=CPU 上限 256 / 独显 512；False=用模型默认档（旧行为）
     "swap_boost_auto": True,
+    # B 阶段：快速模式（用户显式开启的速度优先档）。默认关闭=保持 256 的原有自动策略；
+    # 开启后离线任务固定按 128 执行（更快的代价：皮肤纹理/发丝细节下降、边缘融合略不同）。
+    "swap_fast_mode": False,
     # 实时换脸最长边：0=自动（纯 CPU 480 / CUDA 720），也可固定 480/720/1080
     "realtime_max_side": 0,
     "restore_fidelity": 0.7,                # CodeFormer 保真度 weight：0=更激进修复，1=更贴近原脸
@@ -539,11 +545,19 @@ class AppSettings:
 
         实时模式读 ``swap_pixel_boost_realtime``（默认 0，保帧率）；
         离线模式读 ``swap_pixel_boost``（用户可设 512/768 提画质）。
+        ``swap_fast_mode`` 显式开启时，离线固定返回 ``FAST_MODE_BOOST``（128），
+        关闭后完全回到原有「显式设置 > 自动」逻辑；实时链路不受该开关影响。
         ``0`` 表示“未指定”，由调用方结合 ``get_recommended_boost()`` 决定。
         """
         if str(mode or "offline").lower() == "realtime":
             return int(self.get("swap_pixel_boost_realtime", 0) or 0)
+        if self.fast_mode_enabled():
+            return FAST_MODE_BOOST
         return int(self.get("swap_pixel_boost", 0) or 0)
+
+    def fast_mode_enabled(self) -> bool:
+        """快速模式是否显式开启（默认 False，保持原有 256 自动策略）。"""
+        return bool(self.get("swap_fast_mode", False))
 
     def get_recommended_boost(self) -> int:
         """按当前设备能力给出离线像素增强建议边长（非阻塞）。

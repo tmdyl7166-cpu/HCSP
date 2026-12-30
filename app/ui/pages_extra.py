@@ -1204,6 +1204,16 @@ class SettingsPage(BasePage):
         self.chk_boost_auto = QCheckBox("设备自适应像素增强")
         self.chk_boost_auto.setToolTip(
             "开启时像素增强按设备能力给建议上限（纯 CPU 256 / 独显 512）；关闭用模型默认档")
+        # B 阶段：快速模式（显式开关，默认关闭；开启后离线按 128 执行）
+        self.chk_fast_mode = QCheckBox("快速模式（更快，画质略降）")
+        self.chk_fast_mode.setToolTip(
+            "开启后离线换脸按 128 像素增强执行（1 tile/脸），速度明显提升；"
+            "代价是皮肤纹理与发丝细节可能降低、边缘融合效果可能略有差异。\n"
+            "关闭时完全回到原有自动策略（纯 CPU 256），实时链路不受影响。")
+        self.fast_mode_note = label(
+            "处理更快，但皮肤纹理和发丝细节可能降低，边缘融合效果可能略有差异。"
+            "默认关闭；关闭时按原有自动策略（纯 CPU 256）执行。",
+            "Muted2", wrap=True)
         self.spin_illum_strength = QDoubleSpinBox()
         self.spin_illum_strength.setRange(0.0, 1.0)
         self.spin_illum_strength.setSingleStep(0.05)
@@ -1223,6 +1233,7 @@ class SettingsPage(BasePage):
         gridq.addWidget(self.chk_upscale_auto, 2, 2)
         gridq.addWidget(self.chk_upscale_model, 2, 3)
         gridq.addWidget(self.chk_boost_auto, 3, 0)
+        gridq.addWidget(self.chk_fast_mode, 3, 1)
         self.combo_segmentation = QComboBox()
         for text, value in (("自动（优先 SAM 2）", "auto"), ("强制 GrabCut", "grabcut")):
             self.combo_segmentation.addItem(text, value)
@@ -1250,6 +1261,8 @@ class SettingsPage(BasePage):
             "AI 超分由 Real-ESRGAN 执行（仅在短边不足时按倍率启用，模型缺失时回退 Lanczos 并标注非 AI）。",
             "Muted2", wrap=True)
         self.quality_card.box.addWidget(self.upscale_note)
+        self.quality_card.box.addWidget(self.fast_mode_note)
+        self.chk_fast_mode.toggled.connect(self._on_fast_mode_toggled)
         rowq = QHBoxLayout()
         rowq.setSpacing(T.SPACE_S)
         self.quality_hint = label("", "Muted2", wrap=True)
@@ -1688,6 +1701,7 @@ class SettingsPage(BasePage):
         self.chk_upscale_auto.setChecked(bool(settings.get("upscale_auto", True)))
         self.chk_upscale_model.setChecked(bool(settings.get("upscale_use_model", True)))
         self.chk_boost_auto.setChecked(bool(settings.get("swap_boost_auto", True)))
+        self.chk_fast_mode.setChecked(bool(settings.get("swap_fast_mode", False)))
         self.spin_illum_strength.setValue(float(settings.get("illumination_match_strength", 1.0)))
         seg_idx = self.combo_segmentation.findData(
             str(settings.get("segmentation_backend", "auto")))
@@ -1713,7 +1727,18 @@ class SettingsPage(BasePage):
         self.quality_hint.setText(
             "像素增强按模型自动（128 模型用 256、256 模型用 512），可手动提到 512/768；"
             "实时模式默认不增强，解析/光照按素材条件自动触发（智能调度），也可手动固定；"
-            "遮挡门禁保护口罩/手部区域；身份校验为多因子判定；实时模式 GFPGAN 默认不加载。")
+            "遮挡门禁保护口罩/手部区域；身份校验为多因子判定；实时模式 GFPGAN 默认不加载。"
+            + ("　当前已开启快速模式：离线按 128 执行（更快，画质略降）。"
+               if self.chk_fast_mode.isChecked() else ""))
+
+    def _on_fast_mode_toggled(self, checked: bool) -> None:
+        """快速模式勾选时即时提示实际生效档位（真正保存仍走“应用画质设置”）。"""
+        if checked:
+            self.quality_hint.setText(
+                "快速模式已勾选：应用后离线换脸按 128 执行（更快，皮肤纹理/发丝细节可能降低）。")
+        else:
+            self.quality_hint.setText(
+                "快速模式未启用：按原有自动策略执行（纯 CPU 256）。")
 
     def _apply_quality_settings(self) -> None:
         """保存 M2-M4 画质开关并立即应用到引擎与实时线程。"""
@@ -1732,6 +1757,7 @@ class SettingsPage(BasePage):
         settings.set("upscale_auto", self.chk_upscale_auto.isChecked())
         settings.set("upscale_use_model", self.chk_upscale_model.isChecked())
         settings.set("swap_boost_auto", self.chk_boost_auto.isChecked())
+        settings.set("swap_fast_mode", self.chk_fast_mode.isChecked())
         settings.set("illumination_match_strength", float(self.spin_illum_strength.value()))
         settings.set("segmentation_backend", self.combo_segmentation.currentData())
         settings.set("upscale_scale", int(self.combo_upscale_scale.currentData() or 2))
