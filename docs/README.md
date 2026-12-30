@@ -176,6 +176,7 @@
 | `docs/operations/P0_BOOST_AB_REPORT.md` | P0 boost=128 vs 256 真实 A/B（只读：耗时 2.52×/身份 −2.4%/锐度 −3.0%/边缘色差 +39%/视觉三联） | 新增 2026-12-30（同 15 帧 × 5 脸，两臂独立进程） |
 | `docs/operations/C_PHASE_BOOST_AB_REPORT.md` | C 阶段 1 脸/2 脸素材 boost=128 vs 256 A/B（只读：1 脸 4.53×、2 脸 3.35×/身份 −2.7%·−1.1%/锐度 −9.3%·−4.8%/逐帧 15·15 pass/视觉三联） | 新增 2026-12-30（同 30–44 帧裁切素材，四臂独立进程） |
 | `docs/operations/B_PHASE_FAST_MODE_REPORT.md` | B 阶段快速模式（boost=128 显式选项）接入证据（默认关/开启 128/关闭恢复 256、界面警示、跨进程持久化、1·2·5 脸真机 A/B、门禁不被绕过、全量回归） | 新增 2026-12-30（六臂真机 + 8+4 用例 + 59/59 套件） |
+| `docs/operations/P7A_REWORK_AUDIT.md` | P7-A 返工策略只读审计（抽样 3/150 帧、间隔样帧当相邻帧被判"表情突变 0.73"、缺陷与落点错配、返工硬编码 restore、无采纳门禁；附 R-1–R-8 修复方案） | 新增 2026-12-30（只读审计，业务代码零改动） |
 | `operations/P2_MODNET_EVIDENCE.md` | P2 MODNet 分割接入证据 | 已有 |
 | `operations/P3_REALESRGAN_NAFNET_EVIDENCE.md` | P3 超分/降噪接入证据 | 已有 |
 | 操作记录各 Phase/Phase 记录 | 阶段修复与回归记录 | 历史，保留 |

@@ -1508,3 +1508,23 @@ eports/video_quality_fix_004/ 与 Cache/vqfix_004/ 即可回到基线；未改 T
 - 回滚: 删除 `docs/operations/B_PHASE_FAST_MODE_REPORT.md` 与 `reports/fast_mode/`、回退 `docs/README.md` 索引行与 `docs/audit/FINAL_AUDIT_REPORT.md` 事实区块；代码侧回退 `app/core/settings.py`、`app/ui/pages_extra.py` 三处改动并删除两个新测试文件即可；默认 `swap_fast_mode=false`，回退后行为与改动前一致。
 - 状态: DONE（默认关=256、开启=128、关闭恢复、门禁与回退未被绕过、六臂真机证据 + 59/59 全量回归齐备；默认值不变，是否改默认待用户决策）
 - 执行者: Doubao / MainAgent（用户 2026-12-30 批准 B 阶段后执行）
+
+## OP-0068 · 2026-12-30 · audit · P7-A 返工策略只读审计（质评抽样→异常判定→返工触发链路）
+
+- 目标: 按用户批准边界，只读分析"单帧异常触发 700 s 级返工"的完整因果链（抽样策略/异常判定/返工触发/缺陷定位/执行成本/复核采纳），给出可批准、可验证的修复方案；本轮只读、零业务代码改动、不改 Settings/app.json、不 commit/push。
+- 变更:
+  - `docs/operations/P7A_REWORK_AUDIT.md`｜新增｜8 节只读审计：真实运行基线（stage 耗时/evaluate/quality_map/retry_segments 输出）、链路七环逐环拆解（含代码位置）、PA-1…PA-7 问题清单、成本模型、R-1…R-8 修复方案与验证/回退、7 条验收标准、只读复核命令、结论
+  - `docs/README.md`｜修改｜运维索引新增 P7-A 审计一行
+  - 业务代码（`app/ai/assistant.py`、`app/engines/registry.py`、`app/core/quality_assessment.py`、`app/core/scheduler.py`）｜零改动｜仅阅读
+  - `Settings/app.json`｜零改动｜未写入任何键
+- 验证:
+  - 真实举证复读｜PASS｜`reports/p7_video_quality/work/pipeline_20261230_090417.json`：process 4574.07 s（30.5 s/帧）、evaluate 6.84 s（`quality_mode=sample`、`samples=3`、`verdict=retry`、`defect=expression`、`flicker=7.89`）、quality_map 0.01 s（`frames=3`、`bad=0`）、retry_segments 700.68 s（`reason=样帧表情突变（变化 0.73）`、`segments=[9]`、`frames=15`、`outputs.verdict=retry`）
+  - 报告口径对照｜PASS（复现）｜`report_20261230_090417.md`：质评共 3 帧、返工后仍"需返工（变化 0.75）"、闪烁 7.45、"缺陷：修复失真"（restore=false 却出现该文案）
+  - 根因定位｜完成｜`registry.py:916-948` 序列指标按"上一张样帧"比较，样帧 24/74/124 相隔 50 帧（2 s）；`expr_worst>=0.55`（`registry.py:969-973`）令间隔运动被记为"表情突变"
+  - 定位错配｜完成｜`assistant.py:2617-2620` 三样帧全 pass → `bad=0` → 微片路径跳过（`1552-1558`、`1631`）；`_bad_segments`（`2845-2860`）退化为 `worst_index`（身份 0.813 的帧 124）→ 第 9 片，与"表情"缺陷无因果关系
+  - 成本放大｜完成（归因待实测）｜`assistant.py:2896-2898` 返工硬编码 `restore=True` + `retry_restore_base_strength()`（0.55，`scheduler.py:431-437`）；返工 46.7 s/帧 vs 首轮 30.5 s/帧（+16.2 s/+53%），restore 占比列为 R-1 必测项
+  - 采纳缺失｜完成｜`assistant.py:1643-1665` 返工后重评无 before/after 门禁、无回退、无独立 ledger 阶段；`outputs.verdict=retry` 仍按完成收尾
+  - 落位/文档影响｜PASS｜`placement_check.py --root . --path docs/operations/P7A_REWORK_AUDIT.md --kind doc` → PASS
+- 回滚: 删除 `docs/operations/P7A_REWORK_AUDIT.md`、回退 `docs/README.md` 该索引行即可；业务代码与配置零改动，无运行时影响。
+- 状态: DONE（只读审计完成；R-1…R-8 修复方案与 D-1…D-3 决策点待用户批准，未进入代码修改）
+- 执行者: Doubao / MainAgent（用户 2026-12-30 批准 P7-A 只读审计后执行）

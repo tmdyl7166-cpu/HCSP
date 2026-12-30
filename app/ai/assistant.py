@@ -61,6 +61,10 @@ def _get_model_registry() -> ModelCapabilityRegistry:
 Progress = Callable[[int, str], None]
 SEGMENT_FRAMES = 200   # 每 200 帧（25fps 约 8 秒）落一个分片，断点最坏丢一个分片
 MICRO_SEGMENT_FRAMES = 20  # 微片上限：只重跑问题帧附近 10–20 帧，不整片重跑
+RETRY_DIAG_SPAN = 5        # P7-A/R-3：返工前连续帧复核窗口（锚点 ±5 帧，共 11 帧）
+RETRY_DIAG_MIN_RUN = 2     # P7-A/R-3：窗口内连续 ≥2 帧异常才算"真实异常"
+SAMPLE_MIN = 3             # P7-A/D-3：抽样下限（短片）
+SAMPLE_MAX = 12            # P7-A/D-3：抽样上限（原先 150 帧只抽 3 帧）
 
 
 class Cancelled(RuntimeError):
@@ -1543,6 +1547,7 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
               identity_std=quality.get("identity_std"), flicker=quality.get("flicker"))
 
     attempts, retries = 1, []
+    retry_gate = ""          # R-3：连续帧复核未复现异常时，禁止进入返工
     if quality.get("verdict") != "pass" and not restore_wanted and 0 < res["frames"] <= 3000:
         attempts += 1
         segs = state["segments"]
@@ -1555,6 +1560,31 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
         micro_history = state.setdefault("micro_history", [])
         blocked = state.setdefault("blocked_micro", [])
         state.setdefault("micro_attempts", {})
+        # R-3：样帧判不达标、但帧级质量图没有任何坏帧时，先用真实连续帧复核。
+        # 单样帧异常（尤其抽样模式下相隔几十帧的样帧）不足以支撑整片重跑；
+        # 只有窗口内连续 ≥2 帧异常才放行返工，否则只登记 warning（P7 实测误判返工 700.68 s）。
+        if not micro_runs and _frame_map_bad_count(state.get("frame_quality_map")) == 0:
+            anchor = (quality.get("expression_worst_frame")
+                      if quality.get("expression_worst_frame") is not None
+                      else quality.get("worst_frame"))
+            rec = ledger.start("diagnose_window", span=RETRY_DIAG_SPAN, anchor=anchor,
+                               reason=quality.get("reason"))
+            diag = _diagnose_retry_window(out_path, quality, source_path, plan)
+            state["retry_diagnosis"] = diag
+            if diag.get("confirmed"):
+                ledger.ok(rec, confirmed=True, window=[diag.get("start"), diag.get("end")],
+                          checked=diag.get("checked"), max_run=diag.get("max_run"),
+                          bad_frames=diag.get("bad_frames"), expr_worst=diag.get("expr_worst"),
+                          verdict=diag.get("verdict"))
+            else:
+                retry_gate = str(diag.get("note") or "连续帧复核未复现异常")
+                state.setdefault("retry_warnings", []).append(
+                    {"reason": quality.get("reason"), "diagnosis": diag})
+                ledger.ok(rec, confirmed=False, window=[diag.get("start"), diag.get("end")],
+                          checked=diag.get("checked"), max_run=diag.get("max_run"),
+                          bad_frames=diag.get("bad_frames"), note=retry_gate)
+                progress(80, "连续帧复核未复现异常，本轮不返工（warning）")
+            _save_state(state_path, state)
         if micro_runs:
             progress(82, "抽检不达标，按帧级质量图重跑微片："
                          + "、".join(f"{r['start'] + 1}-{r['end']}" for r in micro_runs[:5]))
@@ -1628,7 +1658,7 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                     break
             if part_done:
                 res["rework"] = {**(res.get("rework") or {}), "frames": rework_total}
-        if not part_done and len(segs) > 1 and 0 < len(bad) < len(segs):
+        if not part_done and not retry_gate and len(segs) > 1 and 0 < len(bad) < len(segs):
             progress(82, f"抽检不达标，只重跑问题分片：第 "
                          f"{'、'.join(str(s['index']) for s in bad)} 片")
             rec = ledger.start("retry_segments", attempt=attempts,
@@ -1665,7 +1695,7 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                 part_done = True
             except Exception as exc:
                 ledger.fail(rec, str(exc))
-        if not part_done:
+        if not part_done and not retry_gate:
             progress(82, "抽检不达标，定向返工：带修复整段重跑一次")
             for s in segs:
                 if os.path.exists(s["path"]):
@@ -1701,9 +1731,18 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
         if os.path.exists(tmp_state):
             os.remove(tmp_state)
 
+    if retry_gate:
+        # 如实标注：质评仍判需返工，但连续帧复核未复现，本轮没有返工
+        quality["retry_skipped"] = True
+        quality["retry_gate"] = retry_gate
+        quality["reason"] = (str(quality.get("reason") or "") + f"（连续帧复核未复现：{retry_gate}）").strip()
+
     audio_note = _mux_audio_stage(ledger, out_path, target_path, progress)
     ledger.meta["micro_segments"] = state.get("micro_history") or []
     ledger.meta["blocked_micro"] = state.get("blocked_micro") or []
+    ledger.meta["retry_diagnosis"] = state.get("retry_diagnosis") or {}
+    ledger.meta["retry_warnings"] = state.get("retry_warnings") or []
+    ledger.meta["retry_gate"] = retry_gate
     ledger.meta["restore_summary"] = res.get("restore_summary") or state.get("restore_summary")
     rec = ledger.start("output_check")
     ok_out, out_msg = _output_check(out_path, res["frames"], meta)
@@ -1732,6 +1771,8 @@ def _run_video_once(source_path: str, target_path: str, request: str, out_dir: s
                                      "frame_quality_map": len(state.get("frame_quality_map") or []),
                                      "micro_segments": state.get("micro_history") or [],
                                      "blocked_micro": state.get("blocked_micro") or [],
+                                     "retry_diagnosis": state.get("retry_diagnosis") or {},
+                                     "retry_gate": retry_gate,
                                      "shots": state.get("shots") or [],
                                      "shots_stats": state.get("shots_stats") or {},
                                      "detection": res.get("detection"),
@@ -2408,16 +2449,17 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
     # 返工时只替换含问题帧的那一个文件，其他微片字节不动，才能做到 SHA256 不变。
     seg_frames = min(int(state["segment_frames"]), _micro_span(limit))
     state["micro_frames"] = seg_frames
-    # 全帧模式逐帧留样；抽样模式先均匀取 6 帧（短片 3 帧），再给遮挡/模糊
-    # 事件帧留 3 个名额，总样帧不超过 9。
+    # 全帧模式逐帧留样；抽样模式按"每 2 秒一帧 + 每个分片至少 1 帧"取，
+    # 上限 12 帧（P7-A/D-3：原先 150 帧只抽 3 帧、10 片只看 3 片，覆盖面过低）。
     quality_mode = state.get("quality_mode", "sample")
     if quality_mode == "full":
         sample_k = max(1, limit)
         sample_at = set(range(1, limit + 1))
     else:
-        sample_k = 3 if limit <= 120 else min(6, max(3, limit // 40))
-        sample_at = {max(1, round(limit * (i + 0.5) / sample_k)) for i in range(sample_k)}
-        sample_at.add(limit)
+        targets = _sample_targets(limit, float(meta.get("fps") or 25.0),
+                                  int(state.get("segment_frames") or limit or 1))
+        sample_k = len(targets)
+        sample_at = set(targets)
     seg_dir = os.path.join(_artifact_dir(out_dir, stamp), "segments")
     os.makedirs(seg_dir, exist_ok=True)
     # P4-B：每个视频任务在所在线程内重置解析遮罩缓存，避免上一任务的轨迹/遮罩残留
@@ -2645,6 +2687,31 @@ def _frame_quality_map(out_path: str, state: dict, quality: dict,
     return sorted({r["frame"]: r for r in rows}.values(), key=lambda r: r["frame"]), "affected_segments"
 
 
+def _sample_targets(limit: int, fps: float, seg_len: int) -> list[int]:
+    """抽样模式的落点（1 基、按帧号）。
+
+    P7-A/D-3：原实现是 ``3 if limit<=120 else min(6, max(3, limit//40))``，
+    150 帧只抽 3 帧、10 个分片只看 3 片。现在按"每 2 秒一帧 + 每个分片至少一帧"取，
+    上限 12、下限 3，并把最后一帧纳入（片尾最容易漏检）。
+    """
+    limit = max(0, int(limit))
+    if not limit:
+        return []
+    seg_len = max(1, int(seg_len or limit))
+    segs_n = max(1, int((limit + seg_len - 1) // seg_len))
+    by_time = max(3, int(round((float(limit) / max(1.0, float(fps or 25.0))) / 2.0)))
+    k = min(SAMPLE_MAX, max(SAMPLE_MIN, segs_n, by_time))
+    targets = {max(1, min(limit, int(round(limit * (i + 0.5) / k)))) for i in range(k)}
+    targets.add(limit)
+    # 每个分片中心补一帧，直到用满 12 个名额（保证没有一整片从未被检查）
+    for s in range(segs_n):
+        if len(targets) >= SAMPLE_MAX:
+            break
+        targets.add(max(1, min(limit, int(round(s * seg_len + seg_len / 2.0)))))
+    out = sorted(targets)
+    return out[:SAMPLE_MAX]
+
+
 def _micro_span(total_frames: int) -> int:
     """微片窗口：200 帧分片用 20 帧，短测试片按总长缩到 10 帧，避免动辄整片。"""
     total = max(1, int(total_frames or 1))
@@ -2860,6 +2927,96 @@ def _bad_segments(quality: dict, segments: list[dict]) -> list[dict]:
     return [s for s in segments if s["index"] in idx]
 
 
+def _frame_map_bad_count(frame_map: list[dict] | None) -> int:
+    """帧级质量图里判不达标的帧数（R-3 判断是否需要连续帧复核的入口条件之一）。"""
+    return sum(1 for r in (frame_map or []) if str(r.get("verdict") or "") != "pass")
+
+
+def _read_frame_window(path: str, start: int, end: int) -> list:
+    """顺序读出 [start, end] 的真实连续帧；用 grab 跳帧，避免二次 seek 读到错位帧。"""
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        return []
+    frames = []
+    try:
+        cur = 0
+        while cur < start:
+            if not cap.grab():
+                break
+            cur += 1
+        while cur <= end:
+            ok, f = cap.read()
+            if not ok:
+                break
+            frames.append(f)
+            cur += 1
+    finally:
+        cap.release()
+    return frames
+
+
+def _diagnose_retry_window(out_path: str, quality: dict, source_path: str, plan: Plan,
+                          span: int = RETRY_DIAG_SPAN) -> dict:
+    """R-3：样帧判不达标时，用真实连续帧复核是否真有异常。
+
+    复核窗口内帧号连续（gap==1），registry 的"相邻帧语义"在这里才成立；
+    只有连续 ≥2 帧不合格（或表情变化 ≥0.55）才认定复核成立并放行返工，
+    否则只登记 warning、不做整片重跑（P7 实测一次误判返工 700.68 s）。
+    """
+    doc = {"span": int(span), "confirmed": False, "anchor": None, "start": None, "end": None,
+           "checked": 0, "max_run": 0, "bad_frames": [], "bad_runs": [],
+           "expr_worst": 0.0, "flicker": None, "verdict": "", "reason": "", "note": ""}
+    anchor = quality.get("expression_worst_frame")
+    if anchor is None:
+        anchor = quality.get("worst_frame")
+    try:
+        anchor = int(anchor)
+    except (TypeError, ValueError):
+        anchor = None
+    if anchor is None:
+        doc["note"] = "没有可用的锚点样帧，无法复核"
+        return doc
+    start = max(0, anchor - doc["span"])
+    end = anchor + doc["span"]
+    frames = _read_frame_window(out_path, start, end)
+    if len(frames) < 2:
+        doc["note"] = "复核窗口读不出连续帧，未做判定"
+        return doc
+    r = registry.evaluate_sequence(frames, source_path, None, plan.threshold)
+    per = r.get("per_frame") or []
+    bad: list[int] = []
+    for i, p in enumerate(per):
+        if p.get("verdict") != "pass":
+            bad.append(start + i)
+        elif float(p.get("expression_change") or 0.0) >= 0.55:
+            # 相邻帧之间表情突变是"一对帧"的问题：前后两帧都算异常，
+            # 否则一次真实跳变只会标出 1 帧，永远凑不够"连续 2 帧"。
+            if i > 0:
+                bad.append(start + i - 1)
+            bad.append(start + i)
+    bad = sorted(set(bad))
+    runs: list[list[int]] = []
+    for f in bad:
+        if runs and f == runs[-1][1] + 1:
+            runs[-1][1] = f
+        else:
+            runs.append([f, f])
+    doc.update({"anchor": anchor, "start": start, "end": end, "checked": len(per),
+                "bad_frames": bad, "bad_runs": runs,
+                "max_run": max((b - a + 1 for a, b in runs), default=0),
+                "expr_worst": round(float(r.get("expression_worst_change") or 0.0), 3),
+                "flicker": r.get("flicker"), "verdict": r.get("verdict"),
+                "reason": r.get("reason")})
+    doc["confirmed"] = int(doc["max_run"]) >= RETRY_DIAG_MIN_RUN
+    if doc["confirmed"]:
+        doc["note"] = (f"窗口第 {start + 1}–{end + 1} 帧连续 {doc['max_run']} 帧异常，"
+                       "复核成立，允许返工")
+    else:
+        doc["note"] = (f"窗口第 {start + 1}–{end + 1} 帧最多连续 {doc['max_run']} 帧异常"
+                       f"（要求 ≥{RETRY_DIAG_MIN_RUN} 帧），单样帧异常不足以返工")
+    return doc
+
+
 def _rework_segments(target_path: str, segments: list[dict], meta: dict, face,
                      swap_p: dict, blend_p: dict, plan: Plan, embs: dict | None,
                      progress: Progress, note: str,
@@ -2993,12 +3150,12 @@ def _sample_frame(s) -> int:
 
 
 def _augment_samples(out_path: str, state: dict, facts) -> None:
-    """抽样模式的关键帧补充：从素材分析里已知的遮挡/模糊事件帧再取图，最多 9 帧。"""
+    """抽样模式的关键帧补充：从素材分析里已知的遮挡/模糊事件帧再取图，总数不超过 SAMPLE_MAX。"""
     if state.get("quality_mode", "sample") == "full":
         return
     limit = int(state.get("total_frames") or 0)
     existing = {_sample_frame(s) for s in state.get("samples", [])}
-    if len(state.get("samples", [])) >= 9:
+    if len(state.get("samples", [])) >= SAMPLE_MAX:
         return
     events = []
     for k in ("occluded_frames", "blur_frames"):
@@ -3014,7 +3171,7 @@ def _augment_samples(out_path: str, state: dict, facts) -> None:
     art = _artifact_dir(os.path.dirname(out_path), state.get("stamp", ""))
     os.makedirs(art, exist_ok=True)
     for f in sorted(events):
-        if len(state.get("samples", [])) >= 9:
+        if len(state.get("samples", [])) >= SAMPLE_MAX:
             break
         if f in existing or not os.path.exists(out_path):
             continue
@@ -3046,6 +3203,108 @@ def _sync_quality_facts(facts, quality: dict) -> None:
     facts.occlusion_report = rows
 
 
+def _contiguous_sample_runs(sample_frames: list[int]) -> list[list[int]]:
+    """按帧号连续性（gap==1）把样帧下标切成若干连续段；不相邻的样帧各自成段。"""
+    runs: list[list[int]] = []
+    nums = []
+    for f in sample_frames:
+        try:
+            nums.append(int(f))
+        except (TypeError, ValueError):
+            nums.append(-10_000)
+    for i, cur in enumerate(nums):
+        if runs and cur == nums[runs[-1][-1]] + 1:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    return runs
+
+
+def _adjacency_metrics(q: dict, frames: list, sample_frames: list[int],
+                       source_path: str, plan: Plan) -> dict:
+    """R-2：把"相邻帧"语义收紧到真正连续的样帧对（gap==1）。
+
+    抽样模式下样帧相隔几十帧，``registry.evaluate_sequence`` 仍按"上一张图"比较，
+    会把真实运动算成表情突变/闪烁（P7 实测 700.68 s 无效返工的直接起点）。
+    这里只对帧号连续的段重新评一次得到合法的相邻帧指标；没有连续对的素材，
+    表情与闪烁一律不参与判决（原始值保留在 ``flicker`` 里供观察）。
+    """
+    runs = _contiguous_sample_runs(sample_frames)
+    pairs = sum(max(0, len(r) - 1) for r in runs)
+    out = {"pairs": pairs, "runs": len(runs), "segments": runs,
+           "flicker": float(q.get("flicker") or 0.0), "flicker_valid": bool(pairs),
+           "expr_worst": 0.0, "expr_worst_index": 0,
+           "expr_jump_indices": [], "per_change": {}, "reevaluated": 0}
+    if not pairs:
+        return out
+    # 单一连续段且覆盖全部样帧：q 本身就是合法相邻帧结果，直接复用，避免重复推理
+    if len(runs) == 1 and len(runs[0]) == len(sample_frames):
+        out["per_change"] = {i: float(p.get("expression_change") or 0.0)
+                             for i, p in enumerate(q.get("per_frame") or [])}
+        out["flicker"] = float(q.get("flicker") or 0.0)
+        out["expr_worst"] = float(q.get("expression_worst_change") or 0.0)
+        ww = q.get("expression_worst_index")
+        out["expr_worst_index"] = int(ww) if isinstance(ww, int) else 0
+        out["expr_jump_indices"] = [int(i) for i in (q.get("expression_jump_frames") or [])]
+        return out
+    diffs: list[float] = []
+    changes: dict[int, float] = {}
+    for run in runs:
+        if len(run) < 2:
+            continue
+        sub = [frames[i] for i in run]
+        r = registry.evaluate_sequence(sub, source_path, None, plan.threshold)
+        out["reevaluated"] += 1
+        for k, p in enumerate(r.get("per_frame") or []):
+            changes[run[k]] = float(p.get("expression_change") or 0.0)
+        diffs.extend([float(r.get("flicker") or 0.0)] * (len(run) - 1))
+    out["per_change"] = changes
+    out["flicker"] = round(float(np.mean(diffs)), 2) if diffs else 0.0
+    if changes:
+        worst_i = max(changes, key=lambda i: changes[i])
+        out["expr_worst"] = round(float(changes[worst_i]), 3)
+        out["expr_worst_index"] = int(worst_i)
+        out["expr_jump_indices"] = [int(i) for i, c in sorted(changes.items()) if c >= 0.45]
+    return out
+
+
+def _rejudge_samples(q: dict, adj: dict) -> None:
+    """R-2：只用合法指标重算序列判决（表情/闪烁仅在连续样帧对成立）。"""
+    per = q.get("per_frame") or []
+    valid = bool(adj.get("flicker_valid"))
+    flicker = float(adj.get("flicker") or 0.0)
+    expr_worst = float(adj.get("expr_worst") or 0.0)
+    verdict = "pass" if all(p.get("verdict") == "pass" for p in per) else "retry"
+    reasons = list(dict.fromkeys(str(p.get("reason") or "") for p in per
+                                 if p.get("verdict") != "pass"))
+    if valid and flicker > 28:
+        verdict = "retry"
+        reasons.append(f"相邻样帧闪烁偏高（{flicker:.1f}/255）")
+    std = float(q.get("identity_std") or 0.0)
+    if std > 0.10:
+        reasons.append(f"身份在样帧间有漂移（标准差 {std:.3f}）")
+    occ = list(q.get("occlusion_frames") or [])
+    if occ:
+        verdict = "retry"
+        reasons.append(f"{len(occ)} 个样帧遮挡面积超过 30%")
+    if valid and expr_worst >= 0.55:
+        verdict = "retry"
+        reasons.append(f"相邻样帧表情突变（变化 {expr_worst:.2f}）")
+    if not valid:
+        reasons.append(f"样帧之间不连续（{int(adj.get('runs') or 0)} 段），"
+                       "表情突变/闪烁不参与判定")
+    worst_defect = ""
+    if per:
+        worst = min(per, key=lambda p: float(p.get("identity") or 1.0))
+        worst_defect = str(worst.get("defect") or "")
+    defect = ("occlusion" if occ else
+              ("expression" if (valid and expr_worst >= 0.55) else
+               (worst_defect or ("flicker" if (valid and flicker > 28) else ""))))
+    q["verdict"] = verdict
+    q["defect"] = defect
+    q["reason"] = "；".join([r for r in reasons if r]) or "逐帧质量达标"
+
+
 def _evaluate_samples(state: dict, source_path: str, plan: Plan) -> dict:
     frames, used = [], []
     for s in state.get("samples", []):
@@ -3060,6 +3319,20 @@ def _evaluate_samples(state: dict, source_path: str, plan: Plan) -> dict:
     q = registry.evaluate_sequence(frames, source_path, None, plan.threshold)
     q["sample_frames"] = [_sample_frame(s) for s in used]
     sf = q["sample_frames"]
+    # R-2：相邻帧指标只认 gap==1 的样帧对，其余一律不参与判决
+    adj = _adjacency_metrics(q, frames, sf, source_path, plan)
+    changes = adj.get("per_change") or {}
+    for i, p in enumerate(q.get("per_frame") or []):
+        p["expression_change"] = round(float(changes.get(i, 0.0)), 3)
+    q["expression_consistency"] = (round(1.0 - float(np.mean(list(changes.values()))), 3)
+                                   if changes else 1.0)
+    q["expression_worst_change"] = round(float(adj.get("expr_worst") or 0.0), 3)
+    q["expression_worst_index"] = int(adj.get("expr_worst_index") or 0)
+    q["expression_jump_frames"] = [int(i) for i in (adj.get("expr_jump_indices") or [])]
+    q["adjacency"] = {"pairs": int(adj.get("pairs") or 0), "runs": int(adj.get("runs") or 0),
+                      "flicker_valid": bool(adj.get("flicker_valid")),
+                      "flicker": adj.get("flicker"), "expr_worst": adj.get("expr_worst"),
+                      "reevaluated": int(adj.get("reevaluated") or 0)}
     if q.get("worst_index") is not None and 0 <= q["worst_index"] < len(sf):
         q["worst_frame"] = sf[q["worst_index"]]
     q["occlusion_sample_indices"] = list(q.get("occlusion_frames") or [])
@@ -3068,12 +3341,15 @@ def _evaluate_samples(state: dict, source_path: str, plan: Plan) -> dict:
     q["expression_jump_indices"] = list(q.get("expression_jump_frames") or [])
     q["expression_jump_frames"] = [sf[i] for i in q["expression_jump_indices"]
                                    if 0 <= i < len(sf)]
-    if q.get("expression_worst_index") is not None:
-        i = int(q["expression_worst_index"])
+    if float(q.get("expression_worst_change") or 0.0) > 0.0:
+        i = int(q.get("expression_worst_index") or 0)
         q["expression_worst_frame"] = sf[i] if 0 <= i < len(sf) else None
+    else:
+        q["expression_worst_frame"] = None
     for i, p in enumerate(q.get("per_frame") or []):
         if i < len(sf):
             p["frame"] = sf[i]
+    _rejudge_samples(q, adj)
     bad = sorted(int(p["frame"]) for p in (q.get("per_frame") or [])
                  if p.get("frame") is not None and p.get("verdict") != "pass")
     runs = []
@@ -3252,9 +3528,19 @@ def _write_report(out_dir: str, stamp: str, kind: str, request: str,
               f"- 画面清晰度：{quality.get('sharpness')}",
               f"- 结论：**{verdict_cn}** —— {quality.get('reason')}", ""]
     if "identity_min" in quality:
+        flicker_valid = bool((quality.get("adjacency") or {}).get("flicker_valid"))
+        flicker_text = str(quality.get("flicker")) + (
+            "" if flicker_valid or quality.get("adjacency") is None
+            else "（样帧不连续，仅供观察，未参与判定）")
         lines += ["- 最差帧身份相似度：" + str(quality.get("identity_min")),
                   "- 帧间身份标准差：" + str(quality.get("identity_std")),
-                  "- 帧间闪烁：" + str(quality.get("flicker"))]
+                  "- 帧间闪烁：" + flicker_text]
+    if quality.get("adjacency") is not None:
+        adj = quality.get("adjacency") or {}
+        lines.append(f"- 相邻帧校验：连续样帧对 {adj.get('pairs')} 个 / {adj.get('runs')} 段；"
+                     f"表情突变与闪烁"
+                     f"{'参与判定' if adj.get('flicker_valid') else '不参与判定'}"
+                     f"（复核重评 {adj.get('reevaluated')} 段）")
     if quality.get("worst_frame") is not None:
         lines.append(f"- 最差样帧位置：第 {int(quality['worst_frame']) + 1} 帧"
                      f"（该帧相似度 {quality.get('identity_min')}，优先检查这一帧的画面）")
@@ -3280,6 +3566,17 @@ def _write_report(out_dir: str, stamp: str, kind: str, request: str,
             + ("…" if len(quality["bad_frame_runs"]) > 8 else ""))
     if extra.get("frame_quality_map"):
         lines.append(f"- 帧级质量图：{extra['frame_quality_map']} 帧（逐帧 pass/retry 与 defect）")
+    diagd = extra.get("retry_diagnosis") or {}
+    if diagd and diagd.get("checked"):
+        win = (f"第 {int(diagd['start']) + 1}–{int(diagd['end']) + 1} 帧"
+               if diagd.get("start") is not None else "未取到窗口")
+        verdict_txt = ("复核成立，已按问题分片返工" if diagd.get("confirmed")
+                       else "未复现，本轮不返工（warning）")
+        lines.append(f"- 返工前连续帧复核：{win}，检查 {diagd.get('checked')} 帧，"
+                     f"最长连续异常 {diagd.get('max_run')} 帧"
+                     f"（要求 ≥{RETRY_DIAG_MIN_RUN} 帧），窗口表情最大变化 "
+                     f"{float(diagd.get('expr_worst') or 0):.2f}"
+                     f" → {verdict_txt}；{diagd.get('note') or ''}")
     micros = extra.get("micro_segments") or []
     if micros:
         shown = "；".join(
