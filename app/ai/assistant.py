@@ -2456,8 +2456,11 @@ def _process_segments(target_path: str, out_dir: str, stamp: str, meta: dict,
         sample_k = max(1, limit)
         sample_at = set(range(1, limit + 1))
     else:
-        targets = _sample_targets(limit, float(meta.get("fps") or 25.0),
-                                  int(state.get("segment_frames") or limit or 1))
+        # 真正落盘的分片长度是 min(分片配置, 微片窗口)，抽样必须按这个真实长度算，
+        # 否则 150 帧 720p（配置 300 帧/片、实际 10 片）会被当成 1 片，抽样仍只有 3 帧。
+        seg_len = min(max(1, int(state.get("segment_frames") or limit or 1)),
+                      max(1, _micro_span(limit)))
+        targets = _sample_targets(limit, float(meta.get("fps") or 25.0), seg_len)
         sample_k = len(targets)
         sample_at = set(targets)
     seg_dir = os.path.join(_artifact_dir(out_dir, stamp), "segments")

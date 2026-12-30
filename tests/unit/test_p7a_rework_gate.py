@@ -31,6 +31,15 @@ def _frame(verdict="pass", expr=0.0, identity=0.9):
 class SampleTargetsTest(unittest.TestCase):
     """D-3：抽样覆盖与上限。"""
 
+    def test_720p_segment_trap(self):
+        # 720p 配置 300 帧/片，但实际落盘分片是 _micro_span(150)=15 帧；
+        # 抽样若按 300 算会被当成 1 片（真实踩到过：150 帧仍只抽 4 帧）。
+        self.assertEqual(assistant._micro_span(150), 15)
+        targets = assistant._sample_targets(150, 25.0, assistant._micro_span(150))
+        self.assertEqual(len(targets), 11)
+        covered = {min(9, max(0, (t - 1) // 15)) for t in targets}
+        self.assertEqual(covered, set(range(10)))
+
     def test_150_frames_cover_every_segment(self):
         targets = assistant._sample_targets(150, 25.0, 15)
         self.assertLessEqual(len(targets), assistant.SAMPLE_MAX)
